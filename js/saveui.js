@@ -1,0 +1,77 @@
+// 存檔碼介面：localStorage 不能用（例如某些網頁沙盒）或要換裝置時，手動備份/還原進度
+const SaveUI = (() => {
+  const $ = id => document.getElementById(id);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
+  function close() { $('panel').classList.add('hidden'); }
+  function open() {
+    const box = el('div', 'v-box wide');
+    box.appendChild(el('h2', '', '💾 存檔'));
+    box.appendChild(el('div', 'sub', Game.storageOK ? '進度會自動存在這個瀏覽器裡，關閉或重新整理時也會馬上存。要換裝置或備份，可複製下面的存檔碼。' : '這個環境無法自動存檔。請定期複製存檔碼，下次貼上就能繼續。'));
+    box.appendChild(el('h4', '', '我的存檔碼'));
+    const out = el('textarea', 'code'); out.readOnly = true; out.value = Game.exportCode(); out.rows = 4; box.appendChild(out);
+    const copy = el('button', 'cp', '複製存檔碼');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(out.value); copy.textContent = '✔ 已複製'; }
+      catch (e) { out.select(); copy.textContent = '請按 Ctrl+C 複製（已選取）'; }
+    };
+    box.appendChild(copy);
+    box.appendChild(el('h4', '', '載入存檔碼'));
+    const inp = el('textarea', 'code'); inp.rows = 3; inp.placeholder = '把存檔碼貼在這裡'; box.appendChild(inp);
+    const load = el('button', 'cp', '載入');
+    const msg = el('div', 'sub', '');
+    load.onclick = () => {
+      if (!inp.value.trim()) { msg.textContent = '請先貼上存檔碼'; return; }
+      if (Game.importCode(inp.value)) { World.teleportHeroHome(); close(); UI.toast('已載入存檔'); }
+      else msg.textContent = '存檔碼不正確，請確認有完整複製。';
+    };
+    box.appendChild(load); box.appendChild(msg);
+    const baks = Game.backups();
+    box.appendChild(el('h4', '', '自動備份（最近 3 天）'));
+    if (!baks.length) box.appendChild(el('div', 'sub', '還沒有備份。每過一天會自動留下前一天的進度。'));
+    baks.forEach(b => {
+      const row = el('div', 'sub', b.label + ' '), btn = el('button', 'cp', '還原這份');
+      btn.onclick = () => { if (confirm('用這份備份取代目前的進度？目前進度會消失。') && Game.importCode(btoa(unescape(encodeURIComponent(b.raw))))) { World.teleportHeroHome(); close(); UI.toast('已還原備份'); } };
+      row.appendChild(btn); box.appendChild(row);
+    });
+    const dl = el('button', 'cp', '下載存檔檔案');
+    dl.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Game.exportCode()], { type: 'text/plain' })); a.download = 'dog-story-save-' + new Date().toISOString().slice(0, 10) + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+    box.appendChild(dl);
+    const c = el('button', 'ok', '關閉'); c.onclick = close; box.appendChild(c);
+    $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden');
+  }
+  // 主存檔讀不出來：蓋在最上層，玩家選擇前不會寫入任何存檔
+  function recover() {
+    const rc = Game.recovery; if (!rc) return;
+    const ov = el('div'); ov.style.cssText = 'position:fixed;inset:0;z-index:60;background:rgba(10,12,30,.8);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
+    const box = el('div', 'v-box wide'); ov.appendChild(box);
+    box.appendChild(el('h2', '', '⚠️ 存檔讀取失敗'));
+    box.appendChild(el('div', 'sub', '主存檔讀不出來（' + rc.error + '）。在你選擇之前，遊戲不會寫入任何存檔，原本的資料也已另外保留。'));
+    const msg = el('div', 'sub', '');
+    const done = raw => { if (Game.resolveRecovery(raw)) { ov.remove(); World.teleportHeroHome(); UI.toast(raw ? '已還原存檔' : '已重新開始'); } else msg.textContent = '這份存檔也無法使用。'; };
+    const baks = Game.backups();
+    box.appendChild(el('h4', '', '用備份繼續'));
+    if (!baks.length) box.appendChild(el('div', 'sub', '沒有可用的備份。'));
+    baks.forEach(b => { const r = el('div', 'sub', b.label + ' '), btn = el('button', 'cp', '還原這份'); btn.onclick = () => done(b.raw); r.appendChild(btn); box.appendChild(r); });
+    if (rc.broken) {
+      box.appendChild(el('h4', '', '保留壞掉的存檔'));
+      const t = el('textarea', 'code'); t.readOnly = true; t.rows = 3; t.value = rc.broken; box.appendChild(t);
+      const cp = el('button', 'cp', '複製原始存檔內容'); cp.onclick = async () => { try { await navigator.clipboard.writeText(rc.broken); cp.textContent = '✔ 已複製'; } catch (e) { t.select(); cp.textContent = '請按 Ctrl+C 複製（已選取）'; } };
+      box.appendChild(cp);
+    }
+    box.appendChild(el('h4', '', '貼上存檔碼'));
+    const inp = el('textarea', 'code'); inp.rows = 2; inp.placeholder = '把之前備份的存檔碼貼在這裡'; box.appendChild(inp);
+    const ld = el('button', 'cp', '載入存檔碼'); ld.onclick = () => { if (!inp.value.trim()) { msg.textContent = '請先貼上存檔碼'; return; } if (Game.importCode(inp.value)) { ov.remove(); World.teleportHeroHome(); UI.toast('已載入存檔'); } else msg.textContent = '存檔碼不正確。'; };
+    box.appendChild(ld); box.appendChild(msg);
+    box.appendChild(el('h4', '', '放棄舊進度'));
+    const nw = el('button', 'cp', '重新開始新遊戲'); nw.onclick = () => { if (confirm('確定放棄舊進度重新開始？')) done(null); }; box.appendChild(nw);
+    document.body.appendChild(ov);
+  }
+  // 存檔寫入失敗：顯示提示並在 💾 按鈕加警示
+  function watch() {
+    Game.onStorageFail(() => {
+      const b = document.getElementById('btn-save'); if (b) b.classList.add('warn');
+      UI.toast('⚠️ 無法自動存檔！請到「功能」→ 💾 複製存檔碼或下載存檔檔案，避免進度遺失', 7000);
+    });
+  }
+  return { open, recover, watch };
+})();

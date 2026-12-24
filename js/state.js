@@ -1,0 +1,249 @@
+// 遊戲狀態、曆法與存檔
+const Game = (() => {
+  const C = CONFIG;
+  const listeners = [];
+  let state = null;
+
+  function fresh() {
+    return {
+      version: 1,
+      year: 1, month: 1, day: 1,   // month: 1~12（每季 3 個月），day: 1~15
+      hour: C.DAY_START,
+      gold: C.START_GOLD,
+      inventory: {},               // key: seed_x / crop_x / fish_x / game
+      farm: Array.from({ length: C.LAYOUT.farm.cols * C.LAYOUT.farm.rows }, () => ({ state: 'empty' })),
+      dogs: [],                    // [{id, trust, honor}]
+      activeDogId: null,           // 隊長（= party[0]）
+      party: [],                   // 隨行小狗 id，最多 5 隻
+      dogDaily: {},                // 今日已獲得的互動信賴度 { dogId: n }
+      streak: 0,                   // 小狗大賽連勝月數
+      contest: null,               // { absMonth, theme, done, won }
+      tools: { hoe: 1, rod: 1 },   // 工具等級
+      deco: {},                    // 已建造的莊園裝飾 { bench, cabin, lamp, fountain }
+      fishLog: {},                 // 釣魚圖鑑 { 魚id: { n, min, max, last } }，見 fishlog.js
+      hints: {},                   // 傳奇犬情報 { dogId: true }
+      flags: {}
+    };
+  }
+
+  function onChange(fn) { listeners.push(fn); }
+  function emit(kind) { listeners.forEach(fn => fn(state, kind)); }
+
+  // ---------- 存檔 ----------
+  // 每個行動結束都會 save()；另外關閉、重新整理、切到別的分頁或 App 時由 flush() 立刻補存，平常每 20 秒也檢查一次。
+  // 備份 _bak：每天第一次存檔時留下前一天的進度。主存檔讀不出來會改用備份，壞掉的那份另存 _broken，不會被新遊戲蓋掉。
+  // 備份保留最近 3 份：_bak（最新）、_bak2、_bak3，每過一天輪替一次。
+  // 主存檔讀不出來時不會自動蓋掉：recovery 不是 null 期間 save() 一律不寫入，等玩家在還原畫面選擇。
+  let storageOK = true, last = '', bakDay = '', recovery = null;
+  const BAKS = ['_bak', '_bak2', '_bak3'], failFns = [];
+  function rotateBackups(prev) {
+    try {
+      const K = C.SAVE_KEY;
+      for (let i = BAKS.length - 1; i > 0; i--) { const v = localStorage.getItem(K + BAKS[i - 1]); if (v) localStorage.setItem(K + BAKS[i], v); }
+      localStorage.setItem(K + BAKS[0], prev);
+    } catch (e) { /* 空間不夠就不留備份 */ }
+  }
+  function save() {
+    if (recovery) return;
+    const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`;
+    const ts = Date.now();
+    try {
+      if (bakDay && bakDay !== day && last) rotateBackups(last);
+      localStorage.setItem(C.SAVE_KEY, raw); storageOK = true;
+      try { localStorage.setItem(C.SAVE_KEY + '_ts', String(ts)); } catch (e) { /* 時間戳寫不進去就算了 */ }
+    }
+    catch (e) { const was = storageOK; storageOK = !!db; if (was && !storageOK) failFns.forEach(f => f()); }          // localStorage 被禁止：有 IndexedDB 就靠它；兩邊都不行才警告，改用「存檔碼」手動備份
+    last = raw; bakDay = day; mirror(raw, ts);
+  }
+  // 有變動才寫入：放著沒動的舊分頁，不會把別的分頁比較新的進度蓋掉
+  function flush() { if (state && !recovery && JSON.stringify(state) !== last) api.save(); }
+  function autosave() {
+    window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+    setInterval(flush, 20000);
+  }
+  // 把存檔資料整理成可用的狀態（讀檔與匯入共用）
+  function hydrate(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.farm) || !Array.isArray(data.dogs) || !data.inventory || typeof data.inventory !== 'object') throw new Error('存檔內容不完整');
+    state = Object.assign(fresh(), data);
+    const need = C.LAYOUT.farm.cols * C.LAYOUT.farm.rows;     // 農田擴建後，舊存檔補上新增的空田
+    while (state.farm.length < need) state.farm.push({ state: 'empty' });
+    { const n = FIELD.size(FIELD.level(state.farm.length)); if (state.farm.length > n) state.farm.length = n; }      // 農田塊數一定是某一階的大小
+    if (state.wood || state.ore) {        // 舊存檔：木材/礦物數字併入新的材料背包
+      state.inventory.wood_common = (state.inventory.wood_common || 0) + (state.wood || 0);
+      state.inventory.ore_common = (state.inventory.ore_common || 0) + (state.ore || 0);
+    }
+    delete state.wood; delete state.ore;
+    if (!state.deco) state.deco = {};
+    giveStartSeeds();
+    Contest.ensure(state);
+    state.dogs.forEach(d => { if (!d.trait) Object.assign(d, Dogs.rollExtras()); });   // 舊存檔補上性格/異色
+    { const p = state.flags.pendingDog; delete state.flags.pendingDog; if (p && DOG_BY_ID[p.id] && !Dogs.owned(state, p.id)) Dogs.addDog(state, p.id, p.extras); }      // 登場畫面還沒看完就關掉遊戲的小狗
+    state.dogs = state.dogs.filter(d => DOG_BY_ID[d.id]);
+    Dogs.fixParty(state);
+    Wild.ensure(state);
+    Outfits.ensure(state);
+  }
+  // 回傳 'ok'（讀到了）、'none'（本來就沒有存檔，開新遊戲）、'failed'（有存檔但讀不出來，進入還原流程）
+  function load() {
+    // 候選存檔：localStorage 與 IndexedDB 鏡像，較新的排前面；前一個讀不出來就試下一個
+    let lsRaw = null, lsTs = 0;
+    try { lsRaw = localStorage.getItem(C.SAVE_KEY); lsTs = +localStorage.getItem(C.SAVE_KEY + '_ts') || 0; } catch (e) { /* 不能讀就只看 IndexedDB */ }
+    const cands = [];
+    if (lsRaw) cands.push({ raw: lsRaw, ts: lsTs });
+    if (idbRec && idbRec.raw && idbRec.raw !== lsRaw) cands.push({ raw: idbRec.raw, ts: idbRec.ts || 0 });
+    if (!cands.length) return 'none';
+    cands.sort((a, b) => b.ts - a.ts);
+    let err = null;
+    for (const c of cands) {
+      try {
+        hydrate(JSON.parse(c.raw));
+        last = JSON.stringify(state); bakDay = `${state.year}-${state.month}-${state.day}`;
+        return 'ok';
+      } catch (e) { err = err || e; console.warn('存檔讀取失敗', e); }
+    }
+    const raw = cands[0].raw;
+    try { localStorage.setItem(C.SAVE_KEY + '_broken', raw); } catch (x) { /* 存不下就算了 */ }
+    recovery = { broken: raw, error: String(err && err.message || err) };
+    return 'failed';
+  }
+  // ---------- IndexedDB 鏡像：每次存檔同步寫一份；讀檔時兩邊擇新，互為備援 ----------
+  let db = null, idbRec = null;
+  const idbOpen = () => new Promise(res => {
+    try { const r = indexedDB.open('dog_story_save', 1); r.onupgradeneeded = () => r.result.createObjectStore('save'); r.onsuccess = () => res(r.result); r.onerror = r.onblocked = () => res(null); }
+    catch (e) { res(null); }
+  });
+  const idbGet = () => new Promise(res => { try { const q = db.transaction('save').objectStore('save').get(C.SAVE_KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
+  function mirror(raw, ts) { if (!db) return; try { db.transaction('save', 'readwrite').objectStore('save').put({ raw, ts }, C.SAVE_KEY); } catch (e) { /* 鏡像失敗不影響遊戲 */ } }
+  // 開遊戲前先呼叫（在 init 之前）：開 IndexedDB、讀鏡像，並向瀏覽器要求「永久儲存」避免被自動清除
+  async function prime() {
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { /* 不支援就算了 */ }
+    db = await idbOpen();
+    if (db) idbRec = await idbGet();
+  }
+  // 備份清單：[{ key, label, raw }]，讀得出來的才列出
+  function backups() {
+    const out = [];
+    for (const b of BAKS) {
+      try {
+        const raw = localStorage.getItem(C.SAVE_KEY + b); if (!raw) continue;
+        const d = JSON.parse(raw); if (!d || !Array.isArray(d.farm) || !Array.isArray(d.dogs)) continue;
+        out.push({ key: b, raw, label: `第${d.year}年 第${d.month}月${d.day}日（${d.dogs.length} 隻小狗、${d.gold || 0} 金幣）` });
+      } catch (e) { /* 壞掉的備份不列出 */ }
+    }
+    return out;
+  }
+  // 還原流程：還沒決定前不寫入主存檔。raw 為 null 表示重新開始
+  function resolveRecovery(raw) {
+    if (!recovery) return false;
+    if (raw) {
+      try { hydrate(JSON.parse(raw)); } catch (e) { return false; }
+    } else { state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds(); }
+    recovery = null; last = ''; bakDay = `${state.year}-${state.month}-${state.day}`;
+    save(); emit('init');
+    return true;
+  }
+  // ---------- 存檔碼（localStorage 不能用時的備案；也可以拿來換裝置） ----------
+  function exportCode() { return btoa(unescape(encodeURIComponent(JSON.stringify(state)))); }
+  function importCode(code) {
+    try {
+      const data = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
+      if (!data || typeof data !== 'object' || !data.farm || !Array.isArray(data.dogs)) return false;
+      hydrate(data); recovery = null; last = ''; save(); emit('init');
+      return true;
+    } catch (e) { return false; }
+  }
+  function giveStartSeeds() {
+    if (state.flags.seedsGiven) return;
+    for (const k in START_SEEDS) { const key = (k in MATERIALS || k === 'treat' || k === 'game' || k.includes('_')) ? k : 'seed_' + k; state.inventory[key] = (state.inventory[key] || 0) + START_SEEDS[k]; }
+    state.flags.seedsGiven = true;
+  }
+  function newGame() {
+    state = fresh(); recovery = null;
+    Contest.ensure(state);
+    Wild.ensure(state);
+    giveStartSeeds();
+    save();
+    emit('reset');
+  }
+  function init() {
+    autosave();
+    const r = load();
+    if (r !== 'ok') { state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds(); if (r === 'none') save(); }   // 'failed'：先只放在記憶體裡，等玩家選擇
+    emit('init');
+  }
+
+  // ---------- 曆法 ----------
+  const seasonIndex = (s = state) => Math.floor((s.month - 1) / C.MONTHS_PER_SEASON) % 4;
+  const seasonName = (s = state) => C.SEASONS[seasonIndex(s)];
+  const monthInSeason = (s = state) => ((s.month - 1) % C.MONTHS_PER_SEASON) + 1;
+  const isNight = (s = state) => s.hour >= C.NIGHT_START;
+  const dateText = (s = state) => `第${s.year}年 ${seasonName(s)}季${monthInSeason(s)}月${s.day}日`;
+  const clockText = (s = state) => String(Math.floor(s.hour)).padStart(2, '0') + ':00';
+
+  function advanceDay() {
+    state.day++;
+    if (state.day > C.DAYS_PER_MONTH) {
+      state.day = 1; state.month++;
+      if (state.month > 12) { state.month = 1; state.year++; }
+    }
+    state.hour = C.DAY_START;
+  }
+
+  // 嘗試消耗 n 小時。回傳 true 表示成功。超過 22:00 的行動不允許。
+  function canSpend(n = C.ACTION_HOURS) { return state.hour + n <= C.DAY_END; }
+  function spendHours(n = C.ACTION_HOURS) {
+    if (!canSpend(n)) return false;
+    const wasNight = isNight();
+    state.hour += n;
+    save();
+    emit(!wasNight && isNight() ? 'nightfall' : 'time');
+    return true;
+  }
+
+  // 睡覺：結算並跳到隔天 06:00
+  function sleep() {
+    Farming.nightly(state);
+    state.dogDaily = {};
+    state.flags.moodDog = null;                       // 許願噴泉：每天早上讓一隻隨機小狗心情大好
+    if (state.deco.fountain && state.dogs.length) state.flags.moodDog = state.dogs[Math.floor(Math.random() * state.dogs.length)].id;
+    Contest.endOfDay(state);
+    advanceDay();
+    if (Contest.ensure(state)) state.flags.newTheme = true;
+    Wild.ensure(state);                              // 新的挖掘點與山產
+    save();
+    emit('newday');
+  }
+
+
+  // ---------- 背包 ----------
+  const count = key => state.inventory[key] || 0;
+  function addItem(key, n = 1) {
+    state.inventory[key] = Math.max(0, count(key) + n);
+    save(); emit('inv');
+  }
+
+  // ---------- 小狗加成（Step 3 會擴充：選擇出戰小狗、信賴度等） ----------
+  // 每隻小狗：{ id, name, fishBox, fishRarity, patrol, farm, trust }
+  function activeDog() {
+    const d = state.dogs;
+    return d.find(x => x.id === state.activeDogId) || d[0] || null;
+  }
+  // 隊伍能力合併（遞減加總，見 dogs.js 的 PARTY）
+  function bonuses() {
+    if (!state.party.length) return { fishBox: 0, fishRarity: 0, patrol: 0, farm: 0 };
+    return Dogs.partyStats(state);
+  }
+  const hasDog = () => state.party.length > 0;
+
+  const api = {
+    exportCode, importCode, flush, get storageOK() { return storageOK; },
+    prime, get recovery() { return recovery; }, backups, resolveRecovery, onStorageFail: fn => failFns.push(fn),
+    count, addItem, activeDog, bonuses, hasDog,
+    init, newGame, save, onChange, emit,
+    get s() { return state; },
+    seasonIndex, seasonName, monthInSeason, isNight, dateText, clockText,
+    canSpend, spendHours, sleep
+  };
+  return api;
+})();

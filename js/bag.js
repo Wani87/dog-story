@@ -1,0 +1,108 @@
+// 🎒 背包：格子＋物品說明（敘述、用途、哪裡取得、價格）。文字在 items.js，其餘數字直接讀遊戲設定。
+const BagUI = (() => {
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const TABS = [['all', '全部'], ['seed', '種子'], ['crop', '作物'], ['fish', '魚'], ['mat', '材料'], ['etc', '其他'], ['gear', '裝備']];
+  const RAR = { 普通: '#7c8a96', 稀有: '#2f86c9', 珍稀: '#9350cf', 傳說: '#d98a10' };
+  let tab = 'all', cur = null;
+  const kindOf = k => k.startsWith('seed_') ? 'seed' : k.startsWith('crop_') ? 'crop' : k.startsWith('fish_') ? 'fish' : MATERIALS[k] ? 'mat' : 'etc';
+  const KIND_NAME = { seed: '種子', crop: '作物', fish: '魚', mat: '材料', etc: '道具', gear: '裝備' };
+  function order() {
+    const o = [];
+    for (const c in CROPS) o.push('seed_' + c); for (const c in CROPS) o.push('crop_' + c);
+    FISH.forEach(f => o.push('fish_' + f.id)); for (const m in MATERIALS) o.push(m); for (const f in FORAGE) o.push('forage_' + f); o.push('game', 'feed', WILD.GEM.id, 'treat'); return o;
+  }
+  const buyers = k => Object.keys(NPCS).filter(id => NPCS[id].shop && NPCS[id].shop.sell !== false && Village.sellPrice(k, id) > 0).map(id => ({ name: NPCS[id].name, price: Village.sellPrice(k, id) }));
+  const sellers = k => Object.keys(NPCS).filter(id => NPCS[id].shop).map(id => ({ id, b: (NPCS[id].shop.buy || []).find(b => b.key === k) })).filter(x => x.b).map(x => ({ name: NPCS[x.id].name, price: x.b.price }));
+  // 這個材料可以拿去做什麼（工具只列還沒做的等級）
+  function recipes(s, k) {
+    const out = [];
+    for (const t in TOOLS) TOOLS[t].cost.forEach((c, i) => { if (c && c.items && c.items[k] && s.tools[t] <= i) out.push({ name: TOOLS[t].names[i], need: c.items[k], where: '鍛造' }); });
+    for (const d in DECOS) { const c = DECOS[d].cost; if (c.items && c.items[k] && !s.deco[d]) out.push({ name: DECOS[d].name, need: c.items[k], where: '莊園裝飾' }); }
+    FIELD.cost.forEach((c, i) => { if (c.items[k] && FIELD.level(s.farm.length) <= i) out.push({ name: `農田擴建到 ${FIELD.size(i + 1)} 塊`, need: c.items[k], where: '農田擴建' }); });
+    return out;
+  }
+  // 一件物品的完整資料
+  function info(s, k) {
+    const kind = kindOf(k), it = Village.itemInfo(k), n = s.inventory[k] || 0, o = { key: k, kind, code: it.code, emoji: it.emoji, name: k === 'treat' ? '高級狗零食' : it.name, n, rarity: '普通', text: ITEM_TEXT[k] || '', use: [], from: [] };
+    const cap = DOG_RULES.DAILY_CAP + (s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0), feed = g => `晚上餵小狗，信賴度 +${g}（和其他互動共用每隻每天 ${cap} 點上限）`;
+    if (kind === 'seed') {
+      const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
+      o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
+    } else if (kind === 'crop') { o.use.push(feed(DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
+    else if (kind === 'fish') {
+      const f = FISH.find(f => f.id === k.slice(5)); o.rarity = RARITY[f.rarity].name; o.use.push(feed(DOG_RULES.FEED_FISH));
+      o.from.push('白天在森林溪流的瀑布碼頭釣魚'); if (f.season !== undefined) o.from.push(`${CONFIG.SEASONS[f.season]}天限定，其他季節釣不到`); if (f.rarity > 0) o.from.push('越稀有越難遇到：強化釣竿、帶上有釣魚專長的小狗，機會更高');
+    } else if (kind === 'mat') {
+      const m = MATERIALS[k]; o.rarity = m.rarity; o.from.push('白天帶小狗到森林巡山');
+      if (m.tier > 0) o.from.push(`${m.kind === 'wood' ? '春、夏' : '秋、冬'}比較容易找到；帶有巡山專長的小狗，機會再提高`);
+      o.recipes = recipes(s, k); if (!o.recipes.length) o.use.push('需要它的工具和裝飾都已經完成了');
+    } else if (k === 'game') { o.use.push(feed(DOG_RULES.FEED_GAME)); o.from.push('白天帶小狗到森林巡山'); }
+    else if (k.startsWith('forage_')) {
+      const f = FORAGE[k.slice(7)], sn = CONFIG.SEASONS[f.season];
+      o.use.push(`晚上餵小狗：${sn}季的小狗信賴度 +${DOG_RULES.FEED_FORAGE_SEASON}，其他小狗 +${DOG_RULES.FEED_FORAGE}（共用每隻每天 ${cap} 點上限）`, `拿 ${WILD.CLUE_COST} 份給村民，換一則還沒聽過的傳奇小狗消息`);
+      o.from.push(`${sn}天的山林和莊園空地，每天早上會重新長出來`);
+    } else if (k === 'feed') { o.use.push(feed(DOG_RULES.FEED_PET)); o.from.push('讓小狗在挖掘點挖挖看'); }
+    else if (k === WILD.GEM.id) { o.rarity = '極稀有'; o.use.push('無法販賣。到「衣櫃」兌換「紅塵客棧」特殊服裝（兌換後這顆會用掉）'); o.from.push('讓小狗在挖掘點挖挖看，全遊戲只有一顆，機會極小'); const tt = Titles.worn(s); if (tt) o.use.push('🏆 稱號：' + tt.name); }
+    else if (k === 'treat') o.use.push(`晚上餵小狗，信賴度 +${DOG_RULES.TREAT_GAIN}，而且不受每天的上限限制`);
+    sellers(k).forEach(x => o.from.push(`村莊的${x.name}有賣，一個 ${x.price} 金幣`));
+    o.sell = buyers(k); return o;
+  }
+  function gear(s) {
+    const out = [];
+    for (const t in TOOLS) {
+      const T = TOOLS[t], lv = s.tools[t], legend = t === 'rod' && s.flags.legendRod, i = legend ? 3 : lv - 1;
+      const o = { key: 'gear_' + t, kind: 'gear', code: t + '_' + (i + 1), emoji: T.icon, name: legend ? '傳奇釣竿' : T.names[i], n: 0, tag: 'Lv.' + (i + 1), rarity: ['普通', '稀有', '珍稀', '傳說'][i], text: TOOL_TEXT[t][i] || '', use: [legend ? `判定框 +${Math.round(CONTEST.RODS.BOX * 100)}%，稀有魚與傳奇小狗更容易出現` : T.desc(lv)], from: [], sell: [] };
+      if (!legend && lv < T.maxLv) { const c = T.cost[lv]; o.next = { name: T.names[lv], desc: T.desc(lv + 1), gold: c.gold, items: c.items }; } else if (t === 'rod' && !legend) o.from.push('更高一級的傳奇釣竿，要靠小狗大賽連勝才能得到');
+      out.push(o);
+    }
+    for (const d in DECOS) if (s.deco[d]) out.push({ key: 'gear_' + d, kind: 'gear', code: 'deco_' + d, emoji: DECOS[d].icon, name: DECOS[d].name, n: 0, tag: '已建造', rarity: '普通', text: '', use: [DECOS[d].desc], from: [], sell: [] });
+    return out;
+  }
+  function list(s) {
+    const items = order().filter(k => (s.inventory[k] || 0) > 0).map(k => info(s, k));
+    return tab === 'gear' ? gear(s) : items.filter(i => tab === 'all' || i.kind === tab);
+  }
+  const pic = (o, cls) => { const u = Art.icon(o.code); if (!u) return el('span', cls + ' emo', o.emoji); const i = el('img', cls); i.src = u; i.alt = ''; return i; };
+  function section(box, title, lines) { if (!lines.length) return; box.appendChild(el('h4', '', title)); const u = el('ul'); lines.forEach(t => u.appendChild(el('li', '', t))); box.appendChild(u); }
+  function need(s, k, n) { const it = Village.itemInfo(k), have = s.inventory[k] || 0, r = el('span', 'bag-need' + (have >= n ? ' ok' : '')); r.append(pic({ code: it.code, emoji: it.emoji }, 'bag-mini'), `${it.name} ${have}/${n}`); return r; }
+  function detail(s, o) {
+    const d = el('div', 'bag-detail');
+    if (!o) { d.appendChild(el('p', 'bag-empty', '點一個物品，看看它的說明。')); return d; }
+    const head = el('div', 'bag-head'), t = el('div'); head.appendChild(pic(o, 'bag-big'));
+    t.appendChild(el('h3', '', o.name)); const m = el('div', 'bag-meta'), r = el('span', 'bag-rar', o.rarity); r.style.background = RAR[o.rarity] || RAR['普通'];
+    m.append(r, el('span', '', KIND_NAME[o.kind]), el('span', '', o.tag || `持有 ${o.n}`)); t.appendChild(m); head.appendChild(t); d.appendChild(head);
+    if (o.text) d.appendChild(el('p', 'bag-text', o.text));
+    section(d, o.kind === 'gear' ? '效果' : '用途', o.use);
+    if (o.recipes && o.recipes.length) {
+      d.appendChild(el('h4', '', '拿去找鐵匠可以做')); const u = el('ul'); o.recipes.forEach(x => { const l = el('li', o.n >= x.need ? 'ok' : '', `${x.name}：需要 ${x.need} 個（持有 ${o.n}）`); u.appendChild(l); }); d.appendChild(u);
+    }
+    if (o.next) {
+      d.appendChild(el('h4', '', '下一級：' + o.next.name)); d.appendChild(el('p', 'bag-next', o.next.desc)); const w = el('div', 'bag-needs');
+      if (o.next.gold) w.appendChild(el('span', 'bag-need' + (s.gold >= o.next.gold ? ' ok' : ''), `金幣 ${s.gold}/${o.next.gold}`));
+      for (const k in o.next.items || {}) w.appendChild(need(s, k, o.next.items[k])); d.appendChild(w);
+    }
+    section(d, '哪裡取得', o.from);
+    if (o.sell.length) section(d, '出售', o.sell.map(x => `${x.name}收購，一個 ${x.price} 金幣${o.n > 1 ? `（全部 ${x.price * o.n}）` : ''}`));
+    else if (o.kind === 'mat' || o.kind === 'seed' || o.key === 'treat') section(d, '出售', ['沒有人收購，留著自己用吧']);
+    return d;
+  }
+  function render() {
+    const s = Game.s, box = el('div', 'bag'), items = list(s);
+    if (!items.some(i => i.key === cur)) cur = items.length ? items[0].key : null;
+    const top = el('div', 'bag-top'); top.append(el('h2', '', '背包'), el('span', 'bag-gold', `金幣 ${s.gold}`)); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉背包'); x.onclick = close; top.appendChild(x); box.appendChild(top);
+    const tb = el('div', 'bag-tabs'); TABS.forEach(([k, n]) => { const b = el('button', k === tab ? 'on' : '', n); b.onclick = () => { tab = k; render(); }; tb.appendChild(b); }); box.appendChild(tb);
+    const body = el('div', 'bag-body'), grid = el('div', 'bag-grid');
+    items.forEach(o => {
+      const b = el('button', 'bag-cell' + (o.key === cur ? ' on' : '')); b.style.setProperty('--r', RAR[o.rarity] || RAR['普通']); b.title = o.name; b.setAttribute('aria-label', `${o.name} ${o.tag || o.n + ' 個'}`);
+      b.append(pic(o, 'bag-ico'), el('i', '', o.tag || String(o.n))); b.onclick = () => { cur = o.key; render(); const n = $('panel-body').querySelector('.bag-cell.on'); if (n) n.focus({ preventScroll: true }); }; grid.appendChild(b);
+    });
+    for (let i = items.length; i < Math.max(12, Math.ceil(items.length / 4) * 4); i++) grid.appendChild(el('div', 'bag-cell none'));
+    body.append(grid, items.length ? detail(s, items.find(i => i.key === cur)) : (() => { const d = el('div', 'bag-detail'); d.appendChild(el('p', 'bag-empty', { all: '背包是空的。去種田、釣魚或巡山，帶點東西回來吧。', seed: '沒有種子了。村莊的雜貨商有賣。', crop: '還沒有收成的作物。先去農田播種吧。', fish: '還沒釣到魚。白天可以到瀑布碼頭試試手氣。', mat: '還沒有材料。帶小狗去巡山就找得到。', etc: '這裡還沒有東西。' }[tab] || '')); return d; })());
+    box.appendChild(body); const sc = $('panel-box').scrollTop; $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden'); $('panel-box').scrollTop = sc;
+  }
+  function close() { $('panel').classList.add('hidden'); $('panel-body').innerHTML = ''; }
+  const isOpen = () => !$('panel').classList.contains('hidden') && !!document.querySelector('#panel-body .bag');
+  function open() { render(); }
+  return { open, close, isOpen, info };
+})();

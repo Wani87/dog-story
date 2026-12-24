@@ -1,0 +1,533 @@
+// 入口：把 Game（資料）、World（場景）、UI（介面）接起來
+(function () {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const goTo = spot => new Promise(r => World.heroGoTo(spot, r));
+  const goToPos = pos => new Promise(r => World.heroGoToPos(pos, r));
+  const syncWild = () => { if (World.syncWild(Game.s.wild)) Game.save(); };      // 挖掘點、山產
+  const setArea = a => { UI.setArea(a); syncWild(); Sound.setMode(a === 'village' ? 'village' : Game.isNight() ? 'night' : 'day'); UI.refresh(Game.s); };
+  // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
+  async function leaveArea() {
+    if (World.area === 'farm') return;
+    await UI.fade(400, 200, 500, () => { World.enterArea('farm'); setArea('farm'); });
+  }
+  async function travelTo(name) {
+    if (World.area === name) return;
+    if (World.area !== 'farm') await leaveArea();
+    if (name === 'farm') return;
+    await readyArea(name);
+    await goTo(name === 'forest' ? 'gate' : 'sign');
+    await UI.fade(400, 200, 500, () => { World.enterArea(name); setArea(name); });
+  }
+  // 森林與村莊的美術在背景下載；如果玩家走得比下載快，就在這裡等
+  async function readyArea(name) {
+    let done = false;
+    setTimeout(() => { if (!done) UI.toast(name === 'forest' ? '🌲 森林載入中…' : '🏘️ 村莊載入中…', 4000); }, 150);
+    const ok = await Art.need(name); done = true;
+    if (!ok) { UI.toast('載入失敗，請確認網路後再試一次', 3500); throw new Error('area not loaded: ' + name); }
+    World.ensureArea(name);
+  }
+  const sync = () => World.syncFarm(Game.s.farm);
+
+  // 每個行動：precheck() 回傳錯誤訊息字串（或 null）表示能不能做；run() 是演出＋結果，回傳 true 表示消耗 1 小時
+  const ACTIONS = {
+    sow: {
+      async run() {
+        const s = Game.s;
+        if (!Farming.empty(s).length) { UI.toast('農田已經沒有空地了'); return false; }
+        const seeds = Farming.seeds(s);
+        if (!seeds.length) { UI.toast('背包裡沒有種子'); return false; }
+        const crop = await UI.choose('選擇要播種的種子（空地 ' + Farming.empty(s).length + ' 塊）',
+          seeds.map(c => ({ label: `[[seed_${c}|${CROPS[c].emoji}]] ${CROPS[c].name}種子 × ${s.inventory['seed_' + c]}`, value: c })));
+        if (!crop) return false;
+        await travelTo('farm');
+        await goTo('farm');
+        World.setHeroPose('farm');
+        const before = Farming.empty(s);
+        const n = Farming.sow(s, crop);
+        for (const i of before.slice(0, n)) {
+          const p = World.tilePos(i); World.pop('🌱', p.x, p.z, 0.8, 0.6);
+          Game.save(); sync(); await wait(Math.min(180, 1800 / n));
+        }
+        Game.emit('inv');
+        const nt = Farming.nights(crop, s.tools.hoe);
+        UI.toast(`播下了 ${n} 顆${CROPS[crop].name}種子，每天照顧 ${nt.tended} 晚成熟（沒照顧約 ${nt.idle} 晚）`);
+        await wait(500);
+        return true;
+      }
+    },
+    farm: {
+      async run() {
+        const s = Game.s, all = Farming.sown(s);
+        if (!all.length) { UI.toast('還沒有播種的作物，先去播種吧'); return false; }
+        const cap = TOOLS.hoe.cap[s.tools.hoe - 1];
+        const list = Farming.tendTargets(s, cap);
+        await travelTo('farm');
+        await goTo('farm');
+        World.dogBounce(2.2);
+        const phases = [['耕田', '⛏️'], ['澆水', '💧'], ['捉蟲', '🐛']];
+        for (let k = 0; k < 3; k++) {
+          const idx = list[Math.floor(k * (list.length - 1) / 2)];
+          const p = World.tilePos(idx);
+          UI.toast(`${phases[k][0]}中…`, 900);
+          World.setHeroPose(null);
+          await goToPos(new THREE.Vector3(p.x, 0, p.z + 0.9));
+          World.setHeroPose('farm');
+          list.forEach(i => { const q = World.tilePos(i); World.pop(phases[k][1], q.x, q.z, 1.0, 0.65); });
+          await wait(480);
+        }
+        World.setHeroPose(null); await goTo('farm');          // 走出田地（避免站在田裡被擋住）
+        const bugged = list.filter(i => s.farm[i].bug).length;
+        Farming.tend(s, list); Game.save(); sync(); Sound.play('sparkle');
+        const left = all.length - list.length;
+        UI.toast(`照顧了 ${list.length} 株作物` + (bugged ? `，抓掉 ${bugged} 處蟲害` : '，明天會長得更快') + (left ? `（農具等級不足，還有 ${left} 塊沒處理）` : ''));
+        return true;
+      }
+    },
+    harvest: {
+      async run() {
+        const s = Game.s, list = Farming.ready(s);
+        if (!list.length) { UI.toast('還沒有成熟的作物'); return false; }
+        await travelTo('farm');
+        await goTo('farm');
+        World.setHeroPose('farm');
+        const got = Farming.harvest(s, Game.bonuses().farm); Game.save(); Sound.play('coin');
+        for (const i of list) { const p = World.tilePos(i); World.pop('✨', p.x, p.z, 1.0, 0.7); sync(); await wait(Math.min(160, 1800 / list.length)); }
+        Game.save(); Game.emit('inv');
+        UI.toast('收成：' + Object.entries(got).map(([c, n]) => `[[crop_${c}|${CROPS[c].emoji}]]${CROPS[c].name}×${n}`).join('、'), 2800);
+        await wait(500);
+        return true;
+      }
+    },
+    fish: {
+      async run() {
+        await travelTo('forest');
+        await goTo('stream');
+        World.setHeroPose('fish'); World.dogBounce(0.8);
+        UI.toast('拋竿…', 1500); Sound.play('cast');
+        await wait(1500 + Math.random() * 800);
+        if (Math.random() > FISHING.BITE_CHANCE) { UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
+        Sound.play('bite');
+        const bonus = Game.bonuses();
+        const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
+        const lv = Game.s.tools.rod - 1;
+        bonus.fishBox += rod ? CONTEST.RODS.BOX : TOOLS.rod.boxBonus[lv];     // 釣竿等級：判定框
+        bonus.fishRarity += rod ? 0 : TOOLS.rod.rarityBonus[lv];               // 釣竿等級：稀有魚機率
+        const fish = Fishing.rollFish(bonus.fishRarity, rod ? CONTEST.RODS.RARE_MULT : 1, Game.seasonIndex());
+        const ok = await FishGame.play(Fishing.params(fish, bonus));
+        if (ok) {
+          const rec = FishLog.record(Game.s, fish);
+          Game.addItem('fish_' + fish.id, 1); Sound.play('win');
+          World.dogBounce(1.5);
+          UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
+          const nt = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]); if (nt) Titles.autoWear(Game.s, nt.id);
+          for (const t of rec.titles) { await wait(900); Sound.play('fanfare'); await UI.showOverlay(t === FISH_LEGEND_TITLE ? '👑 獲得傳奇稱號' : '🏆 獲得稱號', `「${t}」` + (t === FISH_LEGEND_TITLE ? '\n所有魚種的釣魚王，瀑布潭的魚都認得你了！' : `\n累計釣到 ${FishLog.get(Game.s, fish.id).n} 隻${fish.name}`)); }
+        } else { UI.toast('魚脫鉤了…'); Sound.play('lose'); }
+        await wait(600);
+        return true;
+      }
+    },
+    patrol: {
+      async run() {
+        if (!Game.hasDog()) { UI.toast('🔒 需要小狗協助才能巡山'); return false; }
+        await travelTo('forest');
+        await goTo('trail');
+        World.setHeroVisible(false);
+        const box = UI.$('log-overlay'), lines = UI.$('log-lines');
+        lines.innerHTML = ''; box.classList.remove('hidden');
+        Sound.play('rustle');
+        const say = async t => { const d = document.createElement('div'); Art.fill(d, t); lines.appendChild(d); await wait(650); };
+        await say(`${Game.s.party.map(id => DOG_BY_ID[id].name).join('、')} 在前面帶路，走進了山林…`);
+        await say('沙沙…草叢裡似乎有動靜');
+        const got = Patrol.run(Game.bonuses(), Game.seasonIndex());
+        for (const k in got) Game.addItem(k, got[k]);           // 先全部收好並存檔，再慢慢播日誌
+        for (const k in got) {
+          await say(`找到了 ${Patrol.name(k)} × ${got[k]}`);
+        }
+        await wait(500);
+        box.classList.add('hidden');
+        World.setHeroVisible(true);
+        World.actors.hero.root.position.copy(World.SPOTS.trail);
+        return true;
+      }
+    },
+    // 前往村莊：免費。聊天免費；交易/強化在 NPC 面板裡進入時才花 1 小時
+    village: { async run() { await travelTo('village'); UI.toast('🏘️ 村莊市集：' + (Mobile.on ? '點村民就能對話' : '點擊 NPC 或下方按鈕')); return false; } },
+    // 陪伴小狗：開面板不花時間，每次互動才花 1 小時（面板內自行扣時）
+    dogcare: { async run(dogId) { await travelTo('farm'); await goTo('doghouse'); await DogUI.care(dogId); return false; } }
+  };
+
+  async function doAction(key, arg) {
+    const a = ACTIONS[key];
+    if (!a || Busy.is()) return;
+    if (!Game.canSpend()) { UI.toast('時間不夠了，該休息囉'); return; }
+    Busy.set(true);
+    let spent = false;
+    try { spent = await a.run(arg); } catch (e) { console.error(e); }
+    World.setHeroPose(null);
+    sync();
+    if (spent) {
+      Game.spendHours();
+      if (key === 'farm' || key === 'fish' || key === 'patrol') await checkEncounter(key);
+    }
+    Busy.set(false);
+    await maybeContestNotice();
+    if (Game.s.hour >= CONFIG.DAY_END) {
+      await UI.showOverlay('夜深了', '已經 22:00，該去睡覺了。');
+      await goToSleep();
+    }
+  }
+
+  // 務農 / 釣魚 / 巡山之後：判定是否遇見野生小狗
+  async function checkEncounter(action) {
+    const def = Dogs.rollEncounter(Game.s, action, Game.seasonIndex());
+    if (!def) return;
+    const extras = Dogs.rollExtras();
+    Game.s.flags.pendingDog = { id: def.id, extras }; Game.save();      // 登場畫面中途關掉也不會弄丟
+    Sound.play('bark');
+    await DogUI.encounter(def, extras);
+    Sound.play('fanfare');
+    Dogs.addDog(Game.s, def.id, extras); delete Game.s.flags.pendingDog;
+    Game.save();
+    World.syncDogs(Game.s);
+    World.dogJump(def.id, 2);
+    UI.refresh(Game.s);
+    UI.toast(`${extras.shiny ? '✨異色 ' : ''}${def.name} 加入了牧場！` + (Game.s.dogs.length === 1 ? '（現在可以巡山了）' : ''), 3000);
+  }
+
+  // ---------- 小狗大賽 ----------
+  let pendingNotice = false;
+  async function runContest() {
+    Busy.set(true);
+    await ContestUI.run();
+    Busy.set(false);
+  }
+  // 每月 15 日 18:00 以後：自動跳出開賽通知（在目前的行動結束後才跳出）
+  async function maybeContestNotice() {
+    if (!pendingNotice) return;
+    pendingNotice = false;
+    const s = Game.s;
+    if (!Contest.canEnter(s)) return;
+    Busy.set(true);
+    const th = Contest.theme(s);
+    const go = await UI.choose(`🏆 本月小狗大賽開賽通知！\n主題：${th.icon}${th.name}　連勝 ${s.streak}/${CONTEST.WIN_TARGET}`,
+      [{ label: '立刻參賽', value: true }, { label: '稍後（到村莊的比賽舞台參賽）', value: false }]);
+    Busy.set(false);
+    if (go) await runContest();
+  }
+  // 新的一天：月初預告主題 / 棄賽通知
+  async function announceDay() {
+    const s = Game.s;
+    if (s.flags.missed) {
+      s.flags.missed = false; Game.save();
+      await UI.showOverlay('錯過了小狗大賽', '上個月沒有參加比賽，連勝紀錄歸零。');
+    }
+    if (s.flags.newTheme) {
+      s.flags.newTheme = false; Game.save();
+      const th = Contest.theme(s);
+      await UI.showOverlay('🏆 本月小狗大賽主題', `${th.icon} ${th.name}\n比賽在本月 15 日晚上舉行，還有 15 天可以培養對應的小狗！`);
+    }
+  }
+
+  async function stageAction() {
+    if (Busy.is()) return;
+    const why = Contest.reason(Game.s);
+    if (why) { UI.toast(why, 3000); return; }
+    await runContest();
+    if (Game.s.hour >= CONFIG.DAY_END) { await goToSleep(); }
+  }
+  async function backAction() {
+    if (Busy.is()) return; Busy.set(true); await leaveArea(); Busy.set(false);
+  }
+
+  // ---------- WASD 走動 + 靠近提示 ----------
+  const MODALS = ['start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'fn-sheet'];
+  const modalOpen = () => MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
+  const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
+  // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
+  function currentZone() {
+    const p = World.actors.hero.root.position, night = Game.isNight(), L = CONFIG.LAYOUT;
+    const act = k => ({ label: ACTION_LABEL[k] + (k === 'dogcare' || k === 'village' ? '' : ' -1h'), run: () => doAction(k), disabled: false });
+    const zones = [];
+    const area = World.area;
+    if (area === 'village') {
+      const o = World.VILLAGE_OFF;
+      for (const id in NPCS) {
+        const n = NPCS[id];
+        zones.push({ id: 'npc_' + id, d: dist2(p, o.x + n.place[0], o.z + n.place[1] + 2.1) / 2.6, title: `${n.name}`, items: [{ label: `💬 與${n.name}對話`, run: () => visitNpc(id) }] });
+      }
+      zones.push({ id: 'stage', d: dist2(p, o.x + VILLAGE_LAYOUT.stage.x, o.z + VILLAGE_LAYOUT.stage.z + 1.8) / 3.8, title: '🏆 比賽舞台', items: [{ label: '🏆 前往比賽舞台', run: stageAction }] });
+      zones.push({ id: 'exit', d: dist2(p, World.SPOTS.vexit.x, World.SPOTS.vexit.z) / 2.6, title: '🏡 莊園出口', items: [{ label: '🏡 回莊園', run: backAction }] });
+    } else if (area === 'forest') {
+      const S = World.SPOTS;
+      if (!night) {
+        zones.push({ id: 'stream', d: dist2(p, S.stream.x, S.stream.z) / 2.6, title: '🎣 瀑布釣魚潭', items: [act('fish')] });
+        zones.push({ id: 'trail', d: dist2(p, S.trail.x, S.trail.z) / 2.8, title: '⛰️ 巡山步道', items: [act('patrol')] });
+      }
+      zones.push({ id: 'fexit', d: dist2(p, S.fexit.x, S.fexit.z) / 2.6, title: '🏡 回莊園', items: [{ label: '🏡 回莊園', run: backAction }] });
+    } else {
+      const S = World.SPOTS;
+      if (!night) {
+        zones.push({ id: 'field', d: World.fieldDist(p.x, p.z) / 3.2, title: `🌾 農田（${Game.s.farm.length} 塊）`, items: ['sow', 'farm', 'harvest'].map(act) });
+        zones.push({ id: 'gate', d: dist2(p, S.gate.x, S.gate.z) / 3.2, title: '🌲 森林溪流（瀑布釣魚・巡山）', items: [{ label: '🌲 進入森林', run: () => enterForest() }] });
+      } else {
+        zones.push({ id: 'doghouse', d: dist2(p, L.doghouse.x, L.doghouse.z) / 2.9, title: '🏠 狗屋', items: [act('dogcare')] });
+        zones.push({ id: 'sign', d: dist2(p, S.sign.x + 1.8, S.sign.z) / 3.2, title: '🏘️ 村莊入口', items: [act('village')] });
+      }
+      zones.push({ id: 'home', d: dist2(p, L.house.x, L.house.z) / 3.4, title: '🏠 小屋', items: [{ label: '🌙 結束今天（睡覺）', run: () => { if (!Busy.is()) goToSleep(); } }] });
+      // 莊園裡走動的小狗：靠近就能互動，晚上可以摸摸
+      World.dogsNear(p.x, p.z, 3.2).slice(0, 1).forEach(({ id, d }) => {
+        const o = Dogs.owned(Game.s, id), def = DOG_BY_ID[id];
+        zones.push({ id: 'dog_' + id, d: d / 3.2 * 0.8, title: `🐶 ${Dogs.prefix(o)}${def.name}　信賴 ${o.trust}/100`, items: [
+          ...(night ? [{ label: '🤚 摸摸（免費）', run: () => petDog(id) }] : []),
+          { label: '🐾 互動選單', run: () => dogYard(id) }] });
+      });
+    }
+    // 挖掘點與山產：靠近就能挖、能撿，都不花時間。優先於旁邊跟著的小狗
+    const w = Game.s.wild || { items: [] }, first = (o, r) => { const d = dist2(p, o.x, o.z) / r; return d < 1 ? d * 0.1 : 9; };
+    w.items.forEach(it => { if (it.a === area && it.x !== undefined) { const f = FORAGE[it.id]; zones.push({ id: `wild_${it.x}_${it.z}`, d: first(it, 1.9), title: `[[forage_${it.id}|${f.emoji}]] ${f.name}`, items: [{ label: '撿起來', run: () => pickWild(it) }] }); } });
+    if (w.dig && w.dig.a === area && w.dig.x !== undefined) zones.push({ id: 'dig', d: first(w.dig, 2.4), title: '🐾 泥土有翻動過的痕跡', items: [{ label: '🐾 讓小狗挖挖看', run: digWild }] });
+    const best = zones.filter(z => z.d < 1).sort((a, b) => a.d - b.d)[0];
+    return best || null;
+  }
+  let shownZone = null;
+  function updatePrompt() {
+    const box = document.getElementById('near-prompt');
+    const z = (Busy.is() || modalOpen()) ? null : currentZone();
+    const key = z ? z.id + '|' + World.area + '|' + Game.s.hour + '|' + Game.s.dogs.length + '|' + Game.s.farm.map(t => t.state).join('') : '';
+    if (key === shownZone) return;
+    shownZone = key;
+    if (!z) { box.classList.add('hidden'); box.innerHTML = ''; World.currentItems = []; return; }
+    box.innerHTML = '';
+    const t = document.createElement('div'); t.className = 'np-title'; Art.fill(t, z.title); box.appendChild(t);
+    const row = document.createElement('div'); row.className = 'np-row'; box.appendChild(row);
+    z.items.forEach((it, i) => {
+      const b = document.createElement('button');
+      const kb = document.createElement('kbd'); kb.textContent = i === 0 ? 'E / 1' : String(i + 1);
+      b.appendChild(kb); b.appendChild(Art.fill(document.createElement('span'), it.label));
+      b.onclick = () => it.run();
+      row.appendChild(b);
+    });
+    box.classList.remove('hidden');
+    World.currentItems = z.items;
+  }
+  function onInteractKey(e) {
+    if (e.repeat || Busy.is() || modalOpen()) return;
+    const idx = e.code === 'KeyE' ? 0 : e.code.startsWith('Digit') ? +e.code.slice(5) - 1 : -1;
+    if (idx < 0) return;
+    const it = (World.currentItems || [])[idx];
+    if (it) { e.preventDefault(); it.run(); }
+  }
+
+  function pickWild(it) {
+    if (Busy.is()) return;
+    const k = Wild.take(Game.s, it); if (!k) return;
+    Game.save(); Game.emit('inv'); syncWild(); Sound.play('sparkle'); World.pop('✨', it.x, it.z, 0.8, 0.7);
+    const f = FORAGE[it.id]; UI.toast(`撿到了 [[${k}|${f.emoji}]]${f.name}（持有 ${Game.s.inventory[k]}）`);
+  }
+  async function digWild() {
+    const s = Game.s, d = s.wild.dig;
+    if (Busy.is() || !d) return;
+    if (!Game.hasDog()) { UI.toast('🔒 泥土有點硬，要有小狗幫忙才挖得開'); return; }
+    Busy.set(true);
+    const id = s.party[0], name = DOG_BY_ID[id].name, r = Wild.dig(s); Game.save();      // 先收好並存檔，再播動畫
+    try {
+      await goToPos(new THREE.Vector3(d.x + 0.9, 0, d.z + 0.5));
+      UI.toast(`${name}：沙沙沙…`, 1800); World.dogBounce(1.8);
+      for (let i = 0; i < 3; i++) { World.pop('⛏️', d.x, d.z, 0.7, 0.6); await wait(480); }
+      if (r.key === WILD.GEM.id) { Titles.autoWear(s, 'gem'); UI.toast(`🏆 獲得稱號「${WILD.GEM.title}」！`, 4500); }
+      if (r.key) { const it = Village.itemInfo(r.key); Sound.play('win'); World.pop('✨', d.x, d.z, 1.1, 0.8); UI.toast(`${name}挖到了 [[${it.code}|${it.emoji}]]${it.name} × ${r.n}${r.tier ? `（${['', '稀有', '傳說', '極稀有'][r.tier]}）` : ''}！`, 3200); }
+      else { Sound.play('lose'); UI.toast(`${name}挖了好久…什麼都沒有。牠看起來還是很開心`, 3000); }
+    } finally { syncWild(); Busy.set(false); Game.emit('inv'); }
+  }
+  async function enterForest() {
+    if (Busy.is()) return;
+    Busy.set(true);
+    try { await travelTo('forest'); } catch (e) { return; } finally { Busy.set(false); }
+    UI.toast('🌲 森林溪流：在碼頭釣魚、在步道巡山');
+  }
+  // 莊園裡的小狗：晚上可以摸摸（免費，每隻每晚加一次信賴度）與互動選單
+  function petDog(id) {
+    if (Busy.is()) return;
+    World.dogFace(id, World.actors.hero.root.position.x, World.actors.hero.root.position.z);
+    DogUI.pat(id);
+  }
+  async function dogYard(id) {
+    if (Busy.is() || modalOpen()) return;
+    Busy.set(true);
+    const act = await DogUI.yard(id);
+    Busy.set(false);
+    if (act === 'care') { await doAction('dogcare', id); }
+  }
+
+  async function visitNpc(id) {
+    if (Busy.is() || !UI.inVillage) return;
+    Busy.set(true);
+    await VillageUI.npc(id);
+    Busy.set(false);
+    await maybeContestNotice();
+    if (Game.s.hour >= CONFIG.DAY_END) {
+      await UI.showOverlay('夜深了', '已經 22:00，該回去睡覺了。');
+      await goToSleep();
+    }
+  }
+
+  async function goToSleep() {
+    Busy.set(true);
+    await leaveArea();
+    await goTo('home');
+    await UI.fade(500, 500, 700, () => {
+      Game.sleep();
+      World.teleportHeroHome();
+      World.setTime(CONFIG.DAY_START, true);
+      sync(); syncWild();
+    });
+    Busy.set(false);
+    UI.toast(`新的一天：${Game.dateText()}`);
+    const md = Game.s.flags.moodDog;
+    if (md && DOG_BY_ID[md]) UI.toast(`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（全能力 +10%）`, 3500);
+    const dg = Game.s.wild.dig;
+    if (dg && Game.hasDog()) setTimeout(() => UI.toast(`🐾 ${DOG_BY_ID[Game.s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4500), md ? 3700 : 2200);
+    await announceDay();
+  }
+
+  function syncAll(snap) {
+    const s = Game.s;
+    World.applySeason(Game.seasonIndex(s));
+    World.setTime(s.hour, snap);
+    World.syncFarm(s.farm);
+    World.syncDogs(s);
+    Outfits.apply();
+    World.syncDeco(s.deco);
+    syncWild();
+    UI.refresh(s);
+  }
+
+  function start() {
+    Assets.init();
+    Art.dress(document.body);          // 介面的表情符號換成美術圖
+    Art.apply();                       // 用美術圖覆蓋佔位圖（沒有美術的項目維持佔位圖）
+    World.init(document.getElementById('game'));
+
+    Game.onChange((s, kind) => {
+      if (kind === 'init' || kind === 'reset') { syncAll(true); return; }
+      World.applySeason(Game.seasonIndex(s));
+      Outfits.apply();
+      World.setTime(s.hour, kind === 'newday');
+      UI.refresh(s);
+      if (kind === 'nightfall') Sound.play('night');
+      Sound.setMode(World.area === 'village' ? 'village' : Game.isNight(s) ? 'night' : 'day');
+      if (kind === 'newday') Sound.play('morning');
+      if (kind === 'nightfall') { UI.toast('🌙 夜幕降臨，晚上的活動開始了'); if (Contest.isContestDay(s) && !s.contest.done) pendingNotice = true; }
+    });
+    SaveUI.watch();
+    Game.init();
+    if (Game.recovery) SaveUI.recover();
+    const q =new URLSearchParams(location.search);
+    if (q.has('hour') && !Review.on) document.getElementById('start-overlay').classList.add('hidden');   // 除錯網址跳過開始畫面
+    if (q.has('hx')) { World.actors.hero.root.position.set(+q.get('hx'), 0, +q.get('hz')); }
+    if (q.has('hour') && !Review.on) { Game.s.hour = +q.get('hour'); if (q.has('month')) Game.s.month = +q.get('month'); Game.emit('init'); }
+
+    if (q.has('village')) Art.need('village').then(() => { World.enterArea('village'); setArea('village'); });
+    if (q.has('forest')) Art.need('forest').then(() => { World.enterArea('forest'); setArea('forest'); });
+    document.querySelectorAll('#actions [data-action]').forEach(b =>
+      b.addEventListener('click', () => doAction(b.dataset.action)));
+    document.getElementById('btn-sleep').addEventListener('click', () => {
+      if (!Busy.is()) goToSleep();
+    });
+    // 音量開關
+    const mb = document.getElementById('btn-music'), sb = document.getElementById('btn-sfx');
+    const paintAudio = () => { Art.fill(mb, Sound.prefs.music ? '🎵' : '🔇'); Art.fill(sb, Sound.prefs.sfx ? '🔊' : '🔈'); mb.style.opacity = Sound.prefs.music || Art.icon('icon_music_off') ? 1 : .5; sb.style.opacity = Sound.prefs.sfx || Art.icon('icon_sfx_off') ? 1 : .5; };
+    mb.addEventListener('click', () => { Sound.setMusic(!Sound.prefs.music); paintAudio(); });
+    sb.addEventListener('click', () => { Sound.setSfx(!Sound.prefs.sfx); paintAudio(); });
+    paintAudio();
+    // 所有按鈕共用的點擊音
+    document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('button:disabled')) Sound.play('click'); }, true);
+    document.getElementById('btn-inv').addEventListener('click', () => { if (!Busy.is()) BagUI.open(); });
+    window.addEventListener('keydown', e => {      // I 開關背包、Esc 關閉
+      if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.repeat) return;
+      if (BagUI.isOpen()) { if (e.code === 'KeyI' || e.code === 'Escape') { e.preventDefault(); BagUI.close(); } }
+      else if (e.code === 'KeyI' && !Busy.is() && !modalOpen()) { e.preventDefault(); BagUI.open(); }
+    });
+    document.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => visitNpc(b.dataset.npc)));
+    World.canMove = () => !Busy.is() && !modalOpen();
+    setInterval(updatePrompt, 120);
+    window.addEventListener('keydown', onInteractKey);
+    document.getElementById('btn-stage').addEventListener('click', () => stageAction());
+    document.getElementById('btn-back').addEventListener('click', () => backAction());
+    document.querySelector('#game').addEventListener('click', e => {
+      if (World.area !== 'village') return;
+      const id = World.pickNpc(e.clientX, e.clientY);
+      if (id) visitNpc(id);
+    });
+    document.querySelector('#game').addEventListener('click', e => {
+      if (World.area === 'village' || Busy.is() || modalOpen()) return;
+      const id = World.pickDog(e.clientX, e.clientY);
+      if (id) dogYard(id);
+    });
+    // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置
+    document.getElementById('btn-unstick').addEventListener('click', () => {
+      ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      World.unstick(); World.setHeroPose(null);
+      Busy.set(false);
+      UI.toast('已幫你脫困！如果還是不對，請用「功能」裡的 💾 複製存檔碼後重新整理頁面', 4000);
+    });
+    document.getElementById('btn-save').addEventListener('click', () => { if (!Busy.is()) SaveUI.open(); });
+    document.getElementById('btn-data').addEventListener('click', () => { if (!Busy.is()) GameData.openPanel(); });
+    document.getElementById('btn-layout').addEventListener('click', () => { if (!Busy.is()) Layout.openPanel(); });
+    // 滾輪拉近拉遠
+    document.getElementById('game').addEventListener('wheel', e => { e.preventDefault(); World.setZoom(World.zoom * (e.deltaY > 0 ? 1.08 : 0.926)); }, { passive: false });
+    // 畫質：標準 → 高畫質 → 省電，會記住選擇
+    const qb = document.getElementById('btn-quality'), QK = 'farm_quality';
+    const paintQ = () => { Art.fill(qb, '🖥️ ' + World.QUALITY[World.quality].name); };
+    let chosen = null; try { chosen = localStorage.getItem(QK); } catch (e) { /* 不能存就算了 */ }
+    if (chosen) World.setQuality(chosen);
+    paintQ();
+    const pickQ = (k, msg) => { World.setQuality(k); paintQ(); try { localStorage.setItem(QK, k); } catch (e) { /* 同上 */ } UI.toast(msg || '畫質：' + World.QUALITY[k].name); };
+    qb.addEventListener('click', () => { chosen = { std: 'high', high: 'eco', eco: 'std' }[World.quality]; pickQ(chosen); });
+    Mobile.init();
+    // 背景預載圖片，場景留到第一次進入時由 readyArea 建立。
+    (async () => {
+      for (const a of ['forest', 'village']) await Art.need(a);
+      for (const i of [1, 2, 3]) await Art.needSeason((Game.seasonIndex(Game.s) + i) % 4);
+      await Art.restOfDogs();
+    })();
+    // 開始畫面：點一下才開始（取得鍵盤焦點並解鎖音訊）
+    const startEl = document.getElementById('start-overlay');
+    const go = () => { startEl.classList.add('hidden'); Sound.ensure(); window.focus();
+      if (!chosen) setTimeout(() => World.measureFps(ms => { if (ms > 45 && !chosen && World.quality === 'std') { World.setQuality('eco'); paintQ(); UI.toast('偵測到畫面較慢，已切換成省電模式（在「功能」裡可改回）', 5000); } }), 2500);
+      if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用「功能」裡的 💾 複製存檔碼備份', 5000); };
+    startEl.addEventListener('click', go);
+    window.addEventListener('keydown', e => { if (!startEl.classList.contains('hidden') && (e.code === 'Enter' || e.code === 'Space')) go(); });
+    document.getElementById('btn-wardrobe').addEventListener('click', () => { if (!Busy.is()) Outfits.open(); });
+    document.getElementById('btn-dex').addEventListener('click', () => { if (!Busy.is()) DogUI.dex(() => UI.refresh(Game.s)); });
+    document.getElementById('btn-new').addEventListener('click', async () => {
+      if (Busy.is()) return;
+      const ok = await UI.choose('確定要清除存檔重新開始嗎？', [{ label: '是的，重新開始', value: true }]);
+      if (!ok) return;
+      if (World.area !== 'farm') { World.enterArea('farm'); setArea('farm'); }
+      Game.newGame();
+      World.teleportHeroHome();
+      UI.toast('已重新開始');
+    });
+
+    // 除錯接口：在 console 輸入 Debug.setHour(17) 之類快速檢查光影
+    window.Debug = {
+      setHour(h) { Game.s.hour = h; Game.save(); Game.emit('time'); },
+      addDay() { Game.sleep(); },
+      addHint(id) { Dogs.addHint(Game.s, id); Game.save(); },
+      giveDog(id, extras) { Dogs.addDog(Game.s, id, extras); Game.save(); World.syncDogs(Game.s); UI.refresh(Game.s); },
+      Game, World
+    };
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const btn = document.getElementById('start-btn'), bar = document.getElementById('load-fill'), box = document.getElementById('load-bar');
+    Art.title();
+    Art.preload(p => { bar.style.width = Math.round(p * 100) + '%'; btn.textContent = `載入中… ${Math.round(p * 100)}%`; }).then(ok => {
+      if (!ok) { btn.textContent = '載入失敗，點這裡重試'; btn.disabled = false; btn.onclick = () => location.reload(); return; }
+      btn.textContent = '準備場景…';
+      setTimeout(async () => { await Art.readyImgs(); await Game.prime().catch(() => { }); start(); box.classList.add('hidden'); btn.textContent = '▶ 點擊開始'; btn.disabled = false; Review.start(); }, 30);
+    });
+  });
+})();

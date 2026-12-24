@@ -1,0 +1,2018 @@
+// 2.5D 場景：Three.js 等距（正交）攝影機 + 3D 地板 + Billboard 角色
+// 三張地圖：莊園（農田、狗屋、小屋）、森林溪流（瀑布釣魚、巡山）、村莊市集。鏡頭跟著主角走。
+const World = (() => {
+  const L = CONFIG.LAYOUT, F = L.farm;
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const VILLAGE_OFF = V3(240, 0, -240), FOREST_OFF = V3(-240, 0, 240);
+  const VO = VILLAGE_OFF, FO = FOREST_OFF;
+  let renderer, scene, camera, sun, ambient, grassMat, forestGrassMat = null;
+  const treeMats = [], waterMats = [];
+  const TREE_SEASON = ['tree_spring', 'tree_summer', 'tree_autumn', 'tree_winter'];
+  let curSeason = 0;
+  let container;
+  const farmTiles = [];
+  const actors = {};          // hero, dog
+  let displayHour = CONFIG.DAY_START;
+  let targetHour = CONFIG.DAY_START;
+  const clock = new THREE.Clock();
+  const CAM_DIST = 30;
+  let viewSize = 19;
+  let area = 'farm';          // farm | forest | village
+  let shadowDirty = true; const shadowFocus = V3(0, 0, 0);
+  const focus = V3(0, 0, 0);  // 鏡頭看的位置（跟著主角平滑移動）
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  const fieldHalf = { x: (F.cols * F.tile + 0.5) / 2, z: (F.rows * F.tile + 0.5) / 2 };
+  // 預設站位
+  const LP = {   // 森林可被佈局檔（Layout）覆蓋的位置（相對森林中心）
+    dock: Layout.pos('forest', 'dock', -2.4, -12), trail: Layout.pos('forest', 'trail', -19, 1), fexit: Layout.pos('forest', 'exit', 0, 21)
+  };
+  // 碰撞體：佈局檔有指定就用佈局檔的，否則用預設（def＝{kind:'rect'|'circle', ...}）
+  function addCol(A, m, id, def, ox = 0, oz = 0) {
+    const c = Layout.col(m, id, ox, oz) || def;
+    if (!c || c.kind === 'none') return;
+    (c.kind === 'rect' ? A.rects : A.circles).push(c);
+  }
+  const SPOTS = {
+    home:     V3(L.home.x, 0, L.home.z),
+    farm:     V3(F.x + fieldHalf.x + 0.6, 0, F.z + 0.5),
+    gate:     V3(L.gate.x, 0, L.gate.z + 2.0),
+    gateEnd:  V3(L.gate.x, 0, L.gate.z + 0.1),       // 小路終點：穿過拱門底下
+    doghouse: V3(L.doghouse.x + 1.8, 0, L.doghouse.z + 0.8),
+    sign:     V3(L.sign.x - 1.8, 0, L.sign.z),
+    stream:   V3(FO.x + LP.dock.x, 0, FO.z + LP.dock.z - 0.4),     // 瀑布潭碼頭
+    trail:    V3(FO.x + LP.trail.x, 0, FO.z + LP.trail.z),        // 巡山步道
+    fexit:    V3(FO.x + LP.fexit.x, 0, FO.z + LP.fexit.z - 0.8),          // 森林出口
+    vexit:    V3(VO.x + VILLAGE_LAYOUT.exit.x, 0, VO.z + VILLAGE_LAYOUT.exit.z)      // 村莊出口
+  };
+
+  // ---------- 小工具 ----------
+  function mat(color) { return new THREE.MeshLambertMaterial({ color }); }
+  function shadowed(mesh) { mesh.castShadow = true; mesh.receiveShadow = true; return mesh; }
+  function lerpColor(a, b, t) { return new THREE.Color(a).lerp(new THREE.Color(b), t); }
+  function rng(seed) {
+    return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  function add(mesh) { scene.add(mesh); return mesh; }
+  function box(w, h, d, color, x, y, z, shadow = true) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+    m.position.set(x, y, z);
+    if (shadow) shadowed(m); else m.receiveShadow = true;
+    return add(m);
+  }
+  function distSeg(px, pz, a, b) {
+    const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz;
+    const t = l2 ? clamp(((px - a.x) * dx + (pz - a.z) * dz) / l2, 0, 1) : 0;
+    return Math.hypot(px - (a.x + dx * t), pz - (a.z + dz * t));
+  }
+  // ---------- 立牌的日夜明暗 ----------
+  // 立牌（Sprite）不受燈光影響，所以由這裡統一上色：每組共用同一個 Color，applyLighting 改一次全部生效
+  const DAY_WHITE = new THREE.Color(0xffffff);
+  const TINTS = {   // 群組 -> 入夜後的顏色
+    scene: { c: new THREE.Color(0xffffff), night: new THREE.Color(0x5f6cae) },     // 樹、草、裝飾
+    town:  { c: new THREE.Color(0xffffff), night: new THREE.Color(0x8d8cc0) },     // 房屋、攤位（村莊有燈，稍亮）
+    actor: { c: new THREE.Color(0xffffff), night: new THREE.Color(0xb4b6e2) },     // 主角、村民、小狗（要看得清楚）
+    // 樹的四種色調（同一張圖也不會每棵一模一樣）
+    tree0: { c: new THREE.Color(), night: new THREE.Color(0x5f6cae), base: new THREE.Color(1, 1, 1) },
+    tree1: { c: new THREE.Color(), night: new THREE.Color(0x5f6cae), base: new THREE.Color(0.84, 0.92, 0.84) },
+    tree2: { c: new THREE.Color(), night: new THREE.Color(0x5f6cae), base: new THREE.Color(1, 0.93, 0.8) },
+    tree3: { c: new THREE.Color(), night: new THREE.Color(0x5f6cae), base: new THREE.Color(0.76, 0.87, 0.82) }
+  };
+  const glowHalos = [];       // 路燈光暈與地面光圈
+  // glow＝true：貼圖裡明亮的黃色（燈罩）不變暗
+  function lit(material, group = 'scene', glow = false) {
+    material.color = TINTS[group].c;
+    if (glow) {
+      material.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ vec3 px = sampledDiffuseColor.rgb; float g = step(0.88, px.r) * smoothstep(0.62, 0.78, px.g) * step(px.b, 0.62); diffuseColor.rgb = mix(diffuseColor.rgb, px, g); }'); };
+      material.customProgramCacheKey = () => 'glow';
+    }
+    return material;
+  }
+  const litGroup = code => /^(house_|stall_|village_|farm_house)/.test(code) ? 'town' : 'scene';
+  const isGlow = code => /^(deco_lamp|sign_village|sign_farm|town_tree_winter)$/.test(code);
+  let haloTex = null;
+  // 燈的光暈：hy＝燈的高度；ground＝地面光圈半徑
+  function addHalo(x, z, hy, size, ground, parent, color = 0xffc873) {
+    if (!haloTex) {
+      const c = Assets.makeCanvas(128, 128), g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(0.35, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128); haloTex = Assets.toTexture(c);
+    }
+    const opt = { map: haloTex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 };
+    const k = 1.5;
+    if (size) { const s = new THREE.Sprite(new THREE.SpriteMaterial(opt)); s.scale.set(size, size, 1); s.position.set(x + k, hy + 0.95 * k, z + k); s.visible = false; (parent || scene).add(s); glowHalos.push({ o: s, max: 0.6 }); }
+    if (ground) { const m = new THREE.Mesh(new THREE.PlaneGeometry(ground * 2, ground * 2), new THREE.MeshBasicMaterial(opt)); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.16, z); m.visible = false; m.userData.keep = true; m.renderOrder = -1; (parent || scene).add(m); glowHalos.push({ o: m, max: 0.95 }); }
+  }
+  function applyNight(n) {
+    for (const k in TINTS) { TINTS[k].c.copy(DAY_WHITE).lerp(TINTS[k].night, n); if (TINTS[k].base) TINTS[k].c.multiply(TINTS[k].base); }
+    glowHalos.forEach(h => { h.o.visible = n > 0.02; h.o.material.opacity = h.max * n; });
+  }
+
+  // ---------- 平鋪材質 ----------
+  // 依「世界座標」重算 UV（tile＝一張圖蓋幾格），相鄰或重疊的地面花紋會自然接起來
+  const tileCache = {};
+  function tileTex(code) {
+    const sh = Assets.get(code); if (!sh) return null;
+    if (!tileCache[code]) {
+      const t = sh.texture.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 1); t.offset.set(0, 0);
+      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; tileCache[code] = t;
+    }
+    return tileCache[code];
+  }
+  function worldUV(mesh, tile) {
+    mesh.updateMatrixWorld(true);
+    const g = mesh.geometry, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, v = V3(0, 0, 0), m = V3(0, 0, 0);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld); m.fromBufferAttribute(n, i).transformDirection(mesh.matrixWorld);
+      const ax = Math.abs(m.x), ay = Math.abs(m.y), az = Math.abs(m.z);
+      if (ay >= ax && ay >= az) uv.setXY(i, v.x / tile, -v.z / tile); else if (az >= ax) uv.setXY(i, v.x / tile, v.y / tile); else uv.setXY(i, v.z / tile, v.y / tile);
+    }
+    uv.needsUpdate = true;
+  }
+  // 有美術就貼上材質（tint 用來壓低白天光照造成的過曝），沒有就維持原本的色塊
+  function tiled(mesh, code, tile, tint = 0xffffff) {
+    const t = tileTex(code); if (!t) return mesh;
+    worldUV(mesh, tile); mesh.material.map = t; mesh.material.color.set(tint); mesh.material.needsUpdate = true;
+    return mesh;
+  }
+  const TINT = { path: 0xd8d4cc, village: 0xc4c8c0, plaza: 0xd0d0d0, cliff: 0xc8c4c0, water: 0xc2c2c2 };
+  const WATER_SEASON = ['forest_water_spring', 'forest_water_summer', 'forest_water_autumn', 'forest_water_winter'];
+  const flowerSprites = [];
+  // ---------- 換季材質／立牌 ----------
+  function S4(p) { return ['spring', 'summer', 'autumn', 'winter'].map(k => p + k); }
+  const GRASS4 = S4('ground_grass_'), VGRASS4 = ['village_ground', 'village_ground', 'village_ground_autumn', 'village_ground_winter'];
+  const DIRT4 = ['path_dirt', 'path_dirt', 'path_dirt', 'path_dirt_winter'];
+  const GRASS_TINT = 'grass', VGRASS_TINT = 'vgrass';
+  const DIRT_TINT = 'dirt';
+  // 草地與泥土路的目標色（春夏秋冬）：不管材質圖畫得深或淺，都會自動調到這個平均色。想改地面顏色改這裡
+  const TARGET = {
+    grass: [[129, 162, 57], [101, 137, 47], [179, 150, 77], [165, 183, 175]],
+    vgrass: [[145, 176, 67], [120, 160, 60], [182, 163, 77], [169, 184, 167]],
+    dirt: [[181, 138, 97], [176, 135, 93], [176, 138, 98], [160, 134, 122]]
+  };
+  const groundAverages = new WeakMap();
+  function groundAverage(image) {
+    if (groundAverages.has(image)) return groundAverages.get(image);
+    // 瀏覽器縮小圖片和縮小畫布的取樣方式不同，沿用原本的畫布取色，只保留平均值。
+    const source = Assets.makeCanvas(image.width, image.height);
+    source.getContext('2d').drawImage(image, 0, 0);
+    const c = Assets.makeCanvas(16, 16), g = c.getContext('2d'), sum = [0, 0, 0]; g.imageSmoothingQuality = 'high';
+    g.drawImage(source, 0, 0, 16, 16); const px = g.getImageData(0, 0, 16, 16).data;
+    for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += px[i + k] / 256;
+    groundAverages.set(image, sum);
+    return sum;
+  }
+  function autoTint(code, target) {
+    const sum = groundAverage(Assets.get(code).texture.image);
+    return target.map((v, k) => clamp(v / Math.max(sum[k], 1), 0.5, 2.4));
+  }
+  const seasonMats = [], seasonSprites = [], bobbers = [], wintersOff = [], decals = [];
+  function seasonal(mesh, codes, tile, tints, k = 1) {       // 缺任何一季就不啟用，維持原本做法
+    if (!codes.every(Art.have)) return false;
+    worldUV(mesh, tile);
+    if (!seasonMats.some(m => m.mat === mesh.material)) seasonMats.push({ mat: mesh.material, codes, target: TARGET[tints], tints: [], k });
+    return true;
+  }
+  function applySeasonArt(i) {
+    seasonMats.forEach(m => {
+      const t = tileTex(m.codes[i]); if (!t) return;      // 這一季的圖還在下載：先沿用原本的，載好會再呼叫一次
+      if (!m.tints[i]) m.tints[i] = autoTint(m.codes[i], m.target[i]).map(v => v * m.k);
+      m.mat.map = t; m.mat.color.setRGB(...m.tints[i]); m.mat.needsUpdate = true;
+    });
+    seasonSprites.forEach(o => { o.sp.material.map = Assets.get(o.codes[i]).texture; o.sp.material.needsUpdate = true; });
+    wintersOff.forEach(sp => { sp.visible = i !== 3; });
+    decals.forEach(d => { if (d.only !== undefined) d.m.visible = d.only === i; else if (d.noWinter) d.m.visible = i !== 3; });
+  }
+  // 場景小物：有圖才放。r＝碰撞半徑（0＝可以走過去）；位置已被佔用就不放（例如套用了自訂佈局）
+  const NO_WINTER = ['deco_flowers', 'river_iris', 'river_lilypad', 'deco_mushroom', 'deco_grass_tall'].filter(c => !Art.have(c + '_winter'));
+  function prop(name, code, x, z, width, r = 0, mirror = false, force = false) {
+    const A = areas[name], four = code === 'town_tree' ? S4('town_tree_') : null;
+    if (four ? !four.every(c => Assets.get(c)) : !Assets.get(code)) return null;
+    if (!force && blockedIn(name, x, z)) return null;
+    const sp = artSprite(four ? four[0] : code, x, z, width, null, !four && mirror);
+    if (four) seasonSprites.push({ sp, codes: four });
+    if (code === 'deco_lamp') addHalo(x, z, 2.3, 2.4, 3.2);
+    if (NO_WINTER.includes(code)) wintersOff.push(sp);
+    if (r > 0) A.circles.push({ x, z, r });
+    return sp;
+  }
+  // 隨機散佈小物。list：[代號, 寬, 碰撞半徑, 數量]
+  function scatter(name, seed, list, spot, ok, gap = 1.1) {
+    const R = rng(seed), used = [];
+    list.forEach(([code, w, r, n]) => {
+      for (let i = 0, k = 0; i < 400 && k < n; i++) {
+        const [x, z] = spot(R), q = 0.88 + R() * 0.28, mir = R() < 0.5;
+        if (!ok(x, z) || !roomFor(name, x, z, Math.max(0.35, r)) || used.some(u => Math.hypot(u[0] - x, u[1] - z) < gap)) continue;
+        if (prop(name, code, x, z, w * q, r, mir)) used.push([x, z]);
+        k++;
+      }
+    });
+  }
+  // 小花叢：有美術時約每兩朵小球換成一叢，冬天不顯示
+  function flower(x, z, r, color, n) {
+    if (Assets.get('deco_flowers')) { if (n % 2 === 0) flowerSprites.push(artSprite('deco_flowers', x, z, 0.75 + (n % 3) * 0.12, null, n % 4 === 0)); return; }
+    const f = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 5), mat(color)); f.position.set(x, r + 0.01, z); scene.add(f);
+  }
+  // 石頭／倒木：有美術就用立牌取代 3D 佔位
+  const rockArt = (mesh, x, z, r, mirror) => { if (artSprite('deco_rock', x, z, r * 2.9, null, mirror)) mesh.visible = false; };
+  const logArt = (mesh, x, z, sc, mirror) => { if (artSprite('deco_log', x, z, 1.9 * sc, null, mirror)) mesh.visible = false; };
+
+  // ---------- 自然邊緣的地面 ----------
+  // 平滑雜訊（-1~1），同一位置永遠一樣
+  const hash2 = (x, y) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+  function noise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), f = t => t * t * (3 - 2 * t), u = f(x - xi), v = f(y - yi);
+    return ((hash2(xi, yi) * (1 - u) + hash2(xi + 1, yi) * u) * (1 - v) + (hash2(xi, yi + 1) * (1 - u) + hash2(xi + 1, yi + 1) * u) * v) * 2 - 1;
+  }
+  function softMesh(pos, alpha, index, material, order) {
+    const g = new THREE.BufferGeometry(), n = alpha.length, nor = new Float32Array(n * 3), col = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { nor[i * 3 + 1] = 1; col.set([1, 1, 1, alpha[i]], i * 4); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); g.setIndex(index);
+    material.transparent = true; material.vertexColors = true; material.depthWrite = false; material.side = THREE.DoubleSide;
+    const m = new THREE.Mesh(g, material); m.receiveShadow = true; m.renderOrder = order; scene.add(m); return m;
+  }
+  // 沿曲線的帶狀面：hw＝半寬，feather＝邊緣淡出寬度，jit＝邊緣不規則程度
+  function ribbon(points, hw, material, { y = 0.03, feather = 0.45, jit = 0.28, order = -5, fade = true } = {}) {
+    const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal'), len = curve.getLength(), n = Math.max(4, Math.ceil(len / 0.3)), P = curve.getSpacedPoints(n);
+    const pos = [], al = [], idx = [];
+    P.forEach((p, i) => {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(n, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+      const wl = hw * (1 + jit * (0.7 * noise(p.x * 0.8 + 3, p.z * 0.8) + 0.45 * noise(p.x * 2.3, p.z * 2.3 + 5))), wr = hw * (1 + jit * (0.7 * noise(p.x * 0.8 - 40, p.z * 0.8 + 17) + 0.45 * noise(p.x * 2.3 + 60, p.z * 2.3))), e = fade ? Math.min(1, i / 2, (n - i) / 2) : 1;
+      [[-wl, 0], [-Math.max(0.05, wl - feather), e], [Math.max(0.05, wr - feather), e], [wr, 0]].forEach(([o, q]) => { pos.push(p.x + nx * o, y, p.z + nz * o); al.push(q); });
+      if (i) for (let k = 0; k < 3; k++) { const u = (i - 1) * 4 + k, v = i * 4 + k; idx.push(u, u + 1, v, u + 1, v + 1, v); }
+    });
+    return softMesh(pos, al, idx, material, order);
+  }
+  // 不規則的一塊：rx、rz 半徑；a＝中央不透明度
+  function blob(cx, cz, rx, rz, material, { y = 0.025, feather = 0.35, jit = 0.18, order = -6, a = 1, seed = 0 } = {}) {
+    const pos = [cx, y, cz], al = [a], idx = [], N = 40;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N * Math.PI * 2, q = 1 + jit * noise(Math.cos(t) * 1.7 + seed, Math.sin(t) * 1.7 + seed * 1.3), c = Math.cos(t) * q, sn = Math.sin(t) * q;
+      pos.push(cx + c * rx * (1 - feather), y, cz + sn * rz * (1 - feather)); al.push(a); pos.push(cx + c * rx, y, cz + sn * rz); al.push(0);
+      if (i) { const p = i * 2 - 1, r = i * 2 + 1; idx.push(0, r, p, p, r, p + 1, p + 1, r, r + 1); }
+    }
+    return softMesh(pos, al, idx, material, order);
+  }
+  // 打散草地的重複花紋：同一張圖用三種擺法（原樣、左右鏡像、錯位）依雜訊混用；鏡頭拉遠時再降低細節對比
+  const groundFar = { value: 0.3 };
+  function breakTiling(material) {
+    material.onBeforeCompile = sh => {
+      sh.uniforms.uFar = groundFar;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uFar;
+float gH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(gH(i), gH(i + vec2(1.0, 0.0)), f.x), mix(gH(i + vec2(0.0, 1.0)), gH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+        .replace('#include <map_fragment>', `#ifdef USE_MAP
+  vec2 gU = vec2(-vUv.y, -vUv.x) * 0.87 + vec2(0.37, 0.61), gW = vUv * 1.13 + vec2(0.53, 0.29);
+  float n1 = smoothstep(0.40, 0.60, gN(vUv * 1.7 + 3.0) * 0.8 + gN(vUv * 6.0) * 0.2), n2 = smoothstep(0.52, 0.68, gN(vUv * 1.3 + 40.0) * 0.8 + gN(vUv * 5.0 + 9.0) * 0.2);
+  vec4 gC = mix(mix(texture2D(map, vUv), texture2D(map, gU), n1), texture2D(map, gW), n2);
+  vec3 gA = texture2D(map, vUv, 7.0).rgb;
+  vec3 gD = clamp(gC.rgb - gA, vec3(-0.19), vec3(0.23 - 0.11 * uFar));
+  diffuseColor.rgb *= gA + gD * (0.75 - uFar * 0.42);
+#endif`);
+    };
+    material.customProgramCacheKey = () => 'ground';
+  }
+  // 一整片連續的草地：沒有邊緣與厚度，用大範圍的明暗起伏打散重複花紋
+  function bigGround(cx, cz, material, codes, tints, k = 1, y = 0, size = 260, dz = 0) {
+    const g = new THREE.PlaneGeometry(size, size, 104, 104); g.rotateX(-Math.PI / 2); g.translate(cx, y, cz + dz);
+    const p = g.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), v = 0.97 + 0.045 * noise(x * 0.085, z * 0.085) + 0.025 * noise(x * 0.27 + 9, z * 0.27), w = 0.017 * noise(x * 0.12 + 50, z * 0.12);
+      col.set([v + w, v, v - w], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); material.vertexColors = true;
+    const m = new THREE.Mesh(g, material); m.receiveShadow = true; scene.add(m);
+    if (!seasonal(m, codes, 7, tints, k) && Assets.get(codes[0])) tiled(m, codes[0], 7, 0xc8c8c8);
+    breakTiling(material);
+    return m;
+  }
+  // 草地上的泥土／碎石斑塊，讓地面有「草和石頭」的層次
+  let patchMats = null;
+  function patches(name, seed, n, spot, ok) {
+    if (!patchMats) patchMats = { dirt: new THREE.MeshLambertMaterial({ color: 0xcaa26c }), stone: new THREE.MeshLambertMaterial({ color: 0xd8cbb0 }) };
+    const R = rng(seed);
+    for (let i = 0, k = 0; i < n * 6 && k < n; i++) {
+      const [x, z] = spot(R), big = 0.8 + R() * 1.7, stone = !Art.have('decal_pebbles') && R() < 0.55, a = 0.18 + R() * 0.2, sd = R() * 90;
+      if (!ok(x, z) || blockedIn(name, x, z)) continue;
+      const m = blob(x, z, big * 1.25, big, stone ? patchMats.stone : patchMats.dirt, { a, feather: 0.6, jit: 0.4, seed: sd, y: 0.012, order: -8 });
+      if (stone) tiled(m, 'river_bank', 3.2, 0xc4c2be); else if (!seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path);
+      k++;
+    }
+  }
+  // 地面貼花（碎石、泥土、落葉）：平貼地面的圖，同一種合併成一次繪製。only＝只在某一季顯示
+  function decalSet(name, code, seed, n, spot, ok, [w0, w1], { only, noWinter, tint = 0xffffff, order = -7, gap = 2.6, opacity = 1 } = {}) {
+    if (!Art.have(code)) return false;
+    const R = rng(seed), used = [], o = new THREE.Object3D(), mtl = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, color: tint, opacity });
+    for (let i = 0; i < n * 8 && used.length < n; i++) { const [x, z] = spot(R); if (!ok(x, z) || blockedIn(name, x, z) || used.some(u => Math.hypot(u[0] - x, u[1] - z) < gap)) continue; used.push([x, z, w0 + R() * (w1 - w0), R() * 6.28]); }
+    if (!used.length) return true;
+    const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+    const m = new THREE.InstancedMesh(g, mtl, used.length); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = order;
+    used.forEach(([x, z, w, a], i) => { o.position.set(x, 0.016 + i * 0.0001, z); o.rotation.y = a; o.scale.set(w, 1, w); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    const paint = () => { mtl.map = Assets.get(code).texture; mtl.needsUpdate = true; };
+    if (Assets.get(code)) paint(); else { mtl.opacity = 0; Art.needSeason(only).then(k => { if (k) { mtl.opacity = opacity; paint(); } }); }
+    scene.add(m); m.userData.keep = true; decals.push({ m, only, noWinter }); return true;
+  }
+  // 一張地圖的貼花：碎石、泥土各一批，秋天的落葉落在樹旁
+  function groundDecals(name, seed, n, spot, ok) {
+    decalSet(name, 'decal_pebbles', seed, Math.round(n * 0.55), spot, ok, [1.3, 2.3], { tint: 0xd8d2c8, opacity: 0.66 });
+    decalSet(name, 'decal_dirt', seed + 2, Math.round(n * 0.3), spot, ok, [2.4, 4.2], { tint: new THREE.Color(1.22, 1.16, 0.9), order: -8, gap: 5, noWinter: true, opacity: 0.56 });
+    const T = areas[name].treeSp.map(t => t.userData.tree).filter(t => t.kind.id !== 'pine');
+    if (T.length) decalSet(name, 'decal_leaves', seed + 1, n, R => { const t = T[Math.floor(R() * T.length)], a = R() * 6.28, d = 0.9 + R() * 1.3; return [t.x + Math.cos(a) * d, t.z + Math.sin(a) * d]; }, () => true, [1.5, 2.6], { only: 2, tint: 0xe0dcd4, gap: 1.8 });
+  }
+  // 小路：微微彎曲、邊緣不規則，路邊長草、散落小石頭
+  function pathBetween(a, b, color = 0xd9bf8f, w = 2.0, road = false) {
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1, n = Math.max(2, Math.round(len / 4)), P = [];
+    const bend = road ? 0 : Math.min(0.9, len * 0.06);
+    for (let i = 0; i <= n; i++) { const t = i / n, o = bend * noise(a.x + i * 0.8, a.z + 5) * Math.sin(Math.PI * t); P.push(V3(a.x + dx * t - dz / len * o, 0, a.z + dz * t + dx / len * o)); }
+    const m = ribbon(P, w / 2, mat(color), road ? { feather: 0.16, jit: 0.14, order: -5 } : { feather: 0.5, jit: 0.5 });
+    if (road && Assets.get('village_road')) tiled(m, 'village_road', 5, 0xc0beba);
+    else if (!seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path);
+    const R = rng(Math.round(a.x * 31 + b.z * 17) | 0);
+    for (let d = 1; d < len - 1; d += road ? 2.6 : 1.25) {
+      const sd = R() < 0.5 ? -1 : 1, off = sd * (w / 2 + (road ? 0.35 : 0.05) + R() * 0.5), t = d / len, x = a.x + dx * t - dz / len * off, z = a.z + dz * t + dx / len * off, q = R();
+      if (q < 0.7) artSprite('deco_grass_tuft', x, z, 0.5 + R() * 0.4, null, R() < 0.5); else if (!road) artSprite('deco_rock', x, z, 0.4 + R() * 0.45, null, R() < 0.5);
+    }
+    return m;
+  }
+
+  // ---------- 地圖與碰撞 ----------
+  // 每張地圖：bounds（可走範圍）、rects / circles / ells（障礙）、frees（障礙裡挖出的可走區，例如碼頭）、occ（會遮住角色的大型建築）
+  const areas = {};
+  function newArea(name, bounds) {
+    return (areas[name] = { name, bounds, rects: [], circles: [], ells: [], frees: [], occ: [], trees: [], treeSp: [], decor: [], coarse: null, fine: null });
+  }
+  // 這個位置能不能站：只擋看得見的東西，空地與道路都能走
+  function blockedIn(name, x, z) {
+    const A = areas[name], b = A.bounds;
+    if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) return true;
+    for (const r of A.frees) if (Math.abs(x - r.x) < r.hx && Math.abs(z - r.z) < r.hz) return false;
+    for (const r of A.rects) {
+      if (r.rot) { const dx = x - r.x, dz = z - r.z, c = Math.cos(r.rot), sn = Math.sin(r.rot); if (Math.abs(dx * c + dz * sn) < r.hx && Math.abs(-dx * sn + dz * c) < r.hz) return true; }   // 旋轉過的矩形（佈局檔）
+      else if (Math.abs(x - r.x) < r.hx && Math.abs(z - r.z) < r.hz) return true;
+    }
+    for (const c of A.circles) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; }
+    for (const e of A.ells) { const dx = (x - e.x) / e.rx, dz = (z - e.z) / e.rz; if (dx * dx + dz * dz < 1) return true; }
+    return false;
+  }
+  const blocked = (x, z) => blockedIn(area, x, z);
+  // 這個點周圍 margin 內都沒東西（放樹、花用）
+  function roomFor(name, x, z, margin) {
+    if (blockedIn(name, x, z)) return false;
+    for (let k = 0; k < 8; k++) if (blockedIn(name, x + Math.cos(k * 0.785) * margin, z + Math.sin(k * 0.785) * margin)) return false;
+    return true;
+  }
+
+  const trees = [];
+  // 樹種：有圖的才會用到。之後補上 tree_oak_*、tree_birch_*、tree_willow_*、tree_pine（_snow）就會自動混進來，不用改程式
+  const TREE_KINDS = [
+    { id: 'base', codes: TREE_SEASON, h: 3.6, weight: 0.45 },
+    { id: 'oak', codes: S4('tree_oak_'), h: 4.8, weight: 1.2 },
+    { id: 'birch', codes: S4('tree_birch_'), h: 4.8, weight: 1 },
+    { id: 'pine', codes: ['tree_pine', 'tree_pine', 'tree_pine', 'tree_pine_snow'], h: 5.4, weight: 1 },
+    { id: 'willow', codes: S4('tree_willow_'), h: 5.8, weight: 0, river: 1 },
+    { id: 'young', codes: S4('tree_young_'), h: 2.9, weight: 0.45 }
+  ];
+  const treeMatCache = {};
+  function treeMat(kind, mirror, tone, faded) {
+    const key = [kind.id, +mirror, tone, +faded].join();
+    if (!treeMatCache[key]) {
+      const m = lit(new THREE.SpriteMaterial({ transparent: true, alphaTest: 0.05 }), 'tree' + tone);
+      if (faded) { m.opacity = 0.2; m.depthWrite = false; }
+      m.userData = { kind, mirror }; seasonTree(m); treeMatCache[key] = m;
+    }
+    return treeMatCache[key];
+  }
+  function seasonTree(m) { const k = m.userData.kind.codes, sh = Assets.get(k[curSeason]) || (!m.map && k.map(c => Assets.get(c)).find(Boolean)); if (!sh) return; const t = sh.texture; m.map = m.userData.mirror ? mirrorTex(t) : t; m.needsUpdate = true; }
+  const kindOK = k => k.codes.every(Art.have);
+  function fixKinds() { TREE_KINDS.forEach(k => { if (k.id === 'pine' && !Art.have('tree_pine_snow')) k.codes = Array(4).fill('tree_pine'); }); }      // 積雪松樹還沒有圖時，冬天先用一般松樹
+  function pickKind(x, z, river) {
+    const ks = TREE_KINDS.filter(k => kindOK(k) && (river ? k.river || k.weight : k.weight)); if (!ks.length) return null;
+    // 同一片林子以某種樹為主，看起來比平均混雜自然
+    const v = (noise(x * 0.09 + 20, z * 0.09) + 1) / 2 * 0.65 + hash2(x, z) * 0.35, tot = ks.reduce((a, k) => a + (river && k.river ? 3 : k.weight), 0);
+    let t = v * tot; for (const k of ks) { t -= river && k.river ? 3 : k.weight; if (t <= 0) return k; } return ks[ks.length - 1];
+  }
+  // solid＝false：只有畫面（邊界外的樹林、岩壁上的樹），不算碰撞
+  function makeTree(A, x, z, scale = 1, rr = 0, mirror = false, { solid = true, y = 0, river = false } = {}) {
+    const kind = pickKind(x, z, river);
+    if (kind) {
+      const mir = solid && Layout.treesExplicit(A.name) ? mirror : hash2(x + 3, z) < 0.5, tone = Math.floor(hash2(x, z + 7) * 4);
+      const sp = new THREE.Sprite(treeMat(kind, mir, tone, false));
+      sp.userData.tree = { kind, mir, tone, x, z, h: kind.h * scale };
+      sp.center.set(0.5, 0.04); const h = kind.h * scale; sp.scale.set(h, h, 1);
+      const k = 1.4; sp.position.set(x + k, y + 0.95 * k, z + k); sp.updateMatrix(); sp.matrixAutoUpdate = false;
+      sp.userData.staticShadow = 1;
+      scene.add(sp); if (!y) A.treeSp.push(sp);
+    } else {
+      const g = new THREE.Group(), trunk = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 1.2, 8), mat(0x7b5230))); trunk.position.y = 0.6; g.add(trunk);
+      const leafMat = mat(0x4fae56); treeMats.push(leafMat);
+      for (let i = 0; i < 3; i++) { const cone = shadowed(new THREE.Mesh(new THREE.ConeGeometry(1.15 - i * 0.28, 1.3, 9), leafMat)); cone.position.y = 1.5 + i * 0.75; g.add(cone); }
+      g.position.set(x, y, z); g.scale.setScalar(scale); scene.add(g);
+    }
+    if (!solid) return;
+    const c = { x, z, r: rr > 0 ? rr : 0.45 * scale };      // 碰撞用（只有樹幹那麼大；佈局檔可指定半徑）
+    A.circles.push(c); A.trees.push(c); trees.push(c);
+  }
+  // 擋住主角的樹變半透明：用樹圖的透明度逐點比對，只有枝葉真的蓋到主角身上才淡出；離開後慢慢恢復
+  const FADE_TO = 0.34, treeMask = {};
+  let fadeT = 0; const fading = new Set();
+  function maskOf(kind) {
+    const code = kind.codes[curSeason], sh = Assets.get(code); if (!sh) return null;
+    if (!treeMask[code]) { const c = Assets.makeCanvas(48, 48), g = c.getContext('2d'); g.drawImage(sh.texture.image, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data, a = new Uint8Array(48 * 48); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; treeMask[code] = a; }
+    return treeMask[code];
+  }
+  // 主角身體被這棵樹蓋住的比例（grow＝把身體範圍放大，用來判斷「已經離開」）
+  function coverage(t, p, grow) {
+    const ds = t.x + t.z - p.x - p.z, du = (t.x - t.z - p.x + p.z) * 0.707; if (ds <= 0.1 || ds * 0.3945 > t.h + 0.5 || Math.abs(du) > t.h * 0.5 + 1) return 0;
+    const M = maskOf(t.kind); if (!M) return 0;
+    let n = 0;
+    for (let i = 0; i < 5; i++) for (let k = 0; k < 7; k++) {
+      const px = (i / 4 - 0.5) * (0.8 + grow * 2), py = 0.15 - grow + k / 6 * (1.95 + grow * 2);
+      let X = (px - du) / t.h + 0.5; const Y = (py + ds * 0.3945) / t.h + 0.04; if (t.mir) X = 1 - X;
+      if (X >= 0 && X < 1 && Y > 0 && Y < 1 && M[Math.floor((1 - Y) * 47.99) * 48 + Math.floor(X * 48)]) n++;
+    }
+    return n / 35;
+  }
+  function fadeTrees(dt) {
+    const A = areas[area], p = actors.hero.root.position; if (!A) return;
+    if ((fadeT -= dt) <= 0) {
+      fadeT = 0.08;
+      for (const sp of A.treeSp) {
+        const t = sp.userData.tree, on = t.want ? coverage(t, p, 0.3) > 0 : coverage(t, p, 0) >= 0.17;      // 進出門檻不同，站在邊界不會閃
+        if (on === !!t.want) continue;
+        t.want = on;
+        if (on && !fading.has(sp)) { const base = treeMat(t.kind, t.mir, t.tone, false), m = base.clone(); m.userData = base.userData; m.color = base.color; m.depthWrite = false; t.op = 1; sp.material = m; fading.add(sp); }
+      }
+    }
+    fading.forEach(sp => {
+      const t = sp.userData.tree, goal = t.want ? FADE_TO : 1; t.op += (goal - t.op) * Math.min(1, dt * (t.want ? 7 : 4));
+      if (!t.want && t.op > 0.985) { sp.material.dispose(); sp.material = treeMat(t.kind, t.mir, t.tone, false); fading.delete(sp); return; }
+      sp.material.opacity = t.op;
+    });
+  }
+  // 可走範圍外的樹林：取代地圖邊緣。靠鏡頭的兩側（南、東）先放矮灌木，免得擋住主角
+  function forestBelt(A, seed, skip) {
+    const R = rng(seed), [x0, x1, z0, z1] = A.bounds, D = 19, st = 2.75;
+    for (let x = x0 - D; x <= x1 + D; x += st) for (let z = z0 - D; z <= z1 + D; z += st) {
+      const px = x + (R() - 0.5) * 2, pz = z + (R() - 0.5) * 2, sc = 1.05 + R() * 0.5, q = R();
+      const out = Math.max(x0 - px, px - x1, z0 - pz, pz - z1); if (out < 0.4 || skip(px, pz)) continue;
+      const near = Math.max(px - x1, pz - z1);
+      if (near > 0 && near < 3.6 && Math.max(x0 - px, z0 - pz) < 0) {
+        if (q < 0.42) artSprite('river_bush', px, pz, 1.5 + q * 1.6, null, q < 0.2); else if (q < 0.75) artSprite('deco_grass_tuft', px, pz, 0.8, null, q < 0.6); else artSprite('deco_rock', px, pz, 0.7 + q * 0.6, null, q < 0.88);
+        continue;
+      }
+      makeTree(A, px, pz, sc, 0, false, { solid: false });
+    }
+  }
+
+  function labelSprite(text, sx = 3, font = 30) {
+    const c = Assets.makeCanvas(256, 64), g = c.getContext('2d'), F = `bold ${font}px sans-serif`;
+    g.font = F;
+    const parts = Art.split(text).map(p => { const im = p.code && Art.img(p.code); return { im, text: p.text, w: im ? font * 1.35 : g.measureText(p.text).width }; }), tw = parts.reduce((a, p) => a + p.w, 0), w = tw + 30, W = Math.max(256, Math.ceil(w) + 8), mid = W / 2;
+    if (W > 256) c.width = W;                      // 字比較長時加寬底圖，不然左右會被切掉
+    g.font = F; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,248,232,.85)';
+    g.beginPath(); g.roundRect ? g.roundRect(mid - w / 2, 8, w, 48, 14) : g.rect(mid - w / 2, 8, w, 48); g.fill();
+    g.fillStyle = '#4a3a26'; g.textAlign = 'left'; let tx = mid - tw / 2;
+    parts.forEach(p => { if (p.im) { const k = font * 1.3 / Math.max(p.im.naturalWidth, p.im.naturalHeight), iw = p.im.naturalWidth * k, ih = p.im.naturalHeight * k; g.drawImage(p.im, tx + (p.w - iw) / 2, 32 - ih / 2, iw, ih); } else g.fillText(p.text, tx, 33); tx += p.w; });
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: Assets.toTexture(c), transparent: true, depthTest: false }));
+    s.scale.set(sx * W / 256, sx / 4, 1);
+    s.renderOrder = 10;
+    return s;
+  }
+  const labels = []; let labelsOn = true;
+  function setLabels(v) { labelsOn = v; labels.forEach(s => { s.visible = v; }); }
+  function addLabel(text, x, y, z) { const s = labelSprite(text); s.position.set(x, y, z); scene.add(s); labels.push(s); s.visible = labelsOn; }
+
+  // 美術插槽：如果有這個代號的美術（art_drop 放進去後由 build_art.py 做進 art_data.js），就畫成立牌（Billboard），回傳 sprite；沒有就回傳 null，呼叫端畫佔位 3D。
+  // width＝世界座標寬度（高度依圖的比例），腳底在地面。parent 預設是場景。
+  const mirrorCache = new Map();
+  function mirrorTex(tex) {       // 左右鏡像的貼圖（Sprite 不吃負縮放，所以用 repeat=-1）
+    let t = mirrorCache.get(tex);
+    if (!t) { t = tex.clone(); t.repeat.x = -1; t.offset.x = 1; t.needsUpdate = true; mirrorCache.set(tex, t); }
+    return t;
+  }
+  const spriteMats = {};
+  // 冬季版：有「代號_winter」的圖就在冬天自動換上，不用改程式
+  const winterArt = [], winterDone = {};
+  function applyWinter(on) {
+    winterArt.forEach(w => { const sh = on && Assets.get(w.code + '_winter'), t = sh ? (w.mirror ? mirrorTex(sh.texture) : sh.texture) : w.base; if (w.m.map !== t) { w.m.map = t; w.m.needsUpdate = true; } });
+    const ha = World._houseArt; if (ha) { const pick = (c, d) => { const sh = on && Assets.get(c); return sh ? (ha.mirror ? mirrorTex(sh.texture) : sh.texture) : d; }; ha.dayNow = pick('farm_house_winter', ha.day); ha.nightNow = pick('farm_house_night_winter', ha.night); }
+  }
+  // 立牌沿鏡頭推前過，投影要從原本的腳底出發。共用平面和材質，直接取當前季節或動畫格的透明度。
+  const shadowPlane = new THREE.PlaneGeometry(1, 1);
+  // 投影會超出原平面的邊界，預留清晨與傍晚的長影。
+  shadowPlane.boundingSphere = new THREE.Sphere(V3(0, 0, 0), 2);
+  const shadowInk = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: {
+      image: { value: null }, frame: { value: new THREE.Vector4() },
+      size: { value: new THREE.Vector2() }, anchor: { value: new THREE.Vector2() },
+      direction: { value: new THREE.Vector2() }, strength: { value: 0 },
+      heightScale: { value: 1 }, cliffEdge: { value: 0 }
+    },
+    vertexShader: `
+      uniform vec4 frame;
+      uniform vec2 size, anchor, direction;
+      uniform float heightScale, cliffEdge;
+      #ifdef BATCH_SHADOW
+        attribute vec3 origin;
+        attribute vec4 footprint;
+      #endif
+      varying float edgeDistance;
+      varying vec2 texCoord;
+      void main() {
+        texCoord = uv * frame.xy + frame.zw;
+        #ifdef BATCH_SHADOW
+          vec2 local = (uv - footprint.zw) * footprint.xy;
+          vec3 base = origin;
+        #else
+          vec2 local = (uv - anchor) * size * vec2(1.0, heightScale);
+          vec3 base = modelMatrix[3].xyz;
+        #endif
+        vec2 ground = base.xz + vec2(0.7071, -0.7071) * local.x + direction * local.y;
+        edgeDistance = base.y > 1.0 ? cliffEdge - ground.y : 1.0;
+        gl_Position = projectionMatrix * viewMatrix * vec4(ground.x, base.y + 0.055, ground.y, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D image;
+      uniform float strength;
+      varying float edgeDistance;
+      varying vec2 texCoord;
+      void main() {
+        float opacity = strength * texture2D(image, texCoord).a * smoothstep(0.0, 0.45, edgeDistance);
+        gl_FragColor = vec4(0.10, 0.08, 0.18, opacity);
+      }`
+  });
+  shadowInk.forceSinglePass = true;
+  // 同貼圖的樹木與地面小物共用一次繪圖。時間只改光線方向，換季或重建場景才更新位置。
+  const batchInk = new THREE.ShaderMaterial({
+    defines: { BATCH_SHADOW: 1 }, uniforms: shadowInk.uniforms,
+    vertexShader: shadowInk.vertexShader, fragmentShader: shadowInk.fragmentShader,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide
+  });
+  batchInk.forceSinglePass = true;
+  const shadowBatches = new THREE.Group();
+  let batchesDirty = true;
+  function bindShadowTexture(material, tex) {
+    const u = material.uniforms;
+    u.image.value = tex;
+    u.frame.value.set(tex.repeat.x, tex.repeat.y, tex.offset.x, tex.offset.y);
+    material.uniformsNeedUpdate = true;
+  }
+  function updateShadowBatches() {
+    shadowBatches.visible = shadowInk.visible;
+    if (!batchesDirty || !shadowBatches.visible) return;
+    batchesDirty = false;
+    for (const mesh of shadowBatches.children) mesh.geometry.dispose();
+    shadowBatches.clear();
+    const groups = new Map();
+    areaGroup[area].traverseVisible(sp => {
+      if (!sp.userData.staticShadow) return;
+      const tex = sp.material.map;
+      if (!groups.has(tex)) groups.set(tex, []);
+      groups.get(tex).push(sp);
+    });
+    const pos = new THREE.Vector3();
+    for (const [tex, sprites] of groups) {
+      const origins = new Float32Array(sprites.length * 3);
+      const footprints = new Float32Array(sprites.length * 4);
+      sprites.forEach((sp, i) => {
+        sp.getWorldPosition(pos);
+        pos.x -= DEPTH_BIAS;
+        pos.y -= 0.95 * DEPTH_BIAS;
+        pos.z -= DEPTH_BIAS;
+        pos.toArray(origins, i * 3);
+        footprints.set([sp.scale.x, sp.scale.y * sp.userData.staticShadow,
+          sp.center.x, sp.center.y + (sp.userData.tree ? 0 : 0.035)], i * 4);
+      });
+      const geometry = new THREE.InstancedBufferGeometry();
+      geometry.setIndex(shadowPlane.index.clone());
+      geometry.setAttribute('position', shadowPlane.attributes.position.clone());
+      geometry.setAttribute('uv', shadowPlane.attributes.uv.clone());
+      geometry.setAttribute('origin', new THREE.InstancedBufferAttribute(origins, 3));
+      geometry.setAttribute('footprint', new THREE.InstancedBufferAttribute(footprints, 4));
+      geometry.instanceCount = sprites.length;
+      const mesh = new THREE.Mesh(geometry, batchInk);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -2;
+      mesh.onBeforeRender = () => bindShadowTexture(batchInk, tex);
+      shadowBatches.add(mesh);
+    }
+  }
+  function addSunShadow(sp, { actorRoot, heightScale = 1, inset = 0, bias = DEPTH_BIAS } = {}) {
+    const mesh = new THREE.Mesh(shadowPlane, shadowInk);
+    mesh.renderOrder = -2;
+    if (actorRoot) {
+      mesh.scale.setScalar(sp.scale.y);
+      actorRoot.add(mesh);
+    } else {
+      mesh.position.set(-bias / sp.scale.x, -0.95 * bias / sp.scale.y, -bias);
+      sp.add(mesh);
+    }
+    mesh.onBeforeRender = () => {
+      const u = shadowInk.uniforms;
+      bindShadowTexture(shadowInk, sp.material.map);
+      u.size.value.set(sp.scale.x, sp.scale.y);
+      u.anchor.value.copy(sp.center);
+      u.anchor.value.y += inset;
+      u.heightScale.value = heightScale;
+    };
+  }
+
+  function artSprite(code, x, z, width, parent, mirror) {
+    const sh = Assets.get(code); if (!sh) return null;
+    const own = /^(farm_house|farm_doghouse|forest_dock|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
+    const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), litGroup(code), isGlow(code));
+    if (!own) spriteMats[key] = material;
+    if (!winterArt.some(w => w.m === material) && !/^(farm_house|town_tree)/.test(code) && Art.have(code + '_winter')) winterArt.push({ m: material, code, mirror, base: material.map });
+    const sp = new THREE.Sprite(material);
+    sp.center.set(0.5, 0.04); sp.userData.mirror = !!mirror;
+    sp.scale.set(width, width / sh.aspect, 1);
+    const k = 1.4;                       // 同角色：沿攝影機方向推前，避免被地面切到
+    sp.position.set(x + k, 0.95 * k, z + k);
+    // 場景物件預設投影。低矮擺設的圖也包含俯視可見的頂面，縮短投影以貼近底座。
+    if (code !== 'waterfall_splash' && code !== 'waterfall_mist') {
+      let heightScale = 1;
+      if (/^(forest_dock|river_lilypad|river_boat|village_stage)/.test(code)) heightScale = 0.38;
+      else if (/^(deco_rock|deco_log|deco_grass|deco_flowers|river_stones|river_driftwood|town_flowerbed|farm_dog_bowl)/.test(code)) heightScale = 0.65;
+      // 房屋和攤位的基座有透視深度，讓影子起點落在屋簷下。
+      const inset = /^(house_|farm_house|farm_doghouse|deco_cabin|stall_)/.test(code) ? 0.12 : 0.035;
+      if (/^(deco_(rock|grass|log|flowers|bush|stump|mushroom)|river_(bush|fern|reeds|stones)|town_tree)/.test(code)) {
+        sp.userData.staticShadow = heightScale;
+      } else addSunShadow(sp, { heightScale, inset });
+    }
+    (parent || scene).add(sp);
+    return sp;
+  }
+
+  // ================= 莊園裝飾（在鐵匠鋪買了才會出現）=================
+  let doghouseGroup = null, decoState = {}, bulbMat = null;
+  const decoObjs = {};
+  const FOUNTAIN = Layout.pos('farm', 'fountain', 17, -7), BENCH = Layout.pos('farm', 'bench', -9, 9.5);
+  const LAMPS = [0.2, 0.45, 0.7].map(t => [L.home.x + (L.gate.x - L.home.x) * t + 1.9, L.home.z + (L.gate.z - L.home.z) * t]).concat([[15, 7.4], [24, 7.4], [33, 7.6], [3.2, -26], [-7, 3.4]]).map(([x, z], i) => { const p = Layout.pos('farm', 'lamp_' + i, x, z); return [p.x, p.z]; });
+  function decoCols(id, kind, def) {      // 裝飾的碰撞體（佈局檔可覆蓋；買了才會生效）
+    const c = Layout.col('farm', id);
+    if (!c) return [[kind, def]];
+    return c.kind === 'none' ? [] : [[c.kind, c]];
+  }
+  function buildDecoObjects() {
+    const A = areas.farm, L2 = L.doghouse;
+    const grp = (id, cols, label) => { const g = new THREE.Group(); g.visible = false; g.userData.keep = true; scene.add(g); decoObjs[id] = { g, cols, built: false, label }; return g; };
+    const bx = (g, w, h, d, c, x, y, z) => { const m = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c))); m.position.set(x, y, z); g.add(m); return m; };
+    // 長椅
+    let g = grp('bench', decoCols('bench', 'rect', { x: BENCH.x, z: BENCH.z, hx: 1.1, hz: 0.45 }));
+    bx(g, 2.0, 0.12, 0.6, 0xb98652, BENCH.x, 0.5, BENCH.z); bx(g, 2.0, 0.5, 0.1, 0xa8743f, BENCH.x, 0.85, BENCH.z - 0.28);
+    [[-0.85, -0.2], [0.85, -0.2], [-0.85, 0.2], [0.85, 0.2]].forEach(([dx, dz]) => bx(g, 0.1, 0.5, 0.1, 0x6b4426, BENCH.x + dx, 0.25, BENCH.z + dz));
+    // 原木小狗屋
+    g = grp('cabin', []);
+    bx(g, 2.1, 1.3, 1.9, 0xb07a45, L2.x, 0.65, L2.z);
+    for (let i = 0; i < 4; i++) bx(g, 2.2, 0.08, 0.06, 0x8a5a30, L2.x, 0.2 + i * 0.3, L2.z + 0.97);
+    const cr = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1.6, 1.0, 4), mat(0x5a3a2a))); cr.rotation.y = Math.PI / 4; cr.scale.set(1.15, 1, 1.05); cr.position.set(L2.x, 1.8, L2.z); g.add(cr);
+    bx(g, 0.3, 0.7, 0.3, 0x6b6b6b, L2.x + 0.6, 2.05, L2.z - 0.3);
+    const cd = new THREE.Mesh(new THREE.CircleGeometry(0.4, 20), new THREE.MeshBasicMaterial({ color: 0x2f1d12 })); cd.position.set(L2.x, 0.5, L2.z + 0.99); g.add(cd);
+    // 路燈
+    g = grp('lamp', [].concat(...LAMPS.map(([x, z], i) => decoCols('lamp_' + i, 'circle', { x, z, r: 0.3 }))));
+    bulbMat = new THREE.MeshBasicMaterial({ color: 0xd8d2b8 });
+    LAMPS.forEach(([x, z]) => {
+      const p = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 2.3, 8), mat(0x2e2e33))); p.position.set(x, 1.15, z); g.add(p);
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), bulbMat); hd.position.set(x, 2.4, z); g.add(hd);
+      const ar = shadowed(new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.2, 8), mat(0x2e2e33))); ar.position.set(x, 2.68, z); g.add(ar);
+    });
+    // 許願噴泉
+    g = grp('fountain', decoCols('fountain', 'circle', { x: FOUNTAIN.x, z: FOUNTAIN.z, r: 1.75 }));
+    const fb = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 0.5, 24), mat(0xbdbdc4))); fb.position.set(FOUNTAIN.x, 0.25, FOUNTAIN.z); g.add(fb);
+    const fwm = new THREE.MeshPhongMaterial({ color: 0x59b6ea, transparent: true, opacity: 0.9 }); waterMats.push(fwm);
+    const fw = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.1, 24), fwm); fw.position.set(FOUNTAIN.x, 0.52, FOUNTAIN.z); g.add(fw);
+    const pil = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.2, 10), mat(0xcfcfd6))); pil.position.set(FOUNTAIN.x, 1.0, FOUNTAIN.z); g.add(pil);
+    const cry = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), new THREE.MeshPhongMaterial({ color: 0x9fe8ff, emissive: 0x4fb8e8, shininess: 100 }));
+    cry.position.set(FOUNTAIN.x, 2.0, FOUNTAIN.z); g.add(cry); decoObjs.fountain.crystal = cry;
+    addHalo(FOUNTAIN.x, FOUNTAIN.z, 2.0, 0, 4.2, g, 0x6fc4ff);
+    const lb = labelSprite('⛲ 許願噴泉', 2.4); lb.position.set(FOUNTAIN.x, Assets.get('deco_fountain') ? 5.4 : 3.4, FOUNTAIN.z); g.add(lb);
+    LAMPS.forEach(([x, z]) => addHalo(x, z, 2.3, 2.4, 3.4, decoObjs.lamp.g));
+    applyDecoArt();
+  }
+  // 莊園裝飾的美術（deco_*）：有圖就把該群組的 3D 佔位隱藏，改放立牌；燈光與文字標籤保留
+  function applyDecoArt() {
+    const put = (id, code, spots, width) => {
+      if (!Assets.get(code)) return;
+      const g = decoObjs[id].g;
+      g.children.forEach(c => { if (c.isMesh && !c.userData.keep) c.visible = false; });
+      spots.forEach(([x, z, m]) => artSprite(code, x, z, width, g, Layout.mirror('farm', m)));
+    };
+    put('bench', 'deco_bench', [[BENCH.x, BENCH.z, 'bench']], 2.6);
+    put('cabin', 'deco_cabin', [[L.doghouse.x, L.doghouse.z, 'doghouse']], 3.2);
+    put('lamp', 'deco_lamp', LAMPS.map(([x, z], i) => [x, z, 'lamp_' + i]), 1.4);
+
+    put('fountain', 'deco_fountain', [[FOUNTAIN.x, FOUNTAIN.z, 'fountain']], 4.0);
+  }
+  function syncDeco(d) {
+    decoState = d || {};
+    const A = areas.farm;
+    for (const id in decoObjs) {
+      const o = decoObjs[id], on = !!decoState[id];
+      o.g.visible = on;
+      if (on === o.built) continue;
+      o.built = on;
+      o.cols.forEach(([kind, c]) => {
+        const list = kind === 'rect' ? A.rects : A.circles;
+        if (on) list.push(c); else { const i = list.indexOf(c); if (i >= 0) list.splice(i, 1); }
+      });
+      A.fine = A.coarse = null;                 // 碰撞改了，尋路格子要重算
+    }
+    if (doghouseGroup) doghouseGroup.visible = !decoState.cabin;
+    shadowDirty = true;
+  }
+
+  // ================= 莊園 =================
+  // 佈局檔裡的樹／石頭／倒木／隱形碰撞（block）。ox/oz＝地圖中心偏移
+  function buildExtras(A, m, ox, oz, withTrees) {
+    Layout.extras(m).forEach(o => {
+      const x = ox + o.x, z = oz + o.z, sc = o.scale || 1, c = o.collider;
+      if (o.type === 'tree') { if (withTrees) makeTree(A, x, z, sc, c && c.shape === 'circle' ? c.r : (c && c.shape === 'none' ? 0.001 : 0), Layout.mirror(m, o.id)); return; }
+      if (o.type === 'decor') { const sp = prop(m, o.art, x, z, o.w || 2, 0, Layout.mirror(m, o.id), true); if (sp) { A.decor.push(o); const cc = Layout.col(m, o.id, ox, oz); if (cc && cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc); } return; }
+      if (o.type === 'rock') { const k = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 * sc), mat(0x9a9a96))); k.position.set(x, 0.4 * sc, z); scene.add(k); rockArt(k, x, z, 0.5 * sc, Layout.mirror(m, o.id)); }
+      if (o.type === 'log') { const lg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.22 * sc, 0.22 * sc, 1.6 * sc, 8), mat(0x7b5230))); lg.rotation.z = Math.PI / 2; lg.rotation.y = -(o.rot || 0) * Math.PI / 180; lg.position.set(x, 0.22 * sc, z); scene.add(lg); logArt(lg, x, z, sc, Layout.mirror(m, o.id)); }
+      const cc = Layout.col(m, o.id, ox, oz);
+      if (cc) { if (cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc); }
+      else if (o.type === 'rock') A.circles.push({ x, z, r: 0.5 * sc });
+      else if (o.type === 'log') { const q = (o.rot || 0) * Math.PI / 180; A.rects.push({ x, z, hx: 0.9 * sc, hz: 0.35 * sc, rot: q }); }
+    });
+  }
+
+  // 農田：木框、圍籬、標籤、稻草人和碰撞都依階數（FIELD.steps）重建；田塊與作物只增加、不移動
+  const field = { level: -1, own: null, rect: null, cx: F.x, cz: F.z, hx: 0, hz: 0, crow: null };
+  const plotPos = ([c, r]) => [F.x + (c - (F.cols - 1) / 2) * F.tile, F.z + (r - (F.rows - 1) / 2) * F.tile];
+  function buildField(A, level) {
+    if (level === field.level) return;
+    const T = F.tile, [cols, rows] = FIELD.steps[level], w = cols * T + 0.5, d = rows * T + 0.5, east = F.x + fieldHalf.x, north = F.z - fieldHalf.z, cx = east - w / 2, cz = north + d / 2;
+    if (field.own) { field.own.parent.remove(field.own); field.own.traverse(o => { if (o.geometry && !o.isSprite && o.geometry !== shadowPlane) o.geometry.dispose(); }); }
+    const g = field.own = new THREE.Group(); g.userData.field = true;
+    const first = field.level < 0; Object.assign(field, { level, cx, cz, hx: w / 2, hz: d / 2 });
+    const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), mat(0x9a6b3f)));
+    frame.position.set(cx, 0.09, cz); g.add(frame); tiled(frame, 'farm_bed_frame', 3, 0xb4dcff);
+    FIELD.plots(level).forEach((p, i) => {
+      if (farmTiles[i]) return;
+      const [x, z] = plotPos(p), m = new THREE.Mesh(new THREE.BoxGeometry(T - 0.14, 0.12, T - 0.14), mat(0x7a5232));
+      m.position.set(x, 0.22, z); m.receiveShadow = true; m.userData.field = true; (first ? scene : areaGroup.farm).add(m); farmTiles.push(m);
+    });
+    farmTiles.forEach((m, i) => { m.visible = i < FIELD.size(level); });
+    const fenceArt = Assets.get('farm_fence');       // build_art 已把圍籬拉正成正面圖，貼在直立面上，由鏡頭產生正確斜度
+    if (fenceArt) {
+      const n = Math.max(2, Math.round(w / 3.25)), post = 0.1, P = w / (n - (n - 1) * post), pw = P * (1 - post);      // 每段重疊一根木樁的寬度
+      for (let i = 0; i < n; i++) {
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(P, P / fenceArt.aspect), new THREE.MeshLambertMaterial({ map: fenceArt.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+        f.castShadow = true;
+        f.position.set(cx + (i - (n - 1) / 2) * pw, P / fenceArt.aspect / 2, north - 0.1 - i * 0.01); g.add(f);
+      }
+    } else {
+      const fenceMat = mat(0xd8b384), rail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.1), fenceMat)); rail.position.set(cx, 0.55, north - 0.1); g.add(rail);
+    }
+    // 碰撞：佈局檔可以微調開局大小的範圍，擴建後依實際大小
+    const def = { kind: 'rect', x: cx, z: cz, hx: w / 2 + 0.1, hz: d / 2 + 0.1 }, c = (level === 0 && Layout.col('farm', 'field')) || def;
+    A.rects = A.rects.filter(r => r !== field.rect); field.rect = c.kind === 'rect' ? c : null; if (c.kind !== 'none') (c.kind === 'rect' ? A.rects : A.circles).push(c);
+    // 擴建範圍內的小草、石頭、灌木清掉
+    if (level > 0) {
+      const inside = (x, z, m) => Math.abs(x - cx) < w / 2 + m && Math.abs(z - cz) < d / 2 + m;
+      A.circles = A.circles.filter(q => q === field.crow || !inside(q.x, q.z, 1.1));
+      areaGroup.farm.children.filter(o => o.isSprite && !o.userData.field && !labels.includes(o) && inside(o.position.x - 1.4, o.position.z - 1.4, 1.1)).forEach(o => areaGroup.farm.remove(o));
+    }
+    // 標籤、稻草人
+    if (!field.label) { addLabel('🌾 農田', cx, 1.8, north - 0.6); field.label = labels[labels.length - 1]; } else field.label.position.x = cx;
+    A.circles = A.circles.filter(q => q !== field.crow); field.crow = { x: cx - w / 2 - 1.1, z: F.z - 1.4, r: 0.35 }; if (Assets.get('farm_scarecrow')) { artSprite('farm_scarecrow', field.crow.x, field.crow.z, 3.1, g); A.circles.push(field.crow); }
+    (first ? scene : areaGroup.farm).add(g);
+    if (!first) { buildCropSprites(); A.fine = A.coarse = null; if (curSeason !== undefined) applySeason(curSeason); shadowDirty = true; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }
+  }
+  // 主角離農田邊緣多遠（在裡面是 0）
+  const fieldDist = (x, z) => Math.hypot(Math.max(0, Math.abs(x - field.cx) - field.hx), Math.max(0, Math.abs(z - field.cz) - field.hz));
+
+  function buildFarmArea() {
+    const g = L.ground, A = newArea('farm', [-g.w / 2 + 0.5, g.w / 2 - 0.5, -g.d / 2 + 0.5, g.d / 2 - 0.5]);
+    grassMat = mat(CONFIG.GRASS[0]);
+    bigGround(0, 0, grassMat, GRASS4, GRASS_TINT);
+
+    // 泥土小路（往拱門與村莊的路一直延伸進樹林，不在地圖邊緣切斷）
+    const beyondGate = V3(L.gate.x, 0, L.gate.z - 16), beyondSign = V3(L.sign.x + 22, 0, L.sign.z + 1);
+    pathBetween(SPOTS.home, V3(F.x + fieldHalf.x - 0.7, 0, F.z + 0.5)); pathBetween(SPOTS.home, SPOTS.gateEnd, undefined, 2.4); pathBetween(SPOTS.home, SPOTS.doghouse);
+    pathBetween(SPOTS.home, SPOTS.sign, undefined, 2.4); pathBetween(SPOTS.gateEnd, beyondGate, undefined, 2.4); pathBetween(SPOTS.sign, beyondSign, undefined, 2.4);
+
+    // ---- 農田（大小看存檔，見 buildField）----
+    buildField(A, 0);
+
+    // ---- 狗屋 ----
+    const dh = L.doghouse, dg = new THREE.Group();
+    const body = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.2, 1.6), mat(0xe8b878))); body.position.y = 0.6; dg.add(body);
+    const roof = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 1.35, 0.9, 4, 1), mat(0xc0553c)));
+    roof.rotation.y = Math.PI / 4; roof.scale.set(1.15, 1, 1.05); roof.position.y = 1.65; dg.add(roof);
+    const door = new THREE.Mesh(new THREE.CircleGeometry(0.36, 20), new THREE.MeshBasicMaterial({ color: 0x3b2418 }));
+    door.position.set(0, 0.45, 0.81); dg.add(door);
+    dg.position.set(dh.x, 0, dh.z); scene.add(dg); doghouseGroup = dg;
+    { const sp = artSprite('farm_doghouse', 0, 0, 3.2, dg, Layout.mirror('farm', 'doghouse')); if (sp) dg.children.forEach(c => { if (c !== sp) c.visible = false; }); }   // 有美術就隱藏佔位
+    A.occ.push({ x: dh.x, z: dh.z, hx: 1.1, hz: 1.0, art: !!Assets.get('farm_doghouse') });
+    addCol(A, 'farm', 'doghouse', { kind: 'rect', x: dh.x, z: dh.z, hx: 1.45, hz: 1.3 });
+    addLabel('🏠 狗屋', dh.x, 2.9, dh.z);
+    // 狗碗、球
+    const BOWL = Layout.pos('farm', 'dog_bowl', dh.x + 2.6, dh.z + 2.0), BALL = Layout.pos('farm', 'dog_ball', dh.x - 2.4, dh.z + 2.4);
+    const bowl = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.18, 14), mat(0xd05a4a))); bowl.position.set(BOWL.x, 0.09, BOWL.z); scene.add(bowl);
+    if (artSprite('farm_dog_bowl', BOWL.x, BOWL.z, 0.85)) bowl.visible = false;
+    const ball = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), mat(0xe8d34a))); ball.position.set(BALL.x, 0.2, BALL.z); scene.add(ball);
+    if (artSprite('prop_ball', BALL.x, BALL.z, 0.6)) ball.visible = false;
+
+    // ---- 小屋（窗戶夜晚亮燈）----
+    const h = L.house, hg = new THREE.Group();
+    const hb = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3, 1.8, 2.4), mat(0xf2e2c2))); hb.position.y = 0.9; hg.add(hb);
+    const hr = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.01, 2.4, 1.3, 4), mat(0x8c4a3a)));
+    hr.rotation.y = Math.PI / 4; hr.scale.set(1.08, 1, 0.9); hr.position.y = 2.45; hg.add(hr);
+    const winMat = new THREE.MeshBasicMaterial({ color: 0x6d7a88 });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.6), winMat); win.position.set(0.7, 1.1, 1.21); hg.add(win);
+    hg.position.set(h.x, 0, h.z); scene.add(hg);
+    { const hm = Layout.mirror('farm', 'house'), sp = artSprite('farm_house', 0, 0, 5.6, hg, hm); if (sp) { hb.visible = hr.visible = win.visible = false; const ns = Assets.get('farm_house_night'); World._houseArt = { sp, mirror: hm, day: sp.material.map, night: ns ? (hm ? mirrorTex(ns.texture) : ns.texture) : null }; } }
+    A.occ.push({ x: h.x, z: h.z, hx: 1.85, hz: 1.55, art: !!Assets.get('farm_house') });
+    addCol(A, 'farm', 'house', { kind: 'rect', x: h.x, z: h.z, hx: 2.6, hz: 2.2 });
+    World._windowMat = winMat;
+    addHalo(h.x + 0.5, h.z + 2.0, 0, 0, 4.0);        // 窗戶透出來的光
+    addLabel('🏠 小屋', h.x, 4.6, h.z);
+
+    // ---- 通往森林溪流的拱門（北邊）----
+    const gt = L.gate, postMat = mat(0x8a5a33), gateN0 = scene.children.length;
+    [-1.3, 1.3].forEach(dx => { const p = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, 0.3), postMat)); p.position.set(gt.x + dx, 1.1, gt.z); scene.add(p); });
+    const beam = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 0.35), postMat)); beam.position.set(gt.x, 2.3, gt.z); scene.add(beam);
+    const dark = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2), new THREE.MeshBasicMaterial({ color: 0x1f3b24 })); dark.position.set(gt.x, 1.1, gt.z - 0.1); scene.add(dark);
+    { const sp = artSprite('gate_arch', gt.x, gt.z, 5.4, null, Layout.mirror('farm', 'gate')); if (sp) scene.children.slice(gateN0, scene.children.length - 1).forEach(c => { c.visible = false; }); }
+    addCol(A, 'farm', 'gate', { kind: 'rect', x: gt.x, z: gt.z, hx: 1.6, hz: 0.4 });
+    addLabel('🌲 森林溪流', gt.x, 4.4, gt.z);
+
+    // ---- 村莊告示牌（東邊）----
+    const sg = L.sign;
+    const sgPost = box(0.2, 1.6, 0.2, 0x8a5a33, sg.x, 0.8, sg.z);
+    const board = box(1.5, 0.6, 0.15, 0xd8b384, sg.x, 1.5, sg.z); board.rotation.y = Math.PI / 4;
+    const sgArt = artSprite('sign_village', sg.x, sg.z, 3.0);
+    if (sgArt) { sgArt.center.set(0.63, 0.04); sgPost.visible = board.visible = false; }      // 柱子不在圖的正中間，錨點對到柱腳
+    addCol(A, 'farm', 'sign', { kind: 'circle', x: sg.x, z: sg.z, r: 0.4 });
+    addLabel('🏘️ 村莊（夜間開放）', sg.x, sgArt ? 3.5 : 2.6, sg.z);
+
+
+    // ---- 樹：外圍樹帶 + 小樹林，留出農田擴建區、道路、建築周圍 ----
+    const R = rng(11);
+    const segs = [[SPOTS.home, SPOTS.farm], [SPOTS.home, SPOTS.gateEnd], [SPOTS.home, SPOTS.doghouse], [SPOTS.home, SPOTS.sign]];
+    const keepClear = (x, z) => {
+      if (x > F.x - fieldHalf.x - 9 && x < F.x + 9 && z > -11 && z < 11) return true;             // 農田擴建區
+      if (Math.abs(x - L.gate.x) < 4.5 && z < L.gate.z + 9) return true;                          // 拱門前
+      if (Math.hypot(x - L.home.x, z - L.home.z) < 4) return true;
+      if (Math.hypot(x - L.house.x, z - L.house.z) < 5.5) return true;
+      if (Math.hypot(x - L.doghouse.x, z - L.doghouse.z) < 6) return true;
+      if (Math.hypot(x - L.sign.x, z - L.sign.z) < 4) return true;
+      if (Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 5) return true;                            // 許願噴泉預定地
+      return segs.some(([a, b]) => distSeg(x, z, a, b) < 2.7);
+    };
+    const keepClearNear = (x, z) => Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 2.4 || Math.hypot(x - BENCH.x, z - BENCH.z) < 1.8 || Math.hypot(x - L.home.x, z - L.home.z) < 1.5 || LAMPS.some(p => Math.hypot(x - p[0], z - p[1]) < 0.8);
+    const tryTree = (x, z, s) => {
+      if (keepClear(x, z) || !roomFor('farm', x, z, 1.1)) return false;
+      makeTree(A, x, z, s); return true;
+    };
+    const exFarm = Layout.treesExplicit('farm');
+    if (!exFarm) {
+    for (let i = 0; i < 90; i++) {                     // 沿著邊緣往內零星長進來，讓樹林的邊界不是一直線
+      const side = Math.floor(R() * 4), q = (R() - 0.5), d = 1 + R() * R() * 7;
+      const x = side < 2 ? q * g.w : (side === 2 ? -1 : 1) * (g.w / 2 - d), z = side < 2 ? (side ? 1 : -1) * (g.d / 2 - d) : q * g.d;
+      tryTree(x, z, 0.95 + R() * 0.5);
+    }
+    for (let k = 0; k < 24; k++) {                     // 小樹林
+      const cx = (R() - 0.5) * (g.w - 12), cz = (R() - 0.5) * (g.d - 10), n = 2 + Math.floor(R() * 5);
+      for (let i = 0; i < n; i++) tryTree(cx + (R() - 0.5) * 7, cz + (R() - 0.5) * 7, 0.85 + R() * 0.55);
+    }
+    }
+    buildExtras(A, 'farm', 0, 0, exFarm);
+    // 花
+    const flowerColors = [0xff8fa3, 0xffe066, 0xffffff, 0xb28dff];
+    for (let i = 0, n = 0; i < 2400 && n < 300; i++) {
+      const x = (R() - 0.5) * (g.w - 3), z = (R() - 0.5) * (g.d - 3);
+      if (noise(x * 0.13, z * 0.13 + 70) < -0.05) continue;          // 花成片開，不是平均撒
+      if (blockedIn('farm', x, z) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.5)) continue;
+      flower(x, z, 0.09, flowerColors[n % 4], n); n++;
+    }
+    const anywhere = R2 => [(R2() - 0.5) * (g.w - 2), (R2() - 0.5) * (g.d - 2)], offPath = d => (x, z) => !segs.some(([a, b]) => distSeg(x, z, a, b) < d) && !keepClearNear(x, z);
+    scatter('farm', 301, [['river_bush', 1.7, 0.5, 34], ['deco_rock', 1.5, 0.5, 14], ['deco_log', 2.1, 0.7, 7], ['river_stones', 1.3, 0.4, 14], ['deco_bush_b', 1.9, 0.5, 22], ['deco_rock_b', 2.0, 0.7, 9], ['deco_rock_c', 1.9, 0.65, 9]], anywhere, offPath(2.4), 3);
+    scatter('farm', 304, [['deco_grass_tuft', 0.75, 0, 230], ['deco_rock', 0.55, 0, 40], ['deco_grass_tall', 1.35, 0, 70]], anywhere, offPath(1.4), 1.3);
+    patches('farm', 305, 30, anywhere, offPath(2)); groundDecals('farm', 306, 60, anywhere, offPath(1.6));
+    forestBelt(A, 306, (x, z) => (Math.abs(x - L.gate.x) < 3 && z < 0) || (Math.abs(z - L.sign.z) < 3 && x > 0));
+  }
+
+  // 出口告示牌（sign_farm）：立在出口左側，取代黃色圓盤
+  function exitSign(name, x, z, text, pad) {
+    const sp = prop(name, 'sign_farm', x, z, 3.0, 0.35, false, true); if (!sp) return false;
+    sp.center.set(0.63, 0.04); pad.visible = false; addLabel(text, x, 3.5, z); return true;
+  }
+
+  // ================= 森林溪流（瀑布 + 釣魚潭）=================
+  const mists = [], splashes = [], fallTex = [];      // fallTex：[貼圖, 速度]
+  // 會流動的瀑布貼圖：soft＝底層水幕，否則是上層的白色水花條
+  function waterfallTexture(seed, soft) {
+    const W = 256, H = 512, c = Assets.makeCanvas(W, H), g = c.getContext('2d'), R = rng(seed);
+    if (soft) { g.fillStyle = '#58b4e6'; g.fillRect(0, 0, W, H); }
+    const n = soft ? 150 : 70;
+    for (let i = 0; i < n; i++) {
+      const x = R() * W, y = R() * H, len = 90 + R() * 260, w = soft ? 3 + R() * 13 : 1.5 + R() * 6, a = soft ? 0.12 + R() * 0.3 : 0.25 + R() * 0.5;
+      const col = soft ? (R() < 0.3 ? '40,130,200' : R() < 0.6 ? '150,215,245' : '225,245,255') : '255,255,255';
+      for (const yy of [y, y - H]) {                 // 上下接得起來
+        const gr = g.createLinearGradient(0, yy, 0, yy + len); gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(0.35, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = gr; g.beginPath(); g.ellipse(x, yy + len / 2, w / 2, len / 2, 0, 0, Math.PI * 2); g.fill();
+      }
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  }
+  function buildForestArea() {
+    const o = FO, w2 = L.forest.w / 2, A = newArea('forest', [o.x - w2, o.x + w2, o.z - 20.5, o.z + 25]);
+    const CZ = o.z - 21.2, CH = 6.4;                                     // 岩壁正面的位置與高度
+    shadowInk.uniforms.cliffEdge.value = CZ;
+    forestGrassMat = mat(0x3f8a47);
+    bigGround(o.x, o.z, forestGrassMat, GRASS4, GRASS_TINT, 0.94);
+
+    // ---- 北邊岩壁：有起伏的石牆，上面是長滿樹的高地（往兩側與後方一直延伸，看不到盡頭）----
+    const crest = x => 0.55 + clamp((Math.abs(x) - 2.8) / 3, 0, 1) * (0.45 * noise(x * 0.48, 19) + 0.22 * noise(x * 1.18, 7));
+    const cg = new THREE.PlaneGeometry(200, CH, 104, 7), cp = cg.attributes.position, cuv = cg.attributes.uv;
+    for (let i = 0; i < cp.count; i++) {
+      const x = cp.getX(i), y = cp.getY(i) + CH / 2, bulge = 0.75 * noise(x * 0.33, y * 0.5) + 0.35 * noise(x * 0.9 + 9, y * 0.9), slope = (1 - y / CH) * 0.9, calm = clamp(Math.abs(x) / 4 - 0.7, 0, 1);
+      const crown = clamp((y / CH - 0.69) / 0.31, 0, 1);
+      cp.setZ(i, THREE.MathUtils.lerp((bulge + slope) * calm, crest(x), crown)); cuv.setXY(i, x / 7, y / 7);
+    }
+    cg.computeVertexNormals();
+    const cliff = new THREE.Mesh(cg, mat(0x8b8f8a)); cliff.position.set(o.x, CH / 2, CZ); cliff.receiveShadow = true; scene.add(cliff);
+    { const t = tileTex('forest_cliff'); if (t) { cliff.material.map = t; cliff.material.color.set(0xd6d0c8); } }
+    // 草皮前緣與岩壁共用相同分段與座標，水道中央保留原來的翻水位置。
+    const plateau = bigGround(o.x, CZ - 100, mat(0x3f8a47), GRASS4, GRASS_TINT, 0.94, CH, 200);
+    const plateauPos = plateau.geometry.attributes.position;
+    for (let i = plateauPos.count - 105; i < plateauPos.count; i++) {
+      plateauPos.setZ(i, CZ + crest(plateauPos.getX(i) - o.x));
+    }
+    plateauPos.needsUpdate = true;
+    worldUV(plateau, 7);
+    const RC = rng(61);
+    for (let x = -52; x <= 52; x += 1.05) {                               // 崖頂邊緣的灌木與草，遮住生硬的稜線
+      if (Math.abs(x) < 3.2) continue;
+      const q = RC(), px = o.x + x + (RC() - 0.5), pz = CZ - 0.1 - RC() * 0.7, sp = q < 0.45 ? artSprite('river_bush', px, pz, 1.3 + RC() * 0.9, null, q < 0.2) : q < 0.85 ? artSprite('deco_grass_tuft', px, pz, 0.8 + RC() * 0.4, null, q < 0.6) : artSprite('deco_rock', px, pz, 0.8 + RC() * 0.6);
+      if (sp) sp.position.y += CH;
+    }
+    for (let x = -52; x <= 52; x += 3) for (let z = 0; z < 4; z++) {      // 高地上的樹
+      const px = o.x + x + (RC() - 0.5) * 2, pz = CZ - 3 - z * 3 - RC() * 1.6; if (Math.abs(px - o.x) < 3.6) continue;
+      makeTree(A, px, pz, 1 + RC() * 0.45, 0, false, { solid: false, y: CH });
+    }
+    for (let x = -50; x <= 50; x += 2.1) {                               // 岩壁腳下的落石與灌木
+      if (Math.abs(x) < 7.5) continue;
+      const q = RC(), px = o.x + x + (RC() - 0.5) * 1.4, pz = CZ + 1.3 + RC() * 0.6;
+      if (q < 0.55) artSprite(['deco_rock', 'deco_rock_b', 'deco_rock_c'][Math.floor(q * 100) % 3], px, pz, 1.1 + RC() * 1.5, null, q < 0.3) || artSprite('deco_rock', px, pz, 1.4); else if (q < 0.85) artSprite('river_bush', px, pz, 1.4 + RC() * 0.7, null, q < 0.7); else artSprite('river_fern', px, pz, 1.4);
+    }
+
+    // ---- 水：瀑布潭與溪流（曲線、邊緣不規則，流出畫面外）----
+    const pool = { x: o.x, z: o.z - 15.9, rx: 6.6, rz: 4.5 };
+    const course = [[3.5, -15], [8.5, -14], [13, -9.5], [14.5, -3], [12.6, 4], [14.8, 11], [17.4, 18], [16.8, 26], [19, 36], [18, 52]].map(([x, z]) => V3(o.x + x, 0, o.z + z));
+    const pts = new THREE.CatmullRomCurve3(course, false, 'centripetal').getSpacedPoints(70);
+    const bankMat = mat(0xe3d3a4), waterMat = () => { const m = new THREE.MeshLambertMaterial({ color: 0x4aa8e0 }); waterMats.push(m); return m; };
+    const bk1 = ribbon(course, 3.0, bankMat, { y: 0.02, feather: 0.5, jit: 0.3, order: -7 }), bk2 = blob(pool.x, pool.z, pool.rx + 1.5, pool.rz + 1.4, bankMat, { y: 0.02, feather: 0.16, jit: 0.16, order: -7 });
+    tiled(bk1, 'river_bank', 4, 0xc4c2be); tiled(bk2, 'river_bank', 4, 0xc4c2be);
+    const wm = waterMat(); wm.emissive.setRGB(0.012, 0.05, 0.075); const st = ribbon(course, 1.75, wm, { y: 0.045, feather: 0.22, jit: 0.16, order: -6 }), water = blob(pool.x, pool.z, pool.rx, pool.rz, wm, { y: 0.045, feather: 0.05, jit: 0.1, order: -6 });
+    if (tileTex(WATER_SEASON[0])) { worldUV(st, 5); worldUV(water, 5); wm.userData.tiled = true; }
+    A.ells.push({ x: pool.x, z: pool.z, rx: pool.rx - 0.2, rz: pool.rz - 0.2 });
+    pts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: 1.75 }));
+    A.streamPts = pts;
+    const nearStream = (x, z, d = 4.2) => pts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d);
+
+    // ---- 瀑布：從高地的小溪流下來，兩層水幕以不同速度往下流 ----
+    const topW = ribbon([V3(o.x + 2, 0, CZ - 30), V3(o.x - 1.5, 0, CZ - 18), V3(o.x + 0.8, 0, CZ - 8), V3(o.x, 0, CZ - 0.6)], 2.5, wm, { y: CH + 0.03, feather: 0.4, jit: 0.12, order: -4, fade: false });
+    if (wm.userData.tiled) worldUV(topW, 5);
+    // 水流剖面：平的上游 → 圓弧翻過崖邊 → 往下落。水幕和「上游溪水」用同一個剖面疊在一起，溪水往下漸漸淡出，落差處就沒有接縫
+    const prof = [];      // [z, y, 平段進度, 圓弧進度, 落下進度, 累積長度]
+    for (let k = 0; k <= 9; k++) prof.push([CZ - 1.8 + k * 0.27, CH + 0.035, k / 9, 0, 0]);          // 平段要蓋過崖頂草地的邊緣（CZ＋0.55）才能往下彎
+    for (let k = 1; k <= 6; k++) { const a = k / 6 * Math.PI / 2; prof.push([CZ + 0.63 + Math.sin(a) * 0.4, CH + 0.035 - (1 - Math.cos(a)) * 0.5, 1, k / 6, 0]); }
+    for (let k = 1; k <= 14; k++) { const q = k / 14; prof.push([CZ + 1.03 + Math.sin(q * Math.PI / 2) * 0.45, (CH - 0.465) * (1 - q) + 0.05, 1, 1, q]); }
+    prof.forEach((p, k) => { p.push(k ? prof[k - 1][5] + Math.hypot(p[0] - prof[k - 1][0], p[1] - prof[k - 1][1]) : 0); });
+    function fallSheet(material, w0, w1, lift, order, alpha, uv, seed) {
+      const NX = 16, pos = [], al = [], idx = [], uvs = [];
+      prof.forEach((p, k) => { for (let i = 0; i <= NX; i++) {
+        const u = i / NX, x = (u - 0.5) * (w0 + (w1 - w0) * p[4]), edge = 0.15 + 0.08 * noise(p[5] * 0.9 + seed, i < NX / 2 ? 3 : 8);
+        pos.push(o.x + x, p[1] + lift * 0.6, p[0] + lift); uvs.push(...uv(u, o.x + x, p)); al.push(alpha(p) * clamp(Math.min(u, 1 - u) / edge, 0, 1));
+        if (i && k) { const a = (k - 1) * (NX + 1) + i - 1, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+      } });
+      const m = softMesh(pos, al, idx, material, order); m.geometry.attributes.uv.array.set(uvs); m.receiveShadow = false; return m;
+    }
+    [[0, 5.3, 6.3, true, 0.42, 1], [0.08, 4.8, 5.8, false, 0.85, 0.9]].forEach(([lift, w0, w1, soft, v, op], li) => {
+      const art = soft && Assets.get('waterfall_water'), strips = !soft && Assets.get('waterfall_foam'), t = art ? tileTex('waterfall_water').clone() : strips ? tileTex('waterfall_foam').clone() : waterfallTexture(31 + li, soft); if (art || strips) t.needsUpdate = true; if (!soft && Assets.get('waterfall_water')) op = strips ? 0.8 : 0.35;      // 有水幕圖時，上層白條淡一點
+      fallTex.push([t, v]);
+      const m = fallSheet(new THREE.MeshBasicMaterial({ map: t }), w0, w1, lift, -3 + li, p => clamp((1 - p[4]) / 0.12, 0, 1) * op * (soft ? p[3] : p[4] > 0 ? clamp(p[4] * 4, 0, 1) : 0), (u, x, p) => [u * 1.15, 0.95 - p[5] / 6.7], li * 9);
+      m.material.color = TINTS.scene.c;
+    });
+    fallSheet(wm, 5.0, 6.0, 0.1, -1, p => p[2] < 1 ? clamp(p[2] * 2, 0, 1) : p[3] < 1 ? 1 : (q => q * q * (3 - 2 * q))(clamp(1 - p[4] / 0.42, 0, 1)), (u, x, p) => [x / 5, -(CZ - 1.8 + p[5]) / 5], 4);
+    // 落水處的白沫與水霧
+    if (Assets.get('waterfall_mist')) [[-1.75, 1.5, 3.6, 0], [0.15, 1.65, 4.0, 1], [1.95, 1.55, 3.6, 0]].forEach(([dx, dz, w, m], i) => {
+      const s = artSprite('waterfall_mist', o.x + dx, CZ + dz, w, null, !!m); s.material = s.material.clone(); s.material.depthWrite = false; s.material.alphaTest = 0; mists.push({ s, t: i * 2.1, y: s.position.y - 0.12, k: 1.5 });
+    });
+    else {
+    const foam = Assets.makeCanvas(128, 128), fg = foam.getContext('2d'), RF = rng(9);
+    for (let i = 0; i < 46; i++) { const a = RF() * 6.28, r = Math.sqrt(RF()) * 44, s = 7 + RF() * 13, x = 64 + Math.cos(a) * r, y = 64 + Math.sin(a) * r, gr = fg.createRadialGradient(x, y, 0, x, y, s); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); fg.fillStyle = gr; fg.fillRect(0, 0, 128, 128); }
+    const foamTex = Assets.toTexture(foam);
+    for (let i = 0; i < (Assets.get('waterfall_splash') ? 5 : 9); i++) {
+      const few = !!Assets.get('waterfall_splash'), row = few ? 0 : i % 3, ms = new THREE.Sprite(new THREE.SpriteMaterial({ map: foamTex, transparent: true, depthWrite: false })), s = few ? 1.3 + (i % 3) * 0.2 : 2.1 + (i % 4) * 0.35;
+      ms.scale.set(s, s * 0.72, 1); ms.position.set(o.x + (few ? (i - 2) * 1.15 : (i - 4) * 0.68), 0.35 + row * 0.12, CZ + (few ? 1.35 : 1.7) + row * 0.5); scene.add(ms);
+      mists.push({ s: ms, t: i * 1.7, y: few ? 0.22 : 0.4 + row * 0.12, k: few ? 0.45 : 1 });
+    }
+    }
+    // 瀑布兩側與腳下的岩石
+    const RL = artSprite('waterfall_rock_left', o.x - 3.9, CZ + 1.3, 6.9), RR = artSprite('waterfall_rock_right', o.x + 4.2, CZ + 1.3, 6.9);
+    if (RL && RR) {
+      artSprite('waterfall_rock_mid', o.x - 1.7, CZ + 2.7, 2.3); artSprite('waterfall_rock_mid', o.x + 1.9, CZ + 3.0, 1.9, null, true);
+      [[-1.75, 1.45, 3.3, 0], [0.1, 1.5, 3.0, 4.1], [1.85, 1.5, 3.2, 2.2], [-1.75, 2.45, 1.5, 1.1], [1.85, 2.75, 1.3, 3.1]].forEach(([dx, dz, w, t]) => { const s = artSprite('waterfall_splash', o.x + dx, CZ + dz, w); if (s) { s.material = s.material.clone(); s.material.depthWrite = false; splashes.push({ s, w, t }); } });
+      [[-5.9, 2.2, 1.9, 0], [6.3, 2.3, 2.0, 1]].forEach(([dx, dz, w, m]) => artSprite('deco_rock_c', o.x + dx, CZ + dz, w, null, !!m));
+    } else [[-3.6, 0.9, 2.9, 0], [3.7, 0.9, 3.0, 1], [-4.9, 1.7, 2.3, 1], [5.0, 1.8, 2.4, 0], [-3.1, 2.1, 1.6, 0], [3.2, 2.2, 1.5, 1], [-6.2, 2.6, 1.6, 0], [6.4, 2.8, 1.7, 1], [-1.4, 2.5, 0.9, 1], [1.7, 2.7, 1.0, 0]].forEach(([dx, dz, w, m]) => artSprite('deco_rock', o.x + dx, CZ + dz, w, null, !!m));
+    [[-3.3, 2.2, 0], [3.3, 2.3, 1], [-4.55, 1.26, 1], [4.6, 1.38, 0]].forEach(([dx, w, m]) => {
+      const sp = artSprite('deco_rock', o.x + dx, CZ + crest(dx) - 0.33, w, null, !!m);
+      if (sp) sp.position.y += CH - 0.35;
+    });
+    [[-5.6, 1.5], [5.8, 1.6]].forEach(([dx, dz]) => artSprite('river_fern', o.x + dx, CZ + dz + 1.3, 1.7));
+
+    // 潭邊石頭
+    for (let i = 0; i < 13; i++) {
+      const a = i * 0.49 + 0.2, x = pool.x + Math.cos(a) * (pool.rx + 0.5), z = pool.z + Math.sin(a) * (pool.rz + 0.45);
+      if (Math.sin(a) < -0.45 || nearStream(x, z, 2.2) || Math.hypot(x - o.x - LP.dock.x, z - o.z - LP.dock.z) < 2.4) continue;
+      artSprite('deco_rock', x, z, 0.7 + (i % 3) * 0.35, null, i % 2 === 0);
+    }
+
+    // ---- 木碼頭（釣魚點）----
+    const dk = { x: o.x + LP.dock.x, z: o.z + LP.dock.z, hx: 1.3, hz: 1.0 };
+    // 碼頭是「踩在上面」的東西：不寫深度、排在水面之後角色之前畫，角色永遠在碼頭上面
+    const dockArt = artSprite('forest_dock', dk.x, dk.z, 4.8, null, true);
+    if (dockArt) { dockArt.center.set(0.5, 0.52); dockArt.renderOrder = -1; dockArt.material.depthTest = false; dockArt.material.depthWrite = false; }
+    else box(dk.hx * 2, 0.14, dk.hz * 2, 0xb98652, dk.x, 0.17, dk.z);
+    A.frees.push(dockArt ? { x: dk.x, z: dk.z, hx: 0.75, hz: 2.1 } : dk);
+    addLabel('🎣 瀑布釣魚潭', dk.x, 2.9, dk.z + 0.7);
+
+    // ---- 小路、出口、巡山步道（往南的路延伸進樹林）----
+    const exitP = V3(o.x + LP.fexit.x, 0, o.z + LP.fexit.z), dockP = V3(dk.x, 0, dk.z + 1.6), mid = V3((dk.x + exitP.x) / 2, 0, o.z + 5), tr = SPOTS.trail, trEnd = V3(o.x - w2 - 16, 0, tr.z - 3);
+    const segs = [[exitP, mid], [mid, dockP], [mid, tr], [tr, trEnd], [exitP, V3(exitP.x, 0, o.z + 44)]];
+    segs.forEach(([a, b]) => pathBetween(a, b, 0xc8ad7a, 2.1));
+    const exitPad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.06, 20), mat(0xf2d27a)); exitPad.position.set(exitP.x, 0.04, exitP.z); scene.add(exitPad);
+    if (!exitSign('forest', exitP.x - 2, exitP.z, '🏡 回莊園', exitPad)) addLabel('🏡 回莊園', exitP.x, 2.0, exitP.z);
+    const trArt = artSprite('sign_trail', tr.x - 1.2, tr.z - 1.4, 3.2); if (trArt) trArt.center.set(0.56, 0.04); else box(0.2, 1.7, 0.2, 0x8a5a33, tr.x - 1.2, 0.85, tr.z - 1.4);
+    addCol(A, 'forest', 'trail', { kind: 'circle', x: tr.x - 1.2, z: tr.z - 1.4, r: 0.4 });
+    addLabel('⛰️ 巡山步道', tr.x - 1.2, 3.7, tr.z - 1.4);
+
+    // ---- 樹林 ----
+    const R = rng(23);
+    const keep = (x, z) => z < CZ + 2.6 || ((x - pool.x) / (pool.rx + 2.6)) ** 2 + ((z - pool.z) / (pool.rz + 2.4)) ** 2 < 1 || nearStream(x, z) || Math.hypot(x - dk.x, z - dk.z) < 4.6 || Math.hypot(x - exitP.x, z - exitP.z) < 4 ||
+      Math.hypot(x - tr.x, z - tr.z) < 3.6 || segs.some(([a, b]) => distSeg(x, z, a, b) < 2.8);
+    const anywhere = R2 => [o.x + (R2() - 0.5) * (w2 * 2 - 1), o.z - 19 + R2() * 43.5], exForest = Layout.treesExplicit('forest');
+    for (let i = 0, n = 0; !exForest && i < 4000 && n < 185; i++) {
+      const [x, z] = anywhere(R), sc = 0.9 + R() * 0.55, clear = noise(x * 0.11 + 5, z * 0.11) > 0.28;         // 留幾塊林間空地
+      if (keep(x, z) || clear || !roomFor('forest', x, z, 1.35)) continue;
+      n++; const sx = x - (tr.x - 1.2), sz = z - (tr.z - 1.4);
+      if (sx + sz > 0 && sx + sz < 9 && Math.abs(sx - sz) < 3) continue;      // 巡山告示牌正前方不種樹，免得擋住牌子
+      makeTree(A, x, z, sc, 0, false, { river: nearStream(x, z, 6.5) });
+    }
+    buildExtras(A, 'forest', o.x, o.z, exForest);
+
+    // ---- 河岸 ----
+    const R7 = rng(77), P7 = [];
+    const bankSet = [['river_reeds', 2.2, 0], ['river_stones', 1.5, 0.4], ['river_iris', 1.35, 0], ['river_bush', 1.9, 0.5], ['river_reeds', 1.9, 0], ['river_fern', 1.5, 0], ['deco_rock', 1.1, 0.35], ['deco_grass_tuft', 0.9, 0], ['deco_flowers', 0.9, 0]];
+    let bi = 0;
+    const putBank = (x, z) => {
+      const [code, w, r] = bankSet[bi % bankSet.length];
+      if (Math.hypot(x - dk.x, z - dk.z) < 3 || z < CZ + 3 || P7.some(p => Math.hypot(p[0] - x, p[1] - z) < 1.05) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.4)) return;
+      const inside = !blockedIn('forest', x, z); if (!inside && z < A.bounds[3]) return;
+      if (prop('forest', code, x, z, w * (0.88 + R7() * 0.26), inside ? r : 0, bi % 2 === 1, !inside)) { P7.push([x, z]); bi++; }
+    };
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1], b = pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      [-1, 1].forEach(sd => { for (let k = 0; k < 2; k++) { const off = sd * (2.25 + R7() * 1.5); putBank(pts[i].x + nx * off + (R7() - 0.5), pts[i].z + nz * off + (R7() - 0.5)); } });
+    }
+    for (let an = 0.35; an < 3.4; an += 0.32) putBank(pool.x + Math.cos(an) * (pool.rx + 1.1 + R7() * 0.6), pool.z + Math.sin(an) * (pool.rz + 1.0 + R7() * 0.6));
+    prop('forest', 'river_driftwood', o.x + 4.6, o.z - 10.9, 2.2);
+    const S = k => [pts[k].x - o.x, pts[k].z - o.z];
+    [['river_boat', 3.0, -13.4, 3.1], ['river_lilypad', 0.4, -12.6, 1.3], ['river_lilypad', -4.6, -14.6, 1.2], ['river_lilypad', ...S(14), 1.3], ['river_lilypad', ...S(22), 1.2], ['river_lilypad', ...S(31), 1.4], ['river_lilypad', ...S(41), 1.2]].forEach(([c, x, z, w], i) => {
+      const sp = prop('forest', c, o.x + x, o.z + z, w, 0, i % 2 === 0 && i > 0, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 });       // 浮在水面，輕輕晃
+    });
+
+    // ---- 林地上的小東西 ----
+    const open = d => (x, z) => z > CZ + 2.4 && !nearStream(x, z, 3.2) && !segs.some(([a, b]) => distSeg(x, z, a, b) < d) && Math.hypot(x - dk.x, z - dk.z) > 3.2 && Math.hypot(x - exitP.x, z - exitP.z) > 2.6 && Math.hypot(x - tr.x, z - tr.z) > 2.2;
+    scatter('forest', 302, [['deco_stump', 1.35, 0.45, 12], ['deco_log', 2.1, 0.7, 10], ['deco_rock', 1.6, 0.55, 14], ['river_bush', 1.8, 0.5, 18], ['deco_bush_b', 2.0, 0.5, 18], ['deco_rock_b', 2.2, 0.75, 9], ['deco_rock_c', 2.0, 0.7, 10]], anywhere, open(2), 2.6);
+    scatter('forest', 303, [['deco_mushroom', 0.85, 0, 26], ['river_fern', 1.4, 0, 60], ['deco_grass_tuft', 0.8, 0, 130], ['deco_flowers', 0.85, 0, 50], ['deco_rock', 0.55, 0, 30], ['deco_grass_tall', 1.4, 0, 56]], anywhere, open(1.3), 1.2);
+    patches('forest', 304, 24, anywhere, open(1.6)); groundDecals('forest', 306, 48, anywhere, open(1.5));
+    forestBelt(A, 308, (x, z) => z < CZ + 3 || nearStream(x, z, 3.8) || segs.some(([a, b]) => distSeg(x, z, a, b) < 2.6));
+  }
+
+
+  // ================= 村莊市集 =================
+  const npcActors = {};
+  function buildVillageArea() {
+    const o = VO, VL = VILLAGE_LAYOUT, W = VL.size.w, D = VL.size.d, bd = VL.bounds;
+    const A = newArea('village', [o.x + bd[0], o.x + bd[1], o.z + bd[2], o.z + bd[3]]);
+    bigGround(o.x, o.z, mat(0xb7d98a), VGRASS4, VGRASS_TINT);
+    // 道路：橫貫村莊的大街＋房屋前的巷子＋通往各處的小路；大街兩頭與出口的路延伸進樹林
+    const roads = [[-62, 0, 62, 0, 3.4], [0, -14, 0, 17, 2.6], [VL.exit.x, 0, VL.exit.x, 50, 2.6], [VL.stage.x, VL.stage.z, VL.stage.x, 0, 2.4], [-32, -12.6, 26, -12.6, 2.2], [-21, -12.6, -21, 0, 2.0], [21, -12.6, 21, 0, 2.0]];
+    roads.forEach(([x1, z1, x2, z2, w]) => pathBetween(V3(o.x + x1, 0, o.z + z1), V3(o.x + x2, 0, o.z + z2), 0xe3d3ae, w, true));
+    const onRoad = (x, z, m = 0) => roads.some(([x1, z1, x2, z2, w]) => distSeg(x, z, { x: x1, z: z1 }, { x: x2, z: z2 }) < w / 2 + m) || Math.hypot(x - VL.plaza.x, z - VL.plaza.z) < VL.plaza.r + m;
+    const pz = VL.plaza;
+    const plaza = blob(o.x + pz.x, o.z + pz.z, pz.r, pz.r, mat(0xd9c9a6), { feather: 0.07, jit: 0.05, order: -4, y: 0.035 }); tiled(plaza, 'village_plaza', 6, TINT.plaza);
+    const fb = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.5, 20), mat(0xb8b8b8))); fb.position.set(o.x + pz.x, 0.25, o.z + pz.z); scene.add(fb);
+    const fw = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.1, 20), new THREE.MeshPhongMaterial({ color: 0x59b6ea })); fw.position.set(o.x + pz.x, 0.52, o.z + pz.z); scene.add(fw);
+    addCol(A, 'village', 'plaza', { kind: 'circle', x: o.x + pz.x, z: o.z + pz.z, r: 1.5 }, o.x, o.z);
+    { const sp = artSprite('village_fountain', o.x + pz.x, o.z + pz.z, 4.4, null, Layout.mirror('village', 'plaza')); if (sp) { fb.visible = false; fw.visible = false; } }
+    // NPC 攤位
+    for (const id in NPCS) {
+      const n = NPCS[id], x = o.x + n.place[0], z = o.z + n.place[1];
+      const counter = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.9, 1), mat(0xc79a62))); counter.position.set(x, 0.45, z + 1.2); scene.add(counter);
+      const posts = [-1.3, 1.3].map(dx => { const p = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 0.14), mat(0x8a5a33))); p.position.set(x + dx, 1.6, z - 0.6); p.scale.y = 1.4; scene.add(p); return p; });
+      const aw = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 1.6), mat(n.awning))); aw.position.set(x, 3.3, z - 0.5); aw.rotation.x = 0.18; scene.add(aw);
+      { const sp = artSprite('stall_' + id, x, z + 0.6, 4.1, null, Layout.mirror('village', 'stall_' + id)); if (sp) [counter, aw, ...posts].forEach(m => { m.visible = false; }); }   // 有攤位美術就隱藏佔位
+      const a = makeActor('npc_' + id, 2.0, x + 2.3, z + 1.4);     // 攤位美術的遮雨棚太矮，NPC 站在櫃台右側（站在後面會被擋住）
+      a.sprite.userData.npc = id; npcActors[id] = a; a.sprite.position.set(DEPTH_BIAS, 0.95 * DEPTH_BIAS, DEPTH_BIAS);      // 和立牌推前相同距離，站在攤位前面才不會被遮住
+     
+      addLabel(n.name, x, 4.1, z + 0.3);
+      addCol(A, 'village', 'stall_' + id, { kind: 'rect', x, z: z + 1.2, hx: 1.5, hz: 0.6 }, o.x, o.z);
+    }
+    // 房屋預留位（佔位小屋；美術完成後換成 art 代號的圖）
+    VL.lots.forEach(l => {
+      const hg = new THREE.Group();
+      const body = shadowed(new THREE.Mesh(new THREE.BoxGeometry(l.w, l.h, l.d), mat(l.color))); body.position.y = l.h / 2; hg.add(body);
+      const roof = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.01, Math.max(l.w, l.d) * 0.78, 1.5, 4), mat(l.roof)));
+      roof.rotation.y = Math.PI / 4; roof.scale.set(l.w / Math.max(l.w, l.d) * 1.05, 1, l.d / Math.max(l.w, l.d) * 1.05); roof.position.y = l.h + 0.75; hg.add(roof);
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.5), new THREE.MeshBasicMaterial({ color: 0x6b4a2f })); door.position.set(0, 0.75, l.d / 2 + 0.02); hg.add(door);
+      hg.position.set(o.x + l.x, 0, o.z + l.z); scene.add(hg);
+      { const sp = artSprite(l.art, 0, 0, l.w * 1.25, hg, Layout.mirror('village', l.id)); if (sp) hg.children.forEach(c => { if (c !== sp) c.visible = false; }); }
+      A.occ.push({ x: o.x + l.x, z: o.z + l.z, hx: l.w / 2, hz: l.d / 2, art: !!Assets.get(l.art) });
+      addCol(A, 'village', l.id, { kind: 'rect', x: o.x + l.x, z: o.z + l.z, hx: l.w / 2 + 0.2, hz: l.d / 2 + 0.2 }, o.x, o.z);
+      addLabel(l.name, o.x + l.x, l.h + 2.2, o.z + l.z);
+    });
+    addHalo(o.x + pz.x, o.z + pz.z, 0, 0, 13, null, 0xffb870);        // 廣場的整片暖光
+    const exitPad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.06, 20), mat(0xf2d27a)); exitPad.position.set(SPOTS.vexit.x, 0.04, SPOTS.vexit.z); scene.add(exitPad);
+    if (!exitSign('village', SPOTS.vexit.x - 1.5, SPOTS.vexit.z, '🏡 莊園出口', exitPad)) addLabel('🏡 莊園出口', SPOTS.vexit.x, 2.0, SPOTS.vexit.z);
+    const sp = VL.stage;
+    const stage = shadowed(new THREE.Mesh(new THREE.BoxGeometry(sp.w, 0.5, sp.d), mat(0xd7a64b))); stage.position.set(o.x + sp.x, 0.25, o.z + sp.z); scene.add(stage);
+    { const ss = artSprite('village_stage', o.x + sp.x, o.z + sp.z, sp.w * 1.3, null, Layout.mirror('village', 'stage')); if (ss) stage.visible = false; }
+    addCol(A, 'village', 'stage', { kind: 'rect', x: o.x + sp.x, z: o.z + sp.z, hx: sp.w / 2, hz: sp.d / 2 }, o.x, o.z);
+    addLabel('🏆 比賽舞台', o.x + sp.x, 1.9, o.z + sp.z);
+    const exVil = Layout.treesExplicit('village');
+    if (!exVil) VL.trees.forEach(([dx, dz], i) => makeTree(A, o.x + dx, o.z + dz, 1.45 + (i % 3) * 0.14));
+    buildExtras(A, 'village', o.x, o.z, exVil);
+    if (!Layout.decorExplicit('village')) (VL.decor || []).forEach(([code, x, z, w, r, mir], i) => { if (prop('village', code, o.x + x, o.z + z, w, r || 0, !!mir)) A.decor.push(Object.assign({ id: 'decor_' + (i + 1), type: 'decor', art: code, x, z, w }, mir ? { flip: true } : {}, { collider: r ? { shape: 'circle', r, dx: 0, dz: 0 } : { shape: 'none' } })); });      // 城鎮擺設（village_layout.js 的 decor）
+    const inV = (x, z) => [x - o.x, z - o.z], any = R2 => [o.x + (R2() - 0.5) * W, o.z + (R2() - 0.5) * D];
+    const built = (x, z) => x > -31 && x < 32 && z > -21 && z < 22;                       // 中央城鎮區
+    const R = rng(88);
+    for (let i = 0, n = 0; !exVil && i < 700 && n < 60; i++) {                                       // 外圍的樹：越靠邊越多
+      const [x, z] = any(R), [lx, lz] = inV(x, z), sc = 1.05 + R() * 0.45;
+      if (built(lx, lz) || onRoad(lx, lz, 1.8) || !roomFor('village', x, z, 1.5) || Math.hypot(lx - VL.exit.x, lz - VL.exit.z) < 4) continue;
+      makeTree(A, x, z, sc); n++;
+    }
+    const free = m => (x, z) => { const [lx, lz] = inV(x, z); return !onRoad(lx, lz, m); };
+    scatter('village', 302, [['river_bush', 1.7, 0.5, 26], ['deco_rock', 1.3, 0.45, 10], ['river_stones', 1.2, 0.4, 8], ['deco_bush_b', 1.9, 0.5, 14], ['deco_rock_c', 1.7, 0.6, 5]], any, free(1.2), 3);
+    scatter('village', 303, [['deco_grass_tuft', 0.75, 0, 170], ['deco_flowers', 0.85, 0, 80], ['deco_rock', 0.5, 0, 18], ['deco_grass_tall', 1.25, 0, 36]], any, free(0.4), 1.4);
+    patches('village', 304, 16, any, free(1.5)); groundDecals('village', 306, 40, any, free(1.2));
+    forestBelt(A, 307, (x, z) => { const [lx, lz] = inV(x, z); return onRoad(lx, lz, 1.6); });
+  }
+
+  // ---------- 鏡頭與地圖切換 ----------
+  function focusTarget() {                       // 跟著主角；靠近邊界時提早停下，不會照到樹林外面
+    const h = actors.hero.root.position, b = areas[area].bounds, m = 5;
+    const t = V3(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
+    if (area === 'forest') {                     // 走近水潭時，鏡頭往瀑布帶，讓整座瀑布入鏡
+      const d = Math.hypot(h.x - FO.x, h.z - FO.z + 15), k = clamp((17 - d) / 8, 0, 1);
+      t.lerp(V3(FO.x - 0.5, 0, FO.z - 18.5), 0.62 * k * k * (3 - 2 * k));
+    }
+    return t;
+  }
+  function placeCamera() {
+    camera.position.set(CAM_DIST + focus.x, CAM_DIST * 0.95, CAM_DIST + focus.z);
+    camera.lookAt(focus.x, -1.5, focus.z);
+  }
+  function snapFocus() { focus.copy(focusTarget()); placeCamera(); applyLighting(displayHour); }
+  function updateFocus(dt) {
+    const t = focusTarget();
+    focus.lerp(t, Math.min(1, dt * 4));
+    placeCamera();
+  }
+  function placeParty(cx, cz) {
+    const list = partyIds.length ? partyIds.map(id => dogActors[id]) : [actors.dog];
+    list.forEach((a, i) => {
+      let x = cx - 0.9 - (i % 3) * 0.5, z = cz + 0.7 + Math.floor(i / 3) * 0.6 + (i % 2) * 0.3;
+      if (blockedIn(area, x, z)) { x = cx; z = cz; }
+      a.root.position.set(x, 0, z); a.target = null; a.path = null; a.area = area;
+    });
+  }
+  // ---------- 每張地圖一個群組：只畫目前所在的地圖；森林與村莊等美術載好才建 ----------
+  const areaGroup = {}, builders = { farm: () => buildFarmArea(), forest: () => buildForestArea(), village: () => buildVillageArea() };
+  function capture(name, fn) {
+    const n0 = scene.children.length; fn();
+    const G = areaGroup[name] || (areaGroup[name] = new THREE.Group());
+    scene.children.slice(n0).forEach(o => G.add(o));
+    if (!G.parent) scene.add(G);
+    const dead = [];                              // 已被美術取代的 3D 佔位（永遠不會再顯示）直接移除
+    (function walk(o) { o.children.forEach(c => { if (c.userData.keep) return; if (!c.visible && !c.isSprite) dead.push(c); else walk(c); }); })(G);
+    dead.forEach(o => { o.traverse(m => { if (m.geometry && !m.isSprite) m.geometry.dispose(); }); o.parent.remove(o); });
+    showArea();
+  }
+  function showArea() { for (const k in areaGroup) { areaGroup[k].visible = k === area; areaGroup[k].matrixWorldAutoUpdate = k === area; } shadowDirty = true; }
+  function ensureArea(name) {                     // 還沒建就建起來
+    if (areas[name]) return;
+    capture(name, builders[name]);
+    applySeason(curSeason);
+  }
+
+  function enterArea(name) {
+    ensureArea(name);
+    const prev = area;
+    batchesDirty = batchesDirty || area !== name;
+    area = name; showArea();
+    let p;
+    if (name === 'forest') p = V3(SPOTS.fexit.x, 0, SPOTS.fexit.z - 0.8);
+    else if (name === 'village') p = V3(SPOTS.vexit.x + 1.6, 0, SPOTS.vexit.z - 0.6);
+    else p = prev === 'forest' ? SPOTS.gate : prev === 'village' ? SPOTS.sign : SPOTS.home;
+    const h = actors.hero;
+    h.root.position.set(p.x, 0, p.z); h.target = null; h.path = null; h.pose = null; h.area = name;
+    placeParty(p.x, p.z);
+    resize();
+    snapFocus();
+  }
+  // ---------- 每天的挖掘點與山產（規則在 wild.js） ----------
+  // 從入口走得到的格子
+  function reachable(name) {
+    const g = coarseGrid(name), seen = new Uint8Array(g.w * g.h), st = name === 'forest' ? SPOTS.fexit : SPOTS.home, q = [];
+    const visit = (i, j) => { if (i < 0 || j < 0 || i >= g.w || j >= g.h) return; const k = j * g.w + i; if (!seen[k] && !g.cells[k]) { seen[k] = 1; q.push(k); } };
+    const ci = Math.floor((st.x - g.x0) / g.R), cj = Math.floor((st.z - g.z0) / g.R);
+    for (let r = 0; r < 12 && !q.length; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) visit(ci + di, cj + dj);
+    for (let h = 0; h < q.length; h++) { const i = q[h] % g.w, j = (q[h] / g.w) | 0; visit(i + 1, j); visit(i - 1, j); visit(i, j + 1); visit(i, j - 1); }
+    return (x, z) => !!seen[Math.floor((z - g.z0) / g.R) * g.w + Math.floor((x - g.x0) / g.R)];
+  }
+  // 會不會被前面的樹、建築擋住（鏡頭在 +x,+z 方向）
+  function hiddenBehind(name, x, z) {
+    const cover = (o, half, h) => { const dx = o.x - x, dz = o.z - z, along = (dx + dz) * 0.7071, side = Math.abs(dx - dz) * 0.7071; return along > -0.6 && along < h * 1.5 && side < half + 0.5; };
+    return areas[name].treeSp.some(sp => cover(sp.userData.tree, sp.scale.x * 0.42, sp.scale.y)) || (name === 'farm' && (cover(L.house, 3.6, 5.5) || cover(L.doghouse, 2, 3) || cover(L.gate, 3, 4) || cover(L.sign, 1.5, 3)));
+  }
+  const wildOk = (name, x, z, canReach) => roomFor(name, x, z, 0.8) && canReach(x, z) && Object.values(SPOTS).every(p => Math.hypot(p.x - x, p.z - z) > 3.6) && (name !== 'farm' || fieldDist(x, z) > 2.2);
+  const wildGroups = {}, twinkles = {};
+  // 依 wild 的內容重畫目前地圖；還沒有位置（或位置被新東西佔住）的先找一塊空地。有排新位置時回傳 true
+  function syncWild(w) {
+    const name = area; if (!w || !areas[name] || name === 'village') return false;
+    const all = [...w.items, ...(w.dig ? [w.dig] : [])].filter(o => o.a === name), b = areas[name].bounds; let moved = false, canReach = null;
+    all.forEach(o => {
+      if (o.x !== undefined && roomFor(name, o.x, o.z, 0.3) && (name !== 'farm' || fieldDist(o.x, o.z) > 0.8)) return;
+      canReach = canReach || reachable(name); delete o.x; delete o.z;
+      for (let i = 0; i < 900; i++) {
+        const x = b[0] + 2 + Math.random() * (b[1] - b[0] - 4), z = b[2] + 2 + Math.random() * (b[3] - b[2] - 4);
+        if (!wildOk(name, x, z, canReach) || (i < 700 && hiddenBehind(name, x, z)) || all.some(p => p !== o && p.x !== undefined && Math.hypot(p.x - x, p.z - z) < 3)) continue;
+        o.x = +x.toFixed(2); o.z = +z.toFixed(2); break;
+      }
+      moved = true;
+    });
+    const G = wildGroups[name] || (wildGroups[name] = new THREE.Group()); if (G.parent !== areaGroup[name]) areaGroup[name].add(G);
+    G.clear(); twinkles[name] = [];
+    w.items.filter(o => o.a === name && o.x !== undefined).forEach(o => {
+      const tw = makeEmojiSprite('✨', 0.4); tw.position.set(o.x + 0.2, 0.95, o.z - 0.2); G.add(tw); twinkles[name].push(tw);      // 閃光：在草叢裡比較好找
+      if (artSprite('forage_' + o.id, o.x, o.z, 0.95, G)) return;
+      const s = makeEmojiSprite(FORAGE[o.id].emoji, 0.85); s.material.depthTest = true; s.material.alphaTest = 0.05; s.center.set(0.5, 0.1); s.renderOrder = 0;      // 還沒有美術圖
+      s.position.set(o.x + DEPTH_BIAS, 0.95 * DEPTH_BIAS, o.z + DEPTH_BIAS); G.add(s);
+    });
+    if (w.dig && w.dig.a === name && w.dig.x !== undefined) {
+      const { x, z } = w.dig;
+      if (!artSprite('dig_spot', x, z, 1.5, G) && Assets.get('decal_dirt')) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), new THREE.MeshLambertMaterial({ map: Assets.get('decal_dirt').texture, transparent: true, depthWrite: false, color: 0xc9a27a }));
+        m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z); m.renderOrder = -4; m.receiveShadow = true; G.add(m);
+      }
+      const t = labelSprite('🐾 挖挖看', 2.2); t.position.set(x, 1.5, z); G.add(t);
+    }
+    shadowDirty = true; return moved;
+  }
+  const enterVillage = () => enterArea('village');
+  const leaveVillage = () => enterArea('farm');
+
+  // ---------- WASD 移動 ----------
+  const keys = { u: false, d: false, l: false, r: false };
+  const KEYMAP = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  window.addEventListener('keydown', e => { const k = KEYMAP[e.code]; if (k && !e.ctrlKey && !e.metaKey) { keys[k] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); } });
+  window.addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
+  window.addEventListener('blur', () => { keys.u = keys.d = keys.l = keys.r = false; });
+  const stick = { x: 0, y: 0 };                  // 手機搖桿：-1～1，y 向上為正
+  function setStick(x, y) { stick.x = x; stick.y = y; }
+  const MOVE_SPEED = CONFIG.HERO_SPEED || 4.6;
+  function updateManualMove(dt) {
+    if (World.canMove && !World.canMove()) return;
+    const sx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) || stick.x, sy = (keys.u ? 1 : 0) - (keys.d ? 1 : 0) || stick.y;
+    if (!sx && !sy) return;
+    const h = actors.hero, len = Math.hypot(sx, sy), k = 0.7071, slow = Math.min(1, 0.35 + len * 0.7);      // 搖桿推一點就慢慢走
+    // 螢幕右 = (1,0,-1)、螢幕上 = (-1,0,-1)（等距攝影機在 +x,+z 方向）
+    const wx = (sx / len - sy / len) * k, wz = (-sx / len - sy / len) * k;
+    const p = h.root.position, step = MOVE_SPEED * slow * dt;
+    h.target = null; h.path = null; h.onArrive = null; h.pose = null;
+    const nx = p.x + wx * step, nz = p.z + wz * step;
+    if (blocked(p.x, p.z)) { p.x = nx; p.z = nz; }          // 已經卡在障礙物裡（例如務農後站在田裡）：允許自由走出來
+    else {
+      if (!blocked(nx, p.z)) p.x = nx;
+      if (!blocked(p.x, nz)) p.z = nz;
+    }
+    faceBy(h, wx, wz);
+    h.manual = true;
+  }
+
+  // 脫困：把主角（和隊伍）移到最近的可站位置
+  function unstick() {
+    const h = actors.hero, p = h.root.position;
+    h.target = null; h.path = null; h.onArrive = null; h.pose = null; h.root.visible = true;
+    if (blocked(p.x, p.z)) {
+      outer: for (let r = 0.4; r < 8; r += 0.4) {
+        for (let k = 0; k < 16; k++) {
+          const a = k / 16 * Math.PI * 2, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+          if (!blocked(x, z)) { p.set(x, 0, z); break outer; }
+        }
+      }
+      if (blocked(p.x, p.z)) { const d = area === 'village' ? V3(SPOTS.vexit.x + 1.6, 0, SPOTS.vexit.z - 0.6) : area === 'forest' ? SPOTS.fexit : SPOTS.home; p.copy(d); }
+    }
+    placeParty(p.x, p.z);
+  }
+
+  // ---------- 尋路（A* + 拉直）：自動走路與小狗都用 ----------
+  function rasterize(name, R, off, w, h, pad) {
+    const A = areas[name], [x0, , z0] = A.bounds, cells = new Uint8Array(w * h), circles = A.circles; A.circles = [];
+    const bad = (x, z) => blockedIn(name, x, z) || (pad && (blockedIn(name, x + pad, z) || blockedIn(name, x - pad, z) || blockedIn(name, x, z + pad) || blockedIn(name, x, z - pad)));
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (bad(x0 + (i + off) * R, z0 + (j + off) * R)) cells[j * w + i] = 1;
+    A.circles = circles;
+    for (const c of circles) {
+      const r = c.r + pad * 0.8, i0 = Math.max(0, Math.floor((c.x - r - x0) / R - off)), i1 = Math.min(w - 1, Math.ceil((c.x + r - x0) / R - off)), j0 = Math.max(0, Math.floor((c.z - r - z0) / R - off)), j1 = Math.min(h - 1, Math.ceil((c.z + r - z0) / R - off));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = x0 + (i + off) * R, z = z0 + (j + off) * R;
+        if ((x - c.x) ** 2 + (z - c.z) ** 2 < r * r && !A.frees.some(f => Math.abs(x - f.x) < f.hx && Math.abs(z - f.z) < f.hz)) cells[j * w + i] = 1;
+      }
+    }
+    return { x0, z0, R, w, h, cells };
+  }
+  function fineGrid(name) {
+    const A = areas[name], R = 0.25, [x0, x1, z0, z1] = A.bounds;
+    return A.fine || (A.fine = rasterize(name, R, 0, Math.ceil((x1 - x0) / R) + 1, Math.ceil((z1 - z0) / R) + 1, 0));
+  }
+  function coarseGrid(name) {
+    const A = areas[name], R = 0.5, [x0, x1, z0, z1] = A.bounds;
+    return A.coarse || (A.coarse = rasterize(name, R, 0.5, Math.ceil((x1 - x0) / R), Math.ceil((z1 - z0) / R), 0.22));       // 稍微外擴，走路不貼著障礙
+  }
+  function lineFree(name, a, b) {
+    const g = fineGrid(name), len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(len / 0.25));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, ix = Math.round((a.x + (b.x - a.x) * t - g.x0) / g.R), iy = Math.round((a.z + (b.z - a.z) * t - g.z0) / g.R);
+      if (ix < 0 || iy < 0 || ix >= g.w || iy >= g.h || g.cells[iy * g.w + ix]) return false;
+    }
+    return true;
+  }
+  // 回傳從 from 走到 to 的路徑點（不含起點，最後一點是 to）
+  function findPath(name, from, to) {
+    if (lineFree(name, from, to)) return [to.clone()];
+    const g = coarseGrid(name), { x0, z0, R, w, h, cells } = g, N = w * h;
+    const free = (i, j) => i >= 0 && j >= 0 && i < w && j < h && !cells[j * w + i];
+    const nearest = p => {
+      const ci = clamp(Math.floor((p.x - x0) / R), 0, w - 1), cj = clamp(Math.floor((p.z - z0) / R), 0, h - 1);
+      if (free(ci, cj)) return cj * w + ci;
+      let best = -1, bd = 1e9;
+      for (let r = 1; r < 40 && best < 0; r++) {
+        for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r || !free(ci + di, cj + dj)) continue;
+          const d = di * di + dj * dj; if (d < bd) { bd = d; best = (cj + dj) * w + ci + di; }
+        }
+      }
+      return best;
+    };
+    const s = nearest(from), e = nearest(to);
+    if (s < 0 || e < 0) return [to.clone()];
+    const gS = new Float32Array(N).fill(1e9), par = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+    const hf = [], hi = [];                       // 二元堆積
+    const push = (f, i) => { let k = hf.length; hf.push(f); hi.push(i); while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= hf[k]) break; [hf[p], hf[k]] = [hf[k], hf[p]]; [hi[p], hi[k]] = [hi[k], hi[p]]; k = p; } };
+    const pop = () => {
+      const top = hi[0], lf = hf.pop(), li = hi.pop();
+      if (hf.length) { hf[0] = lf; hi[0] = li; let k = 0; for (;;) { let l = 2 * k + 1, r = l + 1, m = k; if (l < hf.length && hf[l] < hf[m]) m = l; if (r < hf.length && hf[r] < hf[m]) m = r; if (m === k) break; [hf[m], hf[k]] = [hf[k], hf[m]]; [hi[m], hi[k]] = [hi[k], hi[m]]; k = m; } }
+      return top;
+    };
+    const ei = e % w, ej = (e / w) | 0, hh = (i, j) => { const dx = Math.abs(i - ei), dz = Math.abs(j - ej); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    gS[s] = 0; push(hh(s % w, (s / w) | 0), s);
+    let found = false;
+    while (hf.length) {
+      const cur = pop(); if (done[cur]) continue; done[cur] = 1;
+      if (cur === e) { found = true; break; }
+      const ci = cur % w, cj = (cur / w) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ni = ci + di, nj = cj + dj;
+        if (!free(ni, nj) || (di && dj && (!free(ci + di, cj) || !free(ci, cj + dj)))) continue;
+        const nx = nj * w + ni, ng = gS[cur] + (di && dj ? 1.414 : 1);
+        if (ng < gS[nx]) { gS[nx] = ng; par[nx] = cur; push(ng + hh(ni, nj), nx); }
+      }
+    }
+    if (!found) return [to.clone()];
+    const cellsPath = [];
+    for (let c = e; c >= 0; c = par[c]) cellsPath.push(V3(x0 + ((c % w) + 0.5) * R, 0, z0 + (((c / w) | 0) + 0.5) * R));
+    cellsPath.reverse();
+    const pts = [from.clone(), ...cellsPath, to.clone()];
+    const out = []; let idx = 0;                    // 拉直：能直走就跳過中間點
+    while (idx < pts.length - 1) {
+      let j = pts.length - 1;
+      while (j > idx + 1 && !lineFree(name, pts[idx], pts[j])) j--;
+      out.push(pts[j]); idx = j;
+    }
+    return out;
+  }
+  function walkTo(a, goal, cb) {
+    const pts = findPath(a.area || area, a.root.position, goal);
+    a.path = pts.slice(1); a.target = pts[0]; a.onArrive = cb || null;
+  }
+  // 小狗用：直線走得到就直走，否則（限頻）重新算路
+  function steer(a, goal) {
+    const A = a.area || area;
+    if (lineFree(A, a.root.position, goal)) { a.path = null; a.target = goal; }
+    else if ((a.replanT || 0) <= 0) { a.replanT = 0.5; const pts = findPath(A, a.root.position, goal); a.target = pts[0]; a.path = pts.slice(1); }
+  }
+
+  // 點擊 NPC / 小狗（射線偵測）
+  function ray(clientX, clientY, list) {
+    const r = renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    const rc = new THREE.Raycaster(); rc.setFromCamera(v, camera);
+    return rc.intersectObjects(list, false)[0] || null;
+  }
+  // 點地面走過去（手機用）：螢幕座標 → 地面座標 → 尋路；點到走不到的地方就走到附近
+  function walkToScreen(cx, cy) {
+    const r = renderer.domElement.getBoundingClientRect(), rc = new THREE.Raycaster(), hit = V3(0, 0, 0), b = areas[area] && areas[area].bounds;
+    rc.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+    if (!b || !rc.ray.intersectPlane(new THREE.Plane(V3(0, 1, 0), 0), hit)) return false;
+    hit.x = clamp(hit.x, b[0] + 0.5, b[1] - 0.5); hit.z = clamp(hit.z, b[2] + 0.5, b[3] - 0.5);
+    if (blocked(hit.x, hit.z)) {
+      let ok = false;
+      outer: for (let d = 0.5; d < 5; d += 0.5) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, x = hit.x + Math.cos(a) * d, z = hit.z + Math.sin(a) * d; if (!blocked(x, z)) { hit.x = x; hit.z = z; ok = true; break outer; } }
+      if (!ok) return false;
+    }
+    heroGoToPos(hit); return true;
+  }
+  function pickNpc(cx, cy) { const h = ray(cx, cy, Object.values(npcActors).map(a => a.sprite)); return h ? h.object.userData.npc : null; }
+  function pickDog(cx, cy) {
+    const list = Object.values(dogActors).filter(a => a.root.visible && (a.area || 'farm') === area).map(a => a.sprite);
+    const h = ray(cx, cy, list); return h ? h.object.userData.dogId : null;
+  }
+  // 附近的狗（含隨行的），由近到遠
+  function dogsNear(x, z, r, onlyStay = true) {
+    const out = [];
+    for (const id in dogActors) {
+      const a = dogActors[id];
+      if ((a.area || 'farm') !== area || !a.root.visible || (onlyStay && partyIds.includes(id))) continue;
+      const d = Math.hypot(a.root.position.x - x, a.root.position.z - z);
+      if (d < r) out.push({ id, d });
+    }
+    return out.sort((p, q) => p.d - q.d);
+  }
+
+  // ---------- 角色（Billboard） ----------
+  function makeActor(sheetName, height, x, z) {
+    const sheet = Assets.get(sheetName);
+    const tex = sheet.texture.clone();    // 每個角色獨立的 offset
+    tex.needsUpdate = true;
+    tex.repeat.set(1 / sheet.frames, 1);
+    const sprite = new THREE.Sprite(lit(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.05 }), 'actor'));
+    sprite.center.set(0.5, 0.04);         // 以腳底為錨點
+    height *= sheet.artScale || 1;        // 美術圖四周有留白，Art.apply 會設定放大倍率
+    const w = height * sheet.aspect;
+    sprite.scale.set(w, height, 1);
+    const root = new THREE.Group();
+    root.add(sprite);
+    addSunShadow(sprite, { actorRoot: root });
+    root.position.set(x, 0, z);
+    scene.add(root);
+    const a = { root, sprite, tex, frames: sheet.frames, baseW: w, baseH: height, facing: 1, area: 'farm',
+      target: null, path: null, speed: 7.2, frame: 0, pose: null, t: 0, onArrive: null, bounce: 0 };
+    setFrame(a, 0);
+    return a;
+  }
+  // 左右翻轉：Three.js 的 Sprite 會忽略負的 scale，所以改成把貼圖水平反轉（repeat 取負、offset 對到格子右邊）
+  function setFrame(a, i) {
+    a.frame = i; const k = 1 / a.frames;
+    if (a.facing < 0) { a.tex.repeat.x = -k; a.tex.offset.x = (i + 1) * k; }
+    else { a.tex.repeat.x = k; a.tex.offset.x = i * k; }
+  }
+  function faceBy(a, dx, dz) {
+    const sx = dx - dz;                    // 等距視角下的螢幕水平分量
+    if (Math.abs(sx) > 0.001) a.facing = sx > 0 ? 1 : -1;
+    setFrame(a, a.frame);
+  }
+
+  function updateActor(a, dt) {
+    a.t += dt;
+    let moving = false;
+    if (a.manual) { moving = true; a.manual = false; }
+    if (a.target) {
+      const p = a.root.position, dx = a.target.x - p.x, dz = a.target.z - p.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.08) {
+        a.target = null;
+        if (a.path && a.path.length) a.target = a.path.shift();
+        else { a.path = null; const cb = a.onArrive; a.onArrive = null; if (cb) cb(); }
+      } else {
+        const step = Math.min(dist, a.speed * dt), nx = p.x + dx / dist * step, nz = p.z + dz / dist * step;
+        if (!a.isDog) { p.x = nx; p.z = nz; moving = true; }
+        else {      // 小狗會被樹、建築擋住：滑過去或放棄
+          const A = a.area || area;
+          if (blockedIn(A, p.x, p.z) || !blockedIn(A, nx, nz)) { p.x = nx; p.z = nz; moving = true; }
+          else if (!blockedIn(A, nx, p.z)) { p.x = nx; moving = true; }
+          else if (!blockedIn(A, p.x, nz)) { p.z = nz; moving = true; }
+          else { a.target = null; a.path = null; }
+        }
+        faceBy(a, dx, dz);
+      }
+    }
+    if (a === actors.hero) {
+      if (moving) { setFrame(a, Math.floor(a.t * 6) % 2 ? 1 : 0); a.sprite.position.y = Math.abs(Math.sin(a.t * 12)) * 0.12; }
+      else if (a.pose === 'farm') { setFrame(a, 2); a.sprite.position.y = Math.abs(Math.sin(a.t * 8)) * 0.1; }
+      else if (a.pose === 'fish') { setFrame(a, 3); a.sprite.position.y = 0; }
+      else { setFrame(a, 0); a.sprite.position.y = 0; }
+    } else { // dog：坐 / 跑 / 跳
+      if (moving) { a.stopT = 0; setFrame(a, 1); a.sprite.position.y = Math.abs(Math.sin(a.t * 14)) * 0.1; }
+      else if (a.bounce > 0) { a.stopT = 0; a.bounce -= dt; setFrame(a, 2); a.sprite.position.y = Math.abs(Math.sin(a.t * 10)) * 0.4; }
+      else { a.stopT = (a.stopT || 0) + dt; setFrame(a, a.stopT < 1 ? 1 : 0); a.sprite.position.y = 0; }   // 停下 1 秒後才坐下，跟隨時不會一直坐下
+    }
+    applyDepthBias(a);
+  }
+
+  // 角色是「貼圖看板」，深度只看腳底，所以站在建築旁邊時會被屋頂蓋到頭。
+  // 解法：沿著攝影機方向把看板往前推一點（正交攝影機下畫面位置不變，只改深度）。
+  // 如果角色真的在建築/樹的「後面」，就不推，讓建築正常遮住他。
+  const DEPTH_BIAS = 1.4;
+  function isBehind(px, pz, o) {
+    return px + pz < o.x + o.z - 0.25 * (o.hx + o.hz) && Math.abs((px - pz) - (o.x - o.z)) < o.hx + o.hz + 0.3;
+  }
+  function applyDepthBias(a) {
+    const p = a.root.position, A = areas[a.area || area];
+    let k = DEPTH_BIAS;
+    // 立牌美術（art）和角色推前的距離相同，深度會自然排好，只有 3D 佔位才需要特別處理
+    if (A && (A.occ.some(o => !o.art && isBehind(p.x, p.z, o)) || !Art.have('tree_spring') && A.trees.some(t => isBehind(p.x, p.z, { x: t.x, z: t.z, hx: t.r * 2.2, hz: t.r * 2.2 })))) k = 0;
+    a.sprite.position.x = k; a.sprite.position.z = k; a.sprite.position.y += 0.95 * k;
+  }
+
+  // ---------- 對外：移動 / 姿勢 ----------
+  function heroGoTo(spotName, cb) { const h = actors.hero; h.pose = null; walkTo(h, SPOTS[spotName], cb); }
+  function heroGoToPos(pos, cb) { const h = actors.hero; h.pose = null; walkTo(h, pos, cb); }
+  function setHeroPose(p) { actors.hero.pose = p; }
+  function dogBounce(sec = 1) { partyIds.forEach((id, i) => { if (dogActors[id]) dogActors[id].bounce = sec + i * 0.15; }); if (!partyIds.length) actors.dog.bounce = sec; }
+
+  // ---------- 多隻小狗：隨行的跟著主角，其餘在整個莊園自由走動，晚上聚到狗屋旁睡覺 ----------
+  const dogActors = {};      // id -> actor
+  let partyIds = [];         // 隨行隊伍（最多 5 隻，第 1 隻是隊長）
+  let defaultDog = null;
+  function randomFarmSpot(cx, cz, rMin, rMax) {
+    for (let k = 0; k < 14; k++) {
+      let x, z;
+      if (cx === undefined) { x = L.doghouse.x + (Math.random() - 0.5) * 44; z = L.doghouse.z - 6 + (Math.random() - 0.5) * 34; }
+      else { const ang = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin); x = cx + Math.cos(ang) * r; z = cz + Math.sin(ang) * r; }
+      if (roomFor('farm', x, z, 0.45)) return V3(x, 0, z);
+    }
+    return V3(SPOTS.home.x, 0, SPOTS.home.z);
+  }
+  const nightNow = () => displayHour >= CONFIG.NIGHT_START;
+  function dogHomeSpot() {
+    if (decoState.bench && Math.random() < 0.5) return randomFarmSpot(BENCH.x, BENCH.z + 1.0, 0.2, 0.8);       // 長椅旁趴著
+    return randomFarmSpot(L.doghouse.x + 1.4, L.doghouse.z + 2.4, 0.8, 3.2);
+  }
+  function syncDogs(s) {
+    for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
+    const owned = s.dogs;
+    { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (r.every(Boolean)) syncDogs(s); else setTimeout(() => syncDogs(s), 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
+    if (!owned.length) { actors.dog = defaultDog; defaultDog.root.visible = false; return; }
+    defaultDog.root.visible = false;
+    const hp = actors.hero.root.position;
+    owned.forEach((d, i) => {
+      const inParty = s.party.includes(d.id);
+      const start = inParty ? V3(hp.x - 0.8 - i * 0.2, 0, hp.z + 0.6 + (i % 3) * 0.3) : (nightNow() ? dogHomeSpot() : randomFarmSpot());
+      const a = makeActor(Assets.dogSheetName(d.id, d.shiny), 1.15, start.x, start.z);
+      a.isDog = true; a.area = inParty ? area : 'farm'; if (!Art.dogReady(d.id)) a.root.children.forEach(c => { c.visible = false; });
+      a.sprite.userData.dogId = d.id;
+      a.tag = labelSprite(DOG_BY_ID[d.id].name, 1.9, 30); a.tag.position.set(0, 1.9, 0); a.tag.visible = false; a.root.add(a.tag);
+      a.wanderT = Math.random() * 3; a.idleT = Math.random() * 3; a.slot = 0;
+      dogActors[d.id] = a;
+    });
+    setParty(s.party);
+  }
+  function setParty(ids) {
+    partyIds = ids.filter(id => dogActors[id]);
+    partyIds.forEach((id, i) => { dogActors[id].slot = i; dogActors[id].area = area; });
+    for (const id in dogActors) {
+      if (partyIds.includes(id)) continue;
+      const a = dogActors[id];
+      if (a.area !== 'farm' || !areas.farm || blockedIn('farm', a.root.position.x, a.root.position.z) && Math.abs(a.root.position.x) > 40) {
+        const p = randomFarmSpot(); a.root.position.set(p.x, 0, p.z);     // 留在家的小狗回到莊園
+      }
+      a.area = 'farm'; a.target = null; a.path = null;
+    }
+    actors.dog = dogActors[partyIds[0]] || defaultDog;     // 隊長
+  }
+  const setActiveDog = id => setParty([id]);
+  function dogPos(id) { const a = dogActors[id] || actors.dog; return a.root.position; }
+  function dogJump(id, sec = 1.4) { const a = dogActors[id] || actors.dog; a.bounce = sec; }
+  function dogFace(id, x, z) { const a = dogActors[id]; if (a) faceBy(a, x - a.root.position.x, z - a.root.position.z); }
+
+  function updateWanderers(dt) {
+    const hp = actors.hero.root.position, night = nightNow();
+    for (const id in dogActors) {
+      const a = dogActors[id];
+      a.replanT = (a.replanT || 0) - dt;
+      if (partyIds.includes(id)) continue;
+      a.area = 'farm';
+      const here = area === 'farm';
+      const dh = here ? Math.hypot(hp.x - a.root.position.x, hp.z - a.root.position.z) : 99;
+      a.tag.visible = here && dh < 5.5 && a.root.visible;
+      if (!here) { a.sprite.position.y = 0; continue; }            // 主角不在莊園時，留守的小狗不用演算
+      if (dh < 3.0 && !night) {
+        // 主角走近：停下來看你
+        a.target = null; a.path = null; a.idleT = Math.max(a.idleT, 1.2);
+        faceBy(a, hp.x - a.root.position.x, hp.z - a.root.position.z);
+        if (!a.greeted) { a.greeted = true; pop('❕', a.root.position.x, a.root.position.z, 1.9, 0.5); }
+      } else if (dh > 4.2) a.greeted = false;
+      a.idleT -= dt;
+      if (a.idleT <= 0 && !a.target && !(dh < 3.0 && !night)) {
+        if (night) {
+          const dd = Math.hypot(a.root.position.x - L.doghouse.x, a.root.position.z - L.doghouse.z);
+          if (dd > 5) { a.speed = 2.6; steer(a, dogHomeSpot()); a.idleT = 1.5; }
+          else { a.idleT = 4 + Math.random() * 5; if (dh < 8) pop('💤', a.root.position.x, a.root.position.z, 1.5, 0.5); }   // 睡覺
+        } else {
+          const r = Math.random();
+          if (r < 0.25) { a.idleT = 2.5 + Math.random() * 4; }                                                           // 坐著發呆
+          else if (r < 0.62) { a.speed = 1.7 + Math.random() * 0.6; steer(a, randomFarmSpot(a.root.position.x, a.root.position.z, 1.5, 6)); a.idleT = 1.5 + Math.random() * 3; }   // 散步
+          else if (r < 0.74) { a.speed = 3.0; steer(a, randomFarmSpot()); a.idleT = 3 + Math.random() * 4; }            // 跑去遠一點的地方
+          else if (r < 0.88) { a.speed = 1.1; steer(a, randomFarmSpot(a.root.position.x, a.root.position.z, 0.4, 0.9)); a.idleT = 2 + Math.random() * 2; }   // 聞聞
+          else { a.bounce = 1.2; a.idleT = 2.5; pop('🎾', a.root.position.x, a.root.position.z, 1.4, 0.5); }               // 玩耍
+        }
+      }
+      updateActor(a, dt);
+    }
+  }
+
+  // ---------- 隨行小狗：跟著主角，停下來時各做各的事（坐、散步、聞聞、玩耍） ----------
+  const lastHero = V3(0, 0, 0); let heroMoving = false;
+  function freeSpot(cx, cz, rMin, rMax) {
+    for (let k = 0; k < 8; k++) {
+      const ang = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
+      const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+      if (!blocked(x, z)) return V3(x, 0, z);
+    }
+    return V3(cx, 0, cz);
+  }
+  function updateParty(dt) {
+    const hp = actors.hero.root.position;
+    heroMoving = hp.distanceToSquared(lastHero) > 0.000004;
+    lastHero.copy(hp);
+    const list = partyIds.length ? partyIds.map(id => dogActors[id]) : [actors.dog];
+    list.forEach((a, i) => {
+      a.area = area; a.isDog = true;
+      if (a.tag) a.tag.visible = false;
+      const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z, d = Math.hypot(dx, dz);
+      const ring = 1.0 + 0.3 * i;
+      if (d > 3.4 || (heroMoving && d > ring + 0.5)) {
+        const ang = i * 1.26 + 2.4;
+        let gx = hp.x + Math.cos(ang) * ring, gz = hp.z + Math.sin(ang) * ring;
+        if (blocked(gx, gz)) { gx = hp.x; gz = hp.z; }
+        a.speed = d > 6 ? 11 : 7.4; a.idleT = 0.6 + Math.random();
+        steer(a, V3(gx, 0, gz));
+      } else if (!heroMoving) {
+        a.idleT -= dt;
+        if (a.idleT <= 0 && !a.target) {
+          const r = Math.random();
+          if (r < 0.35) { a.idleT = 2 + Math.random() * 3; }
+          else if (r < 0.72) { a.target = freeSpot(hp.x, hp.z, 1.0, 2.8); a.speed = 1.9; a.idleT = 3 + Math.random() * 3; }
+          else if (r < 0.9) { a.target = freeSpot(a.root.position.x, a.root.position.z, 0.4, 0.8); a.speed = 1.1; a.idleT = 2 + Math.random() * 2; }
+          else { a.bounce = 1.2; a.idleT = 2.5; pop('🎾', a.root.position.x, a.root.position.z, 1.4, 0.5); }
+        }
+      }
+      updateActor(a, dt);
+    });
+  }
+
+  // ---------- 光影 / 季節 ----------
+  function sampleLight(hour) {
+    const ks = LIGHT_KEYS;
+    if (hour <= ks[0].h) return ks[0];
+    for (let i = 0; i < ks.length - 1; i++) {
+      const a = ks[i], b = ks[i + 1];
+      if (hour >= a.h && hour <= b.h) {
+        const t = (hour - a.h) / (b.h - a.h);
+        return {
+          sun: lerpColor(a.sun, b.sun, t), sunI: a.sunI + (b.sunI - a.sunI) * t,
+          amb: lerpColor(a.amb, b.amb, t), ambI: a.ambI + (b.ambI - a.ambI) * t,
+          sky: lerpColor(a.sky, b.sky, t), el: a.el + (b.el - a.el) * t, h: hour
+        };
+      }
+    }
+    return ks[ks.length - 1];
+  }
+  const sunOffset = new THREE.Vector3();
+  let litHour = null;
+  function applyLighting(hour) {
+    sun.target.position.copy(focus);
+    if (hour === litHour && !shadowDirty) {
+      sun.position.copy(sunOffset).add(focus);
+      return;
+    }
+    litHour = hour;
+    const k = sampleLight(hour);
+    sun.color.set(k.sun); sun.intensity = k.sunI;
+    ambient.color.set(k.amb); ambient.intensity = k.ambI;
+    scene.background.set(k.sky);
+    scene.fog.color.set(k.sky);
+    const prog = Math.min(1, Math.max(0, (hour - 6) / 14));
+    const ang = Math.PI * (0.85 - prog * 0.7);
+    const r = 20, el = 6 + k.el * 16;
+    // 以鏡頭的水平軸走日弧，正午太陽最高，保留朝前的短影。
+    const side = Math.cos(ang) * r * Math.SQRT1_2;
+    const back = 8 + 4 * (1 - k.el);
+    sunOffset.set(side - back, el, -side - back);
+    sun.position.copy(sunOffset).add(focus);
+    const nightness = Math.min(1, Math.max(0, (hour - 17.5) / 1.5));
+    shadowInk.uniforms.direction.value.set(back - side, back + side).multiplyScalar(0.8 / el);
+    shadowInk.uniforms.strength.value = (0.22 + k.el * 0.06) * (1 - nightness);
+    shadowInk.visible = QUALITY[quality].shadow && nightness < 1;
+    applyNight(nightness);
+    World._windowMat.color.set(lerpColor(0x6d7a88, 0xffd27a, nightness));
+    { const ha = World._houseArt; if (ha && ha.night) { const dn = ha.dayNow || ha.day, nn = ha.nightNow || ha.night, m = nightness > 0.5 ? nn : dn; if (ha.sp.material.map !== m) { ha.sp.material.map = m; ha.sp.material.color = m === nn ? DAY_WHITE : TINTS.town.c; ha.sp.material.needsUpdate = true; } } }   // 農莊小屋：夜間亮燈版
+    if (bulbMat) bulbMat.color.set(lerpColor(0xd8d2b8, 0xffe08a, nightness));
+  }
+  function applySeason(seasonIdx) {
+    batchesDirty = true;
+    litHour = null;
+    grassMat.color.set(CONFIG.GRASS[seasonIdx]);
+    if (forestGrassMat) forestGrassMat.color.set(CONFIG.GRASS[seasonIdx]).multiplyScalar(0.82);
+    const leaf = [0x5cc063, 0x3f9c4a, 0xd9822b, 0x9fc3a8][seasonIdx];
+    treeMats.forEach(m => m.color.set(leaf));
+    curSeason = seasonIdx;
+    if (GRASS4.some(c => c.endsWith(['spring', 'summer', 'autumn', 'winter'][seasonIdx]) && !Assets.get(c)) && Art.have(GRASS4[seasonIdx])) Art.needSeason(seasonIdx).then(ok => { if (ok && curSeason === seasonIdx) applySeason(seasonIdx); });
+    applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3);
+    if (seasonIdx === 3) ['forest', 'village'].forEach(a => { if (areas[a] && !winterDone[a]) Art.needWinter(a).then(ok => { if (ok && !winterDone[a]) { winterDone[a] = true; if (curSeason === 3) applySeason(3); } }); });
+    for (const k in treeMatCache) seasonTree(treeMatCache[k]);
+    fading.forEach(sp => seasonTree(sp.material));
+    const wc = [0x4aa8e0, 0x2f8fd0, 0x4a8fa8, 0xa9d8ee][seasonIdx];
+    const wt = tileTex(WATER_SEASON[seasonIdx]);
+    waterMats.forEach(m => {
+      if (wt && m.userData.tiled) { m.map = wt; m.color.set(TINT.water); m.needsUpdate = true; }   // 溪水美術：不透明，水流交疊處才不會看到接縫
+      else m.color.set(wc);
+    });
+    flowerSprites.forEach(f => { f.visible = seasonIdx !== 3; });
+  }
+
+  // ---------- 農田 ----------
+  function setTileColor(i, hex) {
+    const t = farmTiles[i]; if (!t) return;
+    const sh = Assets.get(hex === 0x5e3d24 ? 'farm_tile_wet' : hex === 0x7a5232 ? 'farm_tile_dry' : '');   // 有田地美術就貼圖，沒有就上色
+    if (sh) { t.material.map = sh.texture; t.material.color.set(0xffffff); } else { t.material.map = null; t.material.color.set(hex); }
+    t.material.needsUpdate = true;
+  }
+  const cropSprites = [];       // 每塊田一張立牌，同品種、同階段共用材質。
+  const cropMaterials = new Map();
+  const bugSprites = [];
+  function tilePos(i) { return farmTiles[i].position; }
+
+  function buildCropSprites() {
+    farmTiles.forEach((tile, i) => {
+      if (cropSprites[i]) return;
+      const home = areaGroup.farm || scene;
+      const sp = new THREE.Sprite();
+      sp.center.set(0.5, 0.12);
+      sp.position.set(tile.position.x, 0.28, tile.position.z);
+      addSunShadow(sp, { bias: 0, heightScale: 0.8 });
+      sp.visible = false; sp.userData.field = true;
+      home.add(sp);
+      cropSprites[i] = sp;
+      const bug = i ? bugSprites[0].clone() : makeEmojiSprite('🐛', 0.85);
+      bug.position.set(tile.position.x + 0.62, 0.5, tile.position.z - 0.12);      // 放在作物右下的泥土上，綠色的蟲才不會混進葉子裡
+      bug.visible = false; bug.userData.field = true; home.add(bug); bugSprites[i] = bug;
+    });
+  }
+  function syncFarm(farm) {
+    if (areas.farm) buildField(areas.farm, FIELD.level(farm.length));      // 擴建、讀檔、重新開始時換成對應大小
+    for (let i = farm.length; i < cropSprites.length; i++) {
+      cropSprites[i].visible = false;
+      bugSprites[i].visible = false;
+    }
+    farm.forEach((t, i) => {
+      const sp = cropSprites[i];
+      if (!sp) return;
+      const wet = t.state !== 'empty';
+      sp.visible = wet;
+      setTileColor(i, wet ? 0x5e3d24 : 0x7a5232);
+      bugSprites[i].visible = t.state === 'sown' && !!t.bug;
+      if (t.state === 'empty') return;
+      const st = Farming.stage(t);
+      const k = [0.75, 0.9, 1.0, 1.1][st];
+      const sh = Assets.get('crop_' + t.crop);
+      const key = t.crop + ':' + st;
+      if (!cropMaterials.has(key)) {
+        const tex = sh.texture.clone();
+        tex.offset.x = st / sh.frames;
+        tex.needsUpdate = true;
+        cropMaterials.set(key, lit(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.05 })));
+      }
+      sp.material = cropMaterials.get(key);
+      sp.scale.set(1.5 * sh.aspect * k, 1.5 * k, 1);
+    });
+  }
+
+  // 浮動表情（愛心、水滴…）
+  function makeEmojiSprite(ch, size = 0.8) {
+    const c = Assets.makeCanvas(96, 96), g = c.getContext('2d');
+    g.font = '64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const im = Art.img(Art.EMOJI[ch]); if (im) { const k = 84 / Math.max(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, 48 - w / 2, 48 - h / 2, w, h); } else g.fillText(ch, 48, 52);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: Assets.toTexture(c), transparent: true, depthTest: false }));
+    s.scale.set(size, size, 1); s.renderOrder = 12;
+    return s;
+  }
+  const pops = [];
+  const POP_SOUND = { '💖': 'heart', '💧': 'splash', '⛏️': 'dig', '🐛': 'bug', '✨': 'sparkle', '🌱': 'plant' };
+  function pop(ch, x, z, y = 1.2, size = 0.8) {
+    if (POP_SOUND[ch]) Sound.play(POP_SOUND[ch]);
+    const s = makeEmojiSprite(ch, size);
+    s.position.set(x, y, z);
+    scene.add(s);
+    pops.push({ s, t: 0, y });
+  }
+  function updatePops(dt) {
+    for (let i = pops.length - 1; i >= 0; i--) {
+      const p = pops[i]; p.t += dt;
+      p.s.position.y = p.y + p.t * 0.9;
+      p.s.material.opacity = Math.max(0, 1 - p.t / 1.1);
+      if (p.t > 1.1) { scene.remove(p.s); pops.splice(i, 1); }
+    }
+  }
+  function setHeroVisible(v) { actors.hero.root.visible = v; }
+  // 換主角的服裝圖（outfits.js）：格數相同、貼圖獨立；高度不變，寬度依新圖比例
+  function setHeroSheet(name) {
+    const h = actors.hero, sh = Assets.get(name); if (!h || !sh || h.sheet === name || sh.frames !== h.frames) return;
+    h.sheet = name; const tex = sh.texture.clone(); tex.needsUpdate = true; tex.repeat.set(1 / sh.frames, 1);
+    h.tex = tex; h.sprite.material.map = tex; h.sprite.material.needsUpdate = true;
+    h.baseW = h.baseH * sh.aspect; h.sprite.scale.set(h.baseW, h.baseH, 1); setFrame(h, h.frame);
+  }
+
+  // ---------- 初始化 / 主迴圈 ----------
+  let zoom = 1;                                  // 滑鼠滾輪縮放（0.7 最近 ~ 1.35 最遠）
+  function setZoom(z) { zoom = clamp(z, 0.7, 1.35); resize(); }
+  function resize() {
+    if (!renderer) return;
+    const w = container.clientWidth, h = container.clientHeight;
+    renderer.setSize(w, h);
+    const aspect = w / h, base = (area === 'village' ? 17.5 : 15.5) * zoom;
+    viewSize = aspect >= 1.5 ? base : base * (1.5 / aspect); groundFar.value = clamp((zoom - 0.7) / 0.65, 0, 1);
+    camera.left = -viewSize * aspect / 2; camera.right = viewSize * aspect / 2;
+    camera.top = viewSize / 2; camera.bottom = -viewSize / 2;
+    camera.updateProjectionMatrix();
+  }
+
+  function init(el) {
+    container = el;
+    renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: 'high-performance' });     // 高解析度螢幕本身就夠細，不需要再做反鋸齒
+    renderer.shadowMap.autoUpdate = false;      // 影子只在換地圖、時間或鏡頭移動夠多時重畫（見 updateShadow）
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color();
+    scene.add(shadowBatches);
+    scene.fog = new THREE.Fog(0xffffff, 70, 140);
+    camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 200);
+
+    ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambient);
+    sun = new THREE.DirectionalLight(0xffffff, 1);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -24; sc.right = 24; sc.top = 24; sc.bottom = -24; sc.near = 1; sc.far = 90;
+    sun.shadow.bias = -0.0006;
+    scene.add(sun);
+    scene.add(sun.target);
+
+    fixKinds();
+    capture('farm', () => { buildFarmArea(); buildDecoObjects(); });      // 森林與村莊稍後由 ensureArea 建立
+
+    actors.hero = makeActor('hero', 2.2, SPOTS.home.x, SPOTS.home.z);
+    actors.hero.area = 'farm';
+    capture('farm', buildCropSprites);
+    defaultDog = actors.dog = makeActor('dog', 1.15, L.doghouse.x + 1.5, L.doghouse.z + 1.2);
+    defaultDog.isDog = true;
+    // 村莊的 NPC 要在 makeActor 可用之後才建（buildVillageArea 內呼叫）
+
+    window.addEventListener('resize', resize);
+    setQuality(quality);
+    resize();
+    snapFocus();
+    loop();
+  }
+
+  let stopped = false, held = false;
+  function loop() {
+    if (stopped) return;
+    requestAnimationFrame(loop);
+    if (held) return;                                        // 檢查模式暫停畫面用
+    const now = performance.now(), Q = QUALITY[quality];
+    if (now - lastFrame < 1000 / Q.fps - 3) return;          // 限制每秒張數：高更新率螢幕不白白多畫
+    const gap = now - lastFrame; lastFrame = now;
+    step(Math.min(clock.getDelta(), 0.1));
+    if (watch && gap < 500) {                                 // 自動偵測：開始玩之後的前幾秒如果明顯太慢，通知外面
+      watch.n++; watch.t += gap;
+      if (watch.n >= 120) { const cb = watch.cb, avg = watch.t / watch.n; watch = null; cb(avg); }
+    }
+  }
+  // ---------- 畫質 ----------
+  const QUALITY = {
+    eco:  { name: '省電', ratio: 1,   shadow: false, fps: 30 },
+    std:  { name: '標準', ratio: 1.5, shadow: true,  fps: 60 },
+    high: { name: '高畫質', ratio: 2, shadow: true,  fps: 60 }
+  };
+  let quality = 'std', lastFrame = 0, watch = null;
+  function setQuality(q) {
+    if (!QUALITY[q]) q = 'std';
+    quality = q;
+    if (!renderer) return;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[q].ratio));
+    sun.castShadow = QUALITY[q].shadow; shadowDirty = true;
+    resize();
+  }
+  const measureFps = cb => { watch = { n: 0, t: 0, cb }; };
+  let shadowHour = -99;
+  function updateShadow() {
+    if (!shadowDirty && Math.abs(displayHour - shadowHour) < 0.12 && focus.distanceTo(shadowFocus) < 5) return;
+    shadowDirty = false; shadowHour = displayHour; shadowFocus.copy(focus); renderer.shadowMap.needsUpdate = true;
+  }
+
+  function step(dt, noRender) {
+    const diff = targetHour - displayHour;
+    displayHour += Math.sign(diff) * Math.min(Math.abs(diff), dt * 3);
+    updateFocus(dt);
+    applyLighting(displayHour);
+    updatePops(dt);
+    updateManualMove(dt);
+    updateActor(actors.hero, dt);
+    updateParty(dt);
+    updateWanderers(dt);
+    fadeTrees(dt);
+    if (area === 'village') {
+      const tn = performance.now() / 1000, idle = [0, 1, 0, 2];
+      let i = 0;
+      for (const id in npcActors) {
+        const a = npcActors[id];
+        if (a.frames > 1) setFrame(a, idle[Math.floor(tn * 1.6 + i * 0.7) % 4]);
+        i++;
+      }
+    }
+    if (area === 'forest') updateWater(dt);
+    if (area === 'farm' && decoObjs.fountain?.crystal) {
+      const crystal = decoObjs.fountain.crystal;
+      crystal.rotation.y += dt * 0.8;
+      crystal.position.y = 2.0 + Math.sin(performance.now() / 400) * 0.12;
+    }
+    if (!noRender) { updateShadowBatches(); updateShadow(); renderer.render(scene, camera); }
+  }
+
+  function updateWater(dt) {
+    const tt = performance.now() / 600;
+    (twinkles[area] || []).forEach((s, i) => { const k = Math.max(0, Math.sin(tt * 2.4 + i * 1.7)); s.scale.set(0.42 * k + 0.001, 0.42 * k + 0.001, 1); });
+    bobbers.forEach(b => { b.sp.position.y = b.y + Math.sin(tt * 0.8 + b.t) * 0.04; });
+    waterMats.forEach((m, i) => { if (!m.userData.tiled) m.opacity = 0.88 + Math.sin(tt + i) * 0.04; });
+    fallTex.forEach(([t, v]) => { t.offset.y = (t.offset.y + dt * v) % 1; });
+    { const wt = tileCache[WATER_SEASON[curSeason]]; if (wt) { wt.offset.x = (wt.offset.x - dt * 0.02) % 1; wt.offset.y = (wt.offset.y + dt * 0.05) % 1; } }   // 溪水緩緩流動
+    splashes.forEach(m => { m.t += dt * 5; const q = 1 + Math.sin(m.t) * 0.05; m.s.scale.set(m.w * (2 - q), m.w * q, 1); m.s.material.opacity = 0.8 + Math.sin(m.t * 1.3) * 0.15; });
+    mists.forEach(m => { m.t += dt; m.s.position.y = m.y + Math.sin(m.t * 1.3) * 0.18; m.s.material.opacity = (0.5 + Math.sin(m.t * 1.7) * 0.2) * (0.55 + 0.45 * TINTS.scene.c.r) * m.k; });
+  }
+
+  function setTime(hour, snap = false) {
+    targetHour = hour;
+    if (snap) displayHour = hour;
+  }
+
+  // 把目前地圖（預設或已套用佈局檔）輸出成 farm-layout v1 JSON 物件，給地圖編輯器當預設佈局用
+  function exportLayout() {
+    ensureArea('forest'); ensureArea('village');
+    const r2 = v => Math.round(v * 100) / 100;
+    const rect = (hx, hz, dx = 0, dz = 0) => ({ shape: 'rect', hx: r2(hx), hz: r2(hz), dx: r2(dx), dz: r2(dz) });
+    const circ = (r, dx = 0, dz = 0) => ({ shape: 'circle', r: r2(r), dx: r2(dx), dz: r2(dz) });
+    const O = (id, type, x, z, collider, extra) => Object.assign({ id, type, x: r2(x), z: r2(z) }, extra || {}, collider ? { collider } : {});
+    const fw = F.cols * F.tile + 0.5, fd = F.rows * F.tile + 0.5;
+    const treesOf = (m, ox, oz) => areas[m].trees.map((t, i) => { const sc = r2(t.r / 0.45); return O('tree_' + (i + 1), 'tree', t.x - ox, t.z - oz, circ(t.r), { scale: sc }); });
+    const farm = [
+      O('hero_spawn', 'spawn', L.home.x, L.home.z), O('house', 'house', L.house.x, L.house.z, rect(2.6, 2.2)),
+      O('doghouse', 'doghouse', L.doghouse.x, L.doghouse.z, rect(1.45, 1.3)), O('gate', 'gate', L.gate.x, L.gate.z, rect(1.6, 0.4)),
+      O('sign', 'sign', L.sign.x, L.sign.z, circ(0.4)), O('field', 'field', F.x, F.z, rect(fw / 2 + 0.1, fd / 2 + 0.1)),
+      O('dog_bowl', 'bowl', L.doghouse.x + 2.6, L.doghouse.z + 2.0), O('dog_ball', 'ball', L.doghouse.x - 2.4, L.doghouse.z + 2.4),
+      O('bench', 'bench', BENCH.x, BENCH.z, rect(1.1, 0.45)), O('fountain', 'fountain', FOUNTAIN.x, FOUNTAIN.z, circ(1.75))
+    ].concat(LAMPS.map(([x, z], i) => O('lamp_' + i, 'lamp', x, z, circ(0.3)))).concat(treesOf('farm', 0, 0));
+    const forest = [
+      O('exit', 'exit', LP.fexit.x, LP.fexit.z), O('trail', 'trail', LP.trail.x, LP.trail.z, circ(0.4, -1.2, -1.4)), O('dock', 'dock', LP.dock.x, LP.dock.z)
+    ].concat(treesOf('forest', FO.x, FO.z));
+    const VL = VILLAGE_LAYOUT, village = VL.lots.map(l => O(l.id, 'house', l.x, l.z, rect(l.w / 2 + 0.2, l.d / 2 + 0.2), { art: l.art }));
+    for (const id in VL.places) village.push(O('stall_' + id, 'stall', VL.places[id][0], VL.places[id][1], rect(1.5, 0.6, 0, 1.2)));
+    village.push(O('plaza', 'plaza', VL.plaza.x, VL.plaza.z, circ(1.5)), O('stage', 'stage', VL.stage.x, VL.stage.z, rect(VL.stage.w / 2, VL.stage.d / 2)), O('exit', 'exit', VL.exit.x, VL.exit.z));
+    treesOf('village', VO.x, VO.z).forEach(t => village.push(t));
+    [['farm', farm], ['forest', forest], ['village', village]].forEach(([m, arr]) => areas[m].decor.forEach(d => arr.push(JSON.parse(JSON.stringify(d)))));
+    return { format: 'farm-layout', version: 1, mapVersion: 2, maps: { farm: { treesExplicit: true, objects: farm }, forest: { treesExplicit: true, objects: forest }, village: { treesExplicit: true, decorExplicit: true, objects: village } } };
+  }
+  // 效能數字（console 輸入 World.stats()）
+  function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
+  return { stats, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+    blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
+    canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogPos, dogJump, dogFace,
+    setTileColor, SPOTS, tilePos, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,
+    get farmTiles() { return farmTiles; }, fieldDist,
+    teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
+    stop() { stopped = true; } };
+})();

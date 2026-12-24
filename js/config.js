@@ -1,0 +1,103 @@
+// 遊戲常數集中放這裡，之後的 Step 直接調整即可
+const CONFIG = {
+  SAVE_KEY: 'seasonal_dog_story_save_v1',
+  DAYS_PER_MONTH: 15,
+  MONTHS_PER_SEASON: 3,           // 每季 3 個月，一年 12 個月
+  SEASONS: ['春', '夏', '秋', '冬'],
+  DAY_START: 6,                   // 06:00 起床
+  NIGHT_START: 18,                // 18:00 進入晚上
+  DAY_END: 22,                    // 22:00 強制就寢
+  ACTION_HOURS: 1,
+  START_GOLD: 100,                // 開局金幣（可由「資料編輯器」覆蓋）
+  HERO_SPEED: 6.2,                // 主角 WASD 移動速度
+
+  // 季節草地顏色
+  GRASS: [0x8fd36b, 0x6fc24f, 0xd0a64a, 0xdfe9ee],
+  // 場景佈局（世界座標，x 向右、z 向前/向下）
+  LAYOUT: {
+    ground: { w: 94, d: 68 },                                   // 莊園可走範圍（x ±47、z ±34），外圍是走不進去的樹林
+    farm:   { x: -18, z: 0, cols: 3, rows: 3, tile: 2.0 },       // 農田：改 cols / rows 就能擴大（西側與北側留有空地）
+    home:   { x: 4.5, z: 9 },                                      // 主角出生點 / 小屋前
+    house:  { x: 12.5, z: 12 },                                  // 小屋
+    doghouse: { x: -6, z: 16 },                                  // 狗屋
+    gate:   { x: 0, z: -31 },                                  // 通往森林溪流的入口拱門（莊園北邊）
+    sign:   { x: 41, z: 10 },                                   // 村莊告示牌（莊園東邊）
+    forest: { w: 66, d: 46 }                                     // 森林溪流地圖大小
+  }
+};
+
+// 每個小時的光照設定 (小時 -> 太陽色 / 強度 / 環境光 / 天空色 / 太陽高度)
+// 中間的小時會自動線性插值
+const LIGHT_KEYS = [
+  { h: 6,  sun: 0xffc99a, sunI: 0.7, amb: 0xbfc8ff, ambI: 0.55, sky: 0xf6c9a0, el: 0.35 },
+  { h: 9,  sun: 0xfff3d6, sunI: 0.8, amb: 0xdfe8ff, ambI: 0.5,  sky: 0xa9dcf5, el: 0.8 },
+  { h: 13, sun: 0xffffff, sunI: 0.85, amb: 0xe8f0ff, ambI: 0.5, sky: 0x8fd0f2, el: 1.0 },
+  { h: 17, sun: 0xffd09a, sunI: 0.75, amb: 0xffe3c8, ambI: 0.5, sky: 0xf0b98a, el: 0.5 },
+  { h: 18, sun: 0xff9a66, sunI: 0.6, amb: 0xc8a8d8, ambI: 0.5,  sky: 0xd98a78, el: 0.28 },
+  { h: 19, sun: 0x8f8fe8, sunI: 0.25, amb: 0x6a73c8, ambI: 0.6, sky: 0x4a4a8a, el: 0.2 },
+  { h: 22, sun: 0x6f7fe0, sunI: 0.2, amb: 0x4a55a8, ambI: 0.55, sky: 0x1f2250, el: 0.2 }
+];
+
+// ---------- Step 2：作物 / 魚 / 巡山 ----------
+const CROPS = {   // grow：成熟需要的成長點數（沒照顧每晚 +1，照顧過 +2）
+  tomato:  { name: '番茄', emoji: '🍅', color: '#e0392b', price: 14, grow: 2 },
+  corn:    { name: '玉米', emoji: '🌽', color: '#f2c230', price: 20, grow: 3 },
+  pumpkin: { name: '南瓜', emoji: '🎃', color: '#f08a24', price: 30, grow: 4 }
+};
+const FARM = {
+  RIPE_GROWTH: 2,        // 作物沒寫 grow 時的預設成長點數
+  FARMED_GROWTH: 2,      // 當天有務農的作物，當晚成長 2 點（加速）
+  NORMAL_GROWTH: 1,
+  BUG_CHANCE: 0.3,       // 沒務農的作物每晚被蟲害的機率（蟲害中不成長）
+  HARVEST_YIELD: 2
+};
+const RARITY = [
+  { name: '普通', color: '#7c8a96', weight: 60, speed: 1.6 },
+  { name: '稀有', color: '#3d9be0', weight: 28, speed: 2.4 },
+  { name: '珍稀', color: '#a45ee0', weight: 10, speed: 3.4 },
+  { name: '傳說', color: '#f0a020', weight: 2,  speed: 4.6 }
+];
+const FISH = [            // season：0 春 1 夏 2 秋 3 冬，只在那一季釣得到；沒寫＝全年
+  { id: 'carp_s',   name: '小鯽魚', emoji: '🐟', rarity: 0, price: 20 },
+  { id: 'carp',     name: '鯉魚',   emoji: '🐟', rarity: 0, price: 36 },
+  { id: 'trout',    name: '虹鱒',   emoji: '🐠', rarity: 1, price: 76 },
+  { id: 'eel',      name: '鰻魚',   emoji: '🐍', rarity: 1, price: 96 },
+  { id: 'koi',      name: '錦鯉',   emoji: '🎏', rarity: 2, price: 200 },
+  { id: 'goldking', name: '金色鯉王', emoji: '👑', rarity: 3, price: 520 },
+  { id: 'zacco',    name: '溪哥',       emoji: '🐟', rarity: 0, price: 26 },
+  { id: 'mandarin', name: '桃花鱖',     emoji: '🐠', rarity: 1, price: 84,  season: 0 },
+  { id: 'sakura',   name: '櫻鮭',       emoji: '🐠', rarity: 2, price: 220, season: 0 },
+  { id: 'ayu',      name: '香魚',       emoji: '🐟', rarity: 1, price: 80,  season: 1 },
+  { id: 'firefly',  name: '螢光燈魚',   emoji: '🐡', rarity: 2, price: 210, season: 1 },
+  { id: 'maple',    name: '楓葉鱸',     emoji: '🐠', rarity: 1, price: 88,  season: 2 },
+  { id: 'mooncat',  name: '月光鯰',     emoji: '🐡', rarity: 2, price: 230, season: 2 },
+  { id: 'smelt',    name: '冰晶公魚',   emoji: '🐟', rarity: 1, price: 82,  season: 3 },
+  { id: 'snowchar', name: '雪花鮭鱒',   emoji: '🐠', rarity: 2, price: 220, season: 3 },
+  { id: 'stardragon', name: '星河龍魚', emoji: '🐉', rarity: 3, price: 600 }
+];
+const FISHING = {
+  BITE_CHANCE: 0.8,      // 拋竿後有魚上鉤的機率
+  BOX_BASE: 0.22,        // 綠色判定框寬度（占長條比例）
+  START_PROGRESS: 0.35,
+  GAIN: 0.30, LOSS: 0.22, // 每秒
+  TIME_LIMIT: 25,
+  SEASON_WEIGHT: 2       // 同一種稀有度裡，當季限定魚被釣到的比重（全年魚是 1）
+};
+const PATROL = {
+  BASE_EXTRA_CHANCE: 0.5,  // 基礎有 50% 多一件掉落
+  LOOT: [ { id: 'game', w: 45 }, { id: 'wood', w: 35 }, { id: 'ore', w: 20 } ],
+  TIER_W: [60, 30, 10],      // 普通 / 稀有 / 傳說 的掉落比例
+  SPECIALTY_MULT: 2,         // 帶有巡山專長的小狗：稀有、傳說掉落率翻倍
+  SEASON_MULT: 1.5           // 季節加成：春夏木材、秋冬礦物 的稀有/傳說掉落率 ×1.5
+};
+// 巡山材料（存在背包 inventory 裡，key 就是 id）
+const MATERIALS = {
+  wood_common: { name: '結實原木', icon: '🪵', kind: 'wood', tier: 0, rarity: '普通' },
+  wood_rare:   { name: '芳香樟木', icon: '🌳', kind: 'wood', tier: 1, rarity: '稀有' },
+  wood_legend: { name: '千年靈木', icon: '🌲', kind: 'wood', tier: 2, rarity: '傳說' },
+  ore_common:  { name: '粗製鐵礦', icon: '⛏️', kind: 'ore', tier: 0, rarity: '普通' },
+  ore_rare:    { name: '閃耀星銀礦', icon: '✨', kind: 'ore', tier: 1, rarity: '稀有' },
+  ore_legend:  { name: '秘銀水晶礦', icon: '🔮', kind: 'ore', tier: 2, rarity: '傳說' }
+};
+const ITEM_NAMES = { game: '野味' };
+const START_SEEDS = { tomato: 5, corn: 4, pumpkin: 2 };

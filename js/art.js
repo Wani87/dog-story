@@ -1,0 +1,185 @@
+// 美術檔（js/art/*.js）載入後會呼叫 ART_PART(檔名, 內容)
+const ART_LOADED = {};
+function ART_PART(name, data) { ART_LOADED[name] = data; }
+// 美術接入：把 art_data.js（由 tools/build_art.py 從美術資料夾產生）的圖註冊成同名的 Sprite Sheet，覆蓋 Assets 的佔位圖。
+// 流程：preload()（載入圖片，非同步）→ Assets.init()（畫佔位圖）→ apply()（用美術覆蓋）。沒有美術的項目會保留佔位圖。
+const Art = (() => {
+  // 遊戲小狗 id -> 美術代號（新增的小狗在 dogs_art.js 用 def.art 指定）
+  const DOG_MAP = {
+    shiba_sakura: 'sakura-shiba', poodle_wreath: 'spring-poodle', corgi_straw: 'summer-corgi',
+    retriever_sun: 'sunflower-golden-retriever', collie_basket: 'autumn-border-collie',
+    husky_scarf: 'winter-husky', samoyed_snow: 'dandelion-samoyed'
+    // akita_leaf（秋田犬）、rainbow_hound、moon_dog、thunder_wolf：美術裡沒有對應的圖，維持佔位圖
+  };
+  // ---------- 分批載入 ----------
+  // 美術拆成 js/art/*.js（見 tools/split_art.py）：core＝開場的莊園、forest、village，小狗每隻一個檔。
+  // 用 <script> 載入，雙擊 index.html（file://）和網頁版都能用。
+  const M = typeof ART_MANIFEST === 'undefined' ? null : ART_MANIFEST;
+  const used = [];                       // 已套用美術的 sheet 名稱
+  const files = {};                      // 檔名 -> Promise
+  const partP = {}, dogP = {}, dogOK = {};
+  let live = false;                      // Assets.init 之後才能註冊
+  const pending = [];
+  const artKey = id => (M && M.dogs['dog_' + id]) ? 'dog_' + id : ((DOG_BY_ID[id] || {}).art || DOG_MAP[id]);
+  function script(name, tries = 2) {
+    if (files[name]) return files[name];
+    return files[name] = new Promise((res, rej) => {
+      if (ART_LOADED[name]) return res(name);
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js'; el.async = true;
+      el.onload = () => ART_LOADED[name] ? res(name) : rej(new Error(name));
+      el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
+      document.head.appendChild(el);
+    });
+  }
+  const decode = (name, uri, frames) => new Promise(res => { const img = new Image(); img.onload = () => res({ name, frames, img }); img.onerror = () => res(null); img.src = uri; });
+  function register(j) {
+    if (!j) return;
+    if (!live) { pending.push(j); return; }
+    // 靜態美術直接共用解碼後的圖片，只有異色犬等需要改像素時才建立畫布。
+    const sh = Assets.register(j.name, j.img, j.frames);
+    sh.artScale = j.name === 'hero' || j.name.startsWith('outfit_') ? 1.3 : j.name.startsWith('npc_') ? 1.3 : j.name.startsWith('dog') ? 1.45 : 1;   // 留白較多，放大到和佔位圖視覺大小相近
+    if (/^(deco_|decal_|tree_|waterfall_(?!water)|sign_|prop_|town_|river_(?!bank)|farm_(fence|dog_bowl|scarecrow))/.test(j.name)) { sh.texture.generateMipmaps = true; sh.texture.minFilter = THREE.LinearMipmapLinearFilter; }   // 在遊戲裡顯示得很小，縮圖才不會有鋸齒
+    if (!used.includes(j.name)) used.push(j.name);
+  }
+  // 一個檔案的內容 -> 圖片工作清單
+  function jobsOf(name) {
+    const d = ART_LOADED[name], L = [];
+    if (d.hero) L.push(['hero', d.hero, 4]);
+    for (const k in d.npcs || {}) L.push(['npc_' + k, d.npcs[k], 3]);
+    for (const k in d.crops || {}) L.push(['crop_' + k, d.crops[k], 4]);
+    for (const k in d.drop || {}) L.push([k, d.drop[k][0], d.drop[k][1]]);
+    for (const k in d.dogs || {}) { DOGS.forEach(x => { if (artKey(x.id) === k) L.push(['dog_' + x.id, d.dogs[k], 3]); }); if (k === 'sakura-shiba') L.push(['dog', d.dogs[k], 3]); }
+    return L;
+  }
+  const take = name => script(name).then(() => Promise.all(jobsOf(name).map(a => decode(...a)))).then(r => { r.forEach(register); });
+  // 這張地圖的擺設用到別包的圖時，那一包也要先載入（佈局檔裡的已由 split_art 併進 core，這裡處理遊戲內 🗺️ 貼上的佈局）
+  function alsoNeed(part) {
+    const at = M.at || {}, S = new Set();
+    if (!['core', 'forest', 'village'].includes(part)) return [];      // 季節包、服裝包等沒有地圖擺設
+    Layout.extras(part === 'core' ? 'farm' : part).forEach(o => { if (o.type !== 'decor') return; const p = at[o.art === 'town_tree' ? 'town_tree_spring' : o.art]; if (p && p !== part) S.add(p); });
+    return [...S];
+  }
+  // 載入一包（core / forest / village），成功回傳 true，失敗回傳 false（下次呼叫會重試）
+  function need(part, onFile) {
+    if (!M) return Promise.resolve(true);
+    return Promise.all([needPart(part, onFile), ...alsoNeed(part).map(p => needPart(p))]).then(r => r.every(Boolean));
+  }
+  function needPart(part, onFile) {
+    if (!partP[part]) partP[part] = Promise.all(M.parts[part].map(([f, kb]) => take(f).then(() => { if (onFile) onFile(kb); }))).then(() => true, e => { console.warn(e); delete partP[part]; return false; });
+    return partP[part];
+  }
+  function needDog(id) {
+    const k = M && artKey(id), f = k && M.dogs[k];
+    if (!f) { dogOK[id] = true; return Promise.resolve(true); }
+    if (!dogP[k]) dogP[k] = take(f[0]).then(() => { DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
+    return dogP[k];
+  }
+  const dogReady = id => !M || !!dogOK[id];
+  // 開場：core ＋ 預設小狗 ＋ 存檔裡已經有的小狗。onProgress(0~1)
+  function preload(onProgress = () => {}) {
+    if (!M) return Promise.resolve(true);
+    let ids = [], season = 0;
+    try { season = Math.floor((JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).month - 1) / CONFIG.MONTHS_PER_SEASON) % 4 || 0; } catch (e) { /* 沒有存檔就是春天 */ }
+    const sp = 's' + season;
+    try { ids = (JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).dogs || []).map(d => d.id).filter(id => DOG_BY_ID[id]); } catch (e) { /* 沒有存檔或不能讀 */ }
+    ids = [...new Set(['shiba_sakura', ...ids])];
+    const total = [...M.parts.core, ...(M.parts[sp] || [])].reduce((a, f) => a + f[1], 0) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
+    let got = 0; const add = kb => { got += kb; onProgress(Math.min(1, got / total)); };
+    return Promise.all([need('core', add), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => r[0] && r[1]);
+  }
+  // 某一季的樹與草地（s0～s3）。開場載入當季，其餘在背景載入；換季時還沒好就先沿用上一季的圖
+  function needSeason(i, onFile) { return M && M.parts['s' + i] ? needPart('s' + i, onFile) : Promise.resolve(true); }
+  // 只有森林（f3）或村莊（v3）用到的冬季圖：冬天且去過那張地圖才載入
+  const needWinter = area => { const p = { forest: 'f3', village: 'v3' }[area]; return p && M && M.parts[p] ? needPart(p) : Promise.resolve(false); };
+  // 開始畫面（tl＝標題字、tw＝橫式背景、tt＝直式背景）：不等其他美術，先載先顯示；轉向時再換另一張
+  function title() {
+    const ov = document.getElementById('start-overlay'), logo = document.getElementById('start-logo'); if (!M || !M.parts.tl) return;
+    const get = (part, code) => { const f = (M.parts[part] || [])[0]; return f ? script(f[0]).then(() => ART_LOADED[f[0]].drop[code][0]) : Promise.reject(new Error(part)); };
+    get('tl', 'ui_title_logo').then(u => { logo.src = u; ov.classList.add('has-logo'); }).catch(() => { /* 沒有就用文字標題 */ });
+    const mq = window.matchMedia('(orientation: portrait)');
+    const bg = () => { if (ov.classList.contains('hidden')) return; const p = mq.matches; get(p ? 'tt' : 'tw', p ? 'ui_title_bg_tall' : 'ui_title_bg').then(u => { if (mq.matches === p) { ov.style.backgroundImage = `url("${u}")`; ov.classList.add('has-bg'); } }).catch(() => { /* 維持底色 */ }); };
+    bg(); if (mq.addEventListener) mq.addEventListener('change', bg);
+  }
+  function apply() { live = true; pending.splice(0).forEach(register); }
+  // 開場之後在背景把其餘的小狗抓完，一次兩隻，不搶頻寬
+  async function restOfDogs() { for (let i = 0; i < DOGS.length; i += 2) await Promise.all(DOGS.slice(i, i + 2).map(d => needDog(d.id))); }
+  const find = f => { for (const n in ART_LOADED) { const v = f(ART_LOADED[n]); if (v) return v; } return null; };
+  // 美術插槽：每個「還沒有美術」的項目都已經在遊戲裡留好位置（佔位圖或佔位 3D），代號對應如下。
+  // 補圖方式：把 PNG 以「代號.png」為檔名放進 farm-game/art_drop/，執行 tools/build_art.py 重新產生美術檔，不用改程式。
+  // （小狗：3 格橫排 724×724 每格；道具圖示：單張；建築／場景：單張透明背景。詳見 GPT_ART_LIST.md、art_drop/README.md）
+  const SLOTS = {
+    fish_zacco: '溪哥', fish_mandarin: '桃花鱖', fish_sakura: '櫻鮭', fish_ayu: '香魚', fish_firefly: '螢光燈魚', fish_maple: '楓葉鱸', fish_mooncat: '月光鯰', fish_smelt: '冰晶公魚', fish_snowchar: '雪花鮭鱒', fish_stardragon: '星河龍魚',
+    dig_spot: '小狗挖掘點', item_feed: '寵物飼料（圖示）', gem_dustruby: '塵紅玉', forage_bamboo: '春筍', forage_strawberry: '野草莓', forage_blueberry: '野藍莓', forage_honey: '野蜂蜜', forage_matsutake: '松茸', forage_chestnut: '山栗子', forage_yam: '山藥', forage_radish: '雪地蘿蔔',
+    dog_akita_leaf: '楓葉秋田犬（3 格）', dog_rainbow_hound: '彩虹獵犬（3 格）', dog_moon_dog: '月光犬（3 格）', dog_thunder_wolf: '雷霆狼犬（3 格）',
+    village_stage: '比賽舞台', village_fountain: '村莊廣場噴泉', farm_house: '農莊小屋', farm_house_night: '農莊小屋（夜間亮燈）', farm_doghouse: '預設狗屋', gate_arch: '森林拱門',
+    forest_waterfall: '森林瀑布', forest_dock: '森林木碼頭', deco_bench: '長椅', deco_cabin: '原木小狗屋', deco_lamp: '路燈', deco_fountain: '許願噴泉',
+    tree_spring: '樹（春）', tree_summer: '樹（夏）', tree_autumn: '樹（秋）', tree_winter: '樹（冬）',
+    seed_tomato: '番茄種子包', seed_corn: '玉米種子包', sign_village: '村莊告示牌', sign_trail: '巡山步道告示牌', farm_fence: '農田圍籬', deco_rock: '石頭', deco_log: '倒木', deco_flowers: '花叢',
+    forest_cliff: '森林岩壁', path_dirt: '泥土小路', village_ground: '村莊草地', village_plaza: '廣場石板', forest_water_spring: '溪水（春）', forest_water_summer: '溪水（夏）', forest_water_autumn: '溪水（秋）', forest_water_winter: '溪水（冬）',
+    ground_grass_spring: '草地（春）', ground_grass_summer: '草地（夏）', ground_grass_autumn: '草地（秋）', ground_grass_winter: '草地（冬）', village_ground_autumn: '村莊草地（秋）', village_ground_winter: '村莊草地（冬）',
+    village_road: '村莊石板路', path_dirt_winter: '泥土小路（冬）', river_bank: '河岸沙石', river_reeds: '蘆葦叢', river_iris: '鳶尾花', river_lilypad: '睡蓮葉', river_stones: '河邊石頭堆', river_bush: '灌木', river_fern: '蕨類', river_boat: '小木船', river_driftwood: '漂流木',
+    town_tree_spring: '街道樹（春）', town_tree_summer: '街道樹（夏）', town_tree_autumn: '街道樹（秋）', town_tree_winter: '街道樹（冬）', town_hedge: '矮樹籬', town_flowerbed: '石砌花圃', town_planter: '木桶盆栽',
+    town_notice_board: '公佈欄', town_well: '水井', town_cart: '花車', town_crates: '貨物箱堆', town_barrels: '木桶堆', town_dog_statue: '小狗雕像', town_banner: '節慶旗串', town_mailbox: '信箱', town_dog_agility: '訓練器材',
+    sign_farm: '回莊園告示牌', farm_dog_bowl: '狗碗', farm_scarecrow: '稻草人', deco_grass_tuft: '草叢', deco_stump: '樹樁', deco_mushroom: '蘑菇叢', deco_grass_tall: '高草叢', deco_rock_b: '扁平大石', deco_rock_c: '石頭群', deco_bush_b: '矮灌木', decal_pebbles: '地面碎石', decal_dirt: '地面泥土', decal_leaves: '地面落葉',
+    waterfall_water: '瀑布水幕', waterfall_rock_left: '瀑布左岩', waterfall_rock_right: '瀑布右岩', waterfall_rock_mid: '瀑布水中岩石', waterfall_splash: '瀑布水花',
+    farm_tile_dry: '農田土塊（乾）', farm_tile_wet: '農田土塊（濕）',
+    fish_trout: '虹鱒（圖示）', fish_eel: '鰻魚（圖示）', item_game: '野味（圖示）', tool_hoe_lv2: '精鋼鋤頭（圖示）', tool_hoe_lv4: '秘銀鋤頭（圖示）'
+  };
+  VILLAGE_LAYOUT.lots.forEach(l => { SLOTS[l.art] = l.name + '（房屋）'; });
+  for (const id in NPCS) SLOTS['stall_' + id] = NPCS[id].name + '的攤位';
+  // 村民對話頭像（npc_<id>_avatar）：回傳 data URI 或 null
+  const avatar = id => find(d => d.avatars && d.avatars[id]);
+  const have = code => used.includes(code) || !!(M && M.codes.includes(code));
+  function todo() {      // 在 console 輸入 Art.todo() 可看到還沒有美術的清單
+    return Object.keys(SLOTS).filter(c => !have(c)).map(c => c + ' ' + SLOTS[c]);
+  }
+  // 道具圖示（如果 art_drop 有放）：回傳 data URI 或 null，給之後背包／商店介面使用
+  const icon = code => find(d => (d.icons && d.icons[code]) || (d.drop && d.drop[code] && d.drop[code][0]));
+  // 介面用：有圖示就回傳 <img>，沒有就回傳表情符號（HTML 字串，只放設定檔裡的固定文字）
+  const ico = (code, emoji) => { const u = icon(code); return u ? `<img class="ico" src="${u}" alt="${emoji || ''}">` : (emoji || ''); };
+  // ---------- 表情符號換成美術圖 ----------
+  // 文字裡的表情符號會自動換成下表的圖；還沒有圖的代號先維持表情符號，GPT 的圖放進 art_drop 重建後會自動換上，不用改程式。
+  // 同一個符號在不同地方要用不同圖時，文字寫成 [[代號|表情符號]]，例如 [[fish_carp|🐟]]、[[avatar:mayor|👴]]。
+  const EMOJI = {
+    '🪙': 'icon_gold', '🏆': 'trophy', '🥇': 'trophy', '🎾': 'prop_ball', '🎣': 'rod_1', '🦴': 'treat', '🍖': 'game', '⛏️': 'hoe_1', '⛲': 'deco_fountain',
+    '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💤': 'fx_sleep', '❕': 'fx_alert',
+    '🧑‍🌾': 'icon_farm', '🌾': 'icon_harvest', '⛰️': 'icon_patrol', '🏘️': 'icon_village', '🏡': 'icon_home', '🏠': 'icon_home', '🌲': 'icon_forest', '🐶': 'icon_dog', '🌙': 'icon_sleep', '🔒': 'icon_lock',
+    '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue',
+    '🌸': 'season_spring', '☀️': 'season_summer', '🍁': 'season_autumn', '❄️': 'season_winter',
+    '⭐': 'icon_legend', '👑': 'icon_honor', '💪': 'trait_diligent', '👁️': 'trait_keen', '🍀': 'trait_lucky',
+    '🆘': 'icon_unstick', '💾': 'icon_save', '📝': 'icon_data', '🗺️': 'icon_map', '🎵': 'icon_music', '🔇': 'icon_music_off', '🔊': 'icon_sfx', '🔈': 'icon_sfx_off', '🖥️': 'icon_quality', '🎒': 'icon_bag', '🐾': 'icon_dex', '⛶': 'icon_full'
+  };
+  const RE = new RegExp('\\[\\[([\\w:]+)\\|([^\\]]*)\\]\\]|(' + Object.keys(EMOJI).sort((a, b) => b.length - a.length).join('|') + ')', 'g');
+  const uriOf = code => code.startsWith('avatar:') ? avatar(code.slice(7)) : icon(code);
+  // 把文字切成 [{ text }|{ code, text }]
+  function split(text) {
+    const out = []; let i = 0;
+    for (const m of text.matchAll(RE)) { if (m.index > i) out.push({ text: text.slice(i, m.index) }); out.push({ code: m[1] || EMOJI[m[3]], text: m[1] ? m[2] : m[3] }); i = m.index + m[0].length; }
+    if (i < text.length) out.push({ text: text.slice(i) });
+    return out;
+  }
+  function nodes(text) {
+    const f = document.createDocumentFragment();
+    split(text).forEach(p => {
+      const u = p.code && uriOf(p.code);
+      if (u) { const im = document.createElement('img'); im.className = 'ico'; im.src = u; im.alt = ''; f.appendChild(im); } else f.appendChild(document.createTextNode(p.text));
+    });
+    return f;
+  }
+  // 設定元素文字並換圖。內容沒變就不重做（HUD 會一直呼叫）；多載入一包美術後會再做一次
+  function fill(el, text) {
+    const key = Object.keys(ART_LOADED).length + '|' + text; if (el._art === key && el.firstChild) return el;
+    el._art = key; el.replaceChildren(nodes(String(text))); return el;
+  }
+  // 把已經在頁面上的文字換圖（index.html 裡的按鈕、innerHTML 產生的內容）
+  function dress(root) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), L = []; while (w.nextNode()) L.push(w.currentNode);
+    L.forEach(n => { if (/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.parentNode.tagName)) return; const p = split(n.data); if (p.some(x => x.code)) n.replaceWith(nodes(n.data)); });
+    return root;
+  }
+  // 畫布用（場景標籤、浮動特效）：先解碼好，之後可以直接畫；沒有圖回傳 null
+  const imgs = {};
+  function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
+  function readyImgs() { return Promise.all([...new Set(Object.values(EMOJI))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
+  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+})();
