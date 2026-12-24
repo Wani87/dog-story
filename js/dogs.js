@@ -51,10 +51,11 @@ const PARTY = { MAX: 5, WEIGHTS: [1, 0.5, 0.3, 0.2, 0.1] };
 const Dogs = {
   rollExtras() {
     const keys = Object.keys(TRAITS);
-    return { trait: keys[Math.floor(Math.random() * keys.length)], shiny: Math.random() < SHINY_CHANCE };
+    return { trait: keys[Math.floor(Math.random() * keys.length)], shiny: !!CONFIG.SHINY_ENABLED && Math.random() < SHINY_CHANCE };
   },
   // 顯示用名字前綴與詞條文字
-  prefix(d) { return (d.shiny ? '✨' : '') + (d.honor ? '👑' : '') + (d.shiny || d.honor ? ' ' : ''); },
+  isShiny(d) { return !!(CONFIG.SHINY_ENABLED && d && d.shiny); },
+  prefix(d) { const sh = Dogs.isShiny(d); return (sh ? '✨' : '') + (d.honor ? '👑' : '') + (sh || d.honor ? ' ' : ''); },
   traitText(d) { const t = TRAITS[d.trait]; return t ? `${t.icon}${t.name}` : ''; },
   owned(s, id) { return s.dogs.find(d => d.id === id) || null; },
   // 小狗目前的實際能力（信賴度每 +10 → 能力 +10%；榮譽稱號 +20%，Step 5 使用）

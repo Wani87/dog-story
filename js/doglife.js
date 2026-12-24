@@ -1,0 +1,248 @@
+// 留在莊園的小狗：自己過日子（隨行的五隻由 world.js 的 updateParty 控制，只共用這裡的走路、奔跑圖）
+// 每隻狗一次做一件事，每件事是一個 generator：yield 一次＝等下一格畫面。新增動作：在 ACTS 加一筆，寫一個 generator 就好。
+//   w＝平常多常做；trait＝哪些性格更愛做；use＝會用到的專屬圖（開始前先載入）；near＝主角站在旁邊時也能原地做
+//   can(a)＝現在能不能做（場地被占用、沒有同伴時回傳 false）
+// 姿勢寫法：{ p 專屬圖, f 第幾格(0/1), alt 圖還沒載入時的替代姿勢, rot 旋轉, sx/sy 伸縮, y 離地 }；沒寫 p 就是一般三格圖（坐 0、走 1、跳 2）。
+const DogLife = (() => {
+  let W = null;                                    // world.js 傳進來的操作（見 World 裡的 DogLife.init）
+  const SIT = 0, WALK = 1, LEAP = 2;
+  const R = (a, b) => a + Math.random() * (b - a);
+  const P = a => a.root.position, dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).z - P(b).z);
+  const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  const pop = (a, ch, y = 1.7, size = 0.5) => { if (W.heroDist(P(a)) < 13) W.pop(ch, P(a).x, P(a).z, y, size, true); };      // 太遠看不到就不畫；true＝不出聲
+
+  // ---------- 專屬動作圖 ----------
+  // 檔案分三包（gait 走跑、life 日常、night 吃和翻肚子），主角靠近才下載；真正要畫時才解碼成貼圖，
+  // 貼圖同時最多留 cap 張，太久沒用的先釋放（35 隻全部動作都留著要 200 MB 以上，手機撐不住）。
+  const touch = window.matchMedia('(pointer: coarse)').matches, cap = touch ? 36 : 80;
+  const KIND = p => p === 'walk' || p === 'run' ? 'gait' : p === 'eat' || p === 'belly' ? 'night' : 'life';
+  const uris = {}, tex = {}; let busy = 0, clock = 0;      // uris['life-id']＝{ 動作: 網址 } 或 null（沒有）；tex['id:動作']＝{ sheet, used }
+  function fetchPack(kind, id) {
+    const k = kind + '-' + id; if (k in uris || busy >= 2) return;
+    busy++; uris[k] = undefined;      // 下載失敗就 20 秒後再試
+    Art.needPoses(kind, id).then(o => { uris[k] = o; }, () => { uris[k] = null; setTimeout(() => { delete uris[k]; }, 20000); }).finally(() => { busy--; });
+  }
+  // 取某隻某動作的貼圖；還沒好就回傳 null 並開始準備
+  function sheet(a, p) {
+    if (a.shiny && CONFIG.SHINY_ENABLED) return null;      // 異色犬沒有專屬圖，免得顏色不一樣
+    const id = a.dogId, k = id + ':' + p, t = tex[k];
+    if (t) { t.used = clock; return t.sheet; }
+    const u = uris[KIND(p) + '-' + id]; if (!u) { fetchPack(KIND(p), id); return null; }
+    if (!u[p]) return null;
+    const n = tex[k] = { sheet: null, used: clock }, im = new Image();
+    im.onload = () => { if (tex[k] === n) { n.sheet = Assets.register('dogpose_' + k, im, 2); n.used = clock; trim(); } };
+    im.onerror = () => { u[p] = null; delete tex[k]; };
+    im.src = u[p]; return null;
+  }
+  // 這隻有沒有這個動作的圖（未下載時不知道，回傳 undefined）
+  const has = (a, p) => { const k = KIND(p) + '-' + a.dogId; return uris[k] === undefined ? undefined : !!(uris[k] && uris[k][p]); };
+  function trim() {
+    const L = Object.entries(tex).filter(([, t]) => t.sheet); let over = L.length - cap; if (over <= 0) return;
+    for (const [k] of L.filter(([, t]) => clock - t.used > 2).sort((x, y) => x[1].used - y[1].used)) { if (over-- <= 0) break; Assets.drop('dogpose_' + k); delete tex[k]; }
+  }
+  // 各張圖的狗畫得大小不一，依量測結果校正（tools/dog_pose_scale.json）
+  const K = (a, p) => { const m = typeof ART_MANIFEST !== 'undefined' && ART_MANIFEST.poseK, d = m && m[a.dogId]; return d && d[p] || 1; };
+  const seen = a => W.heroDist(P(a)) < (touch ? 14 : 18);
+  function prefetch(a) { if (!seen(a)) return; fetchPack('gait', a.dogId); fetchPack('life', a.dogId); }
+  // 移動時的步態：回傳 { sheet, f }；沒有圖就回傳 null，由 world.js 用一般三格圖
+  function gait(a) {
+    if (!a.dogId || !W || !seen(a)) return null;
+    const run = a.speed >= 2.8, p = run ? 'run' : 'walk', s = sheet(a, p); if (!s) return null;
+    const k = K(a, p); return { sheet: s, sx: k, sy: k, f: Math.floor(a.t * (run ? 7.5 : 2 + a.speed * 1.3)) % 2, y: run ? Math.abs(Math.sin(a.t * 7.5 * Math.PI / 2)) * 0.12 : 0 };
+  }
+
+  // ---------- 積木 ----------
+  // 把姿勢換成 world.js 看得懂的：有專屬圖就附上貼圖，沒有就用 alt
+  function resolve(a, c) {
+    if (!c.p) return c;
+    const s = seen(a) && sheet(a, c.p), old = a.shown;
+    if (s) { const k = K(a, c.p); a.shown = { at: clock, p: c.p, c: { ...c, sheet: s, sx: (c.sx || 1) * k, sy: (c.sy || 1) * k } }; return a.shown.c; }
+    // 下一張還在解碼：先維持前一個專屬姿勢，免得閃一下坐姿
+    if (old && clock - old.at < 0.2 && has(a, c.p) !== false && seen(a) && sheet(a, old.p) === old.c.sheet) { old.at = clock; return old.c; }
+    return { f: SIT, ...c.alt };
+  }
+  // 擺姿勢 sec 秒；fn(t) 每格回傳一個姿勢
+  function* act(a, sec, fn) { for (let t = 0; t < sec; t += yield) a.act = resolve(a, typeof fn === 'function' ? fn(t) : fn); a.act = null; }
+  // 等專屬圖準備好再開始，最多 1.5 秒；看不到的狗不用等
+  function* ready(a, use) { for (let t = 0; t < 1.5 && seen(a) && use.some(p => has(a, p) !== false && !sheet(a, p)); t += yield) if (!a.act) a.act = { f: a.stopT < 1 ? WALK : SIT }; a.act = null; }
+  function* go(a, spot, speed, limit = 14) {      // spot 要給實際座標
+    a.speed = speed; W.steer(a, spot);
+    for (let t = 0, d = 0; t < limit; t += (d = yield)) { if (!a.target) { if (Math.hypot(P(a).x - spot.x, P(a).z - spot.z) < 0.7) return true; if (t > 1.2) return false; W.steer(a, spot); } }
+    stop(a); return false;
+  }
+  const stop = a => { a.target = null; a.path = null; };
+  const face = (a, p) => W.faceBy(a, p.x - P(a).x, p.z - P(a).z);
+  const BASE = 1.6675, big = (a, b) => (a.baseW + (b || a).baseW) / 2 / BASE;      // 體型倍率（1＝原本統一大小），靠近別隻狗或東西時的距離要跟著變
+  const flip = a => { a.facing = -a.facing; };
+  const around = (a, r0, r1) => W.spot(P(a).x, P(a).z, r0, r1);
+  const breathe = (t, k = 0.018) => ({ sy: 1 + Math.sin(t * 2.2) * k, sx: 1 - Math.sin(t * 2.2) * k * 0.5 });
+  const wagging = t => ({ rot: Math.sin(t * 16) * 0.035 });
+  const swap = (t, hz) => Math.floor(t * hz) % 2;                       // 兩格輪流，每秒換 hz 次
+  const STAND = { p: 'walk', f: 0, alt: { f: WALK } };
+  const sitting = t => ({ f: SIT, ...breathe(t) });
+  const tilt = t => ({ p: 'look', f: 1, alt: { f: SIT, ...breathe(t) } });      // 坐著歪頭看鏡頭
+  const SLEEP = t => ({ p: 'sleep', f: swap(t, 0.6), alt: { f: SIT, rot: 0.05, sy: 0.97 + Math.sin(t * 1.6) * 0.015 } });
+  // 睡覺：隔幾秒冒一次 💤
+  function* sleep(a, sec, first = 1.5) { let z = first; yield* act(a, sec, t => { if (t > z) { z = t + R(3.4, 6); pop(a, '💤', 1.3, 0.45); } return SLEEP(t); }); }
+
+  // ---------- 動作 ----------
+  let ballBy = null, bowlBy = null;
+  const ACTS = {
+    // —— 安靜的 ——
+    look: { name: '東張西望', w: 1.2, near: 1, trait: ['keen'], use: ['look'], *run(a) {
+      for (let i = 0; i < 2; i++) { yield* act(a, R(0.8, 1.6), sitting); yield* act(a, R(1.2, 2), t => ({ p: 'look', f: 0, alt: sitting(t) })); yield* act(a, R(0.8, 1.4), tilt); if (Math.random() < 0.5) flip(a); }
+    } },
+    scratch: { name: '抓癢', w: 1, near: 1, use: ['scratch'], *run(a) {
+      yield* act(a, 0.4, sitting);
+      for (let i = 0; i < 2; i++) { yield* act(a, 1.3, t => ({ p: 'scratch', f: swap(t, 9), alt: { f: SIT, rot: 0.1 * a.facing + Math.sin(t * 38) * 0.035, sy: 0.96 } })); yield* act(a, 0.5, { p: 'scratch', f: 1, alt: { f: SIT } }); }
+      yield* act(a, 0.8, sitting);
+    } },
+    stretch: { name: '伸懶腰', w: 0.9, near: 1, use: ['stretch', 'walk'], *run(a) {
+      yield* act(a, 0.5, STAND);
+      yield* act(a, 0.8, { p: 'stretch', f: 0, alt: { f: WALK, sy: 0.92, sx: 1.06 } });
+      yield* act(a, 1.5, t => { const k = Math.sin(Math.min(1, t / 1.5) * Math.PI) * 0.05; return { p: 'stretch', f: 1, sx: 1 + k, sy: 1 - k, alt: { f: WALK, sy: 0.88, sx: 1.1 } }; });
+      yield* act(a, 0.6, STAND);
+    } },
+    shake: { name: '抖抖身體', w: 0.8, near: 1, use: ['shake', 'walk'], *run(a) { yield* act(a, 0.3, STAND); yield* act(a, 1, t => ({ p: 'shake', f: swap(t, 13), alt: { f: WALK, rot: Math.sin(t * 48) * 0.07 * (1 - t / 1.2) } })); yield* act(a, 0.6, STAND); } },
+    sunbathe: { name: '翻肚子曬太陽', w: 1.1, near: 1, use: ['belly', 'shake', 'walk'], trait: ['lucky'], *run(a) { yield* act(a, R(6, 11), t => ({ p: 'belly', f: t % 5 > 4.3 ? 1 : 0, ...breathe(t, 0.022), alt: sitting(t) })); yield* ACTS.shake.run(a); } },
+    roll: { name: '在草地打滾', w: 1, near: 1, use: ['roll', 'belly', 'shake', 'walk'], trait: ['lucky'], *run(a) {
+      const st = (p, f) => ({ p, f, alt: { f: SIT } });
+      for (let i = 0; i < 2; i++) {      // 側躺 → 半仰 → 四腳朝天 → 從另一邊翻回來
+        yield* act(a, 0.45, st('roll', 0)); yield* act(a, 0.28, st('roll', 1)); yield* act(a, 0.3, st('belly', 0)); yield* act(a, 0.3, st('belly', 1));
+        flip(a); yield* act(a, 0.28, st('roll', 1)); yield* act(a, 0.45, st('roll', 0));
+      }
+      if (Math.random() < 0.5) pop(a, '💖', 1.4, 0.4); yield* ACTS.shake.run(a);
+    } },
+    lie: { name: '趴著休息', w: 1, near: 1, use: ['lie'], *run(a) { yield* act(a, R(3, 5), t => ({ p: 'lie', f: 0, ...breathe(t, 0.012), alt: sitting(t) })); yield* act(a, R(3, 6), t => ({ p: 'lie', f: 1, ...breathe(t, 0.012), alt: sitting(t) })); } },
+    nap: { name: '打瞌睡', w: 0.8, near: 1, use: ['lie', 'sleep', 'stretch'], *run(a) { yield* act(a, 1.4, { p: 'lie', f: 0, alt: { f: SIT } }); yield* act(a, 1.6, { p: 'lie', f: 1, alt: { f: SIT, rot: 0.03 } }); yield* sleep(a, R(8, 14)); if (Math.random() < 0.5) yield* ACTS.stretch.run(a); } },
+    // —— 自己找事做 ——
+    stroll: { name: '散步', w: 1.6, use: ['walk'], *run(a) { for (let i = 0, n = 1 + Math.floor(R(0, 3)); i < n; i++) { yield* go(a, around(a, 2, 6), R(1.6, 2.2)); yield* act(a, R(0.6, 1.6), STAND); } } },
+    sniff: { name: '聞聞草地', w: 1.4, near: 1, use: ['sniff', 'walk'], trait: ['keen', 'greedy'], *run(a) {
+      for (let i = 0; i < 3; i++) { yield* act(a, R(1.4, 2.2), t => ({ p: 'sniff', f: swap(t, 2.2), alt: { f: WALK, rot: -0.06 * a.facing } })); if (W.heroDist(P(a)) > 3) yield* go(a, around(a, 0.5, 1.3), 1.0, 4); }
+    } },
+    dig: { name: '挖土', w: 0.9, use: ['dig', 'sniff', 'walk'], trait: ['diligent', 'greedy'], *run(a) {
+      yield* go(a, around(a, 1, 4), 1.9); yield* act(a, 1, t => ({ p: 'sniff', f: swap(t, 2.5), alt: { f: WALK } })); let n = 0;
+      const p = P(a), hole = W.dirt(p.x + 0.32 * a.facing, p.z - 0.32 * a.facing);
+      yield* act(a, 3.4, t => { if (t > n * 0.24) { n++; W.clod(p.x + 0.3 * a.facing, p.z - 0.3 * a.facing, -a.facing); hole.grow(n / 14); } return { p: 'dig', f: swap(t, 7), y: Math.abs(Math.sin(t * 11)) * 0.03, alt: { f: WALK, rot: Math.sin(t * 26) * 0.03 - 0.06 * a.facing } }; });
+      yield* act(a, 1.4, { p: 'sniff', f: 0, alt: { f: WALK } }); if (Math.random() < 0.35) { pop(a, '✨'); a.bounce = 0.7; yield* act(a, 1, wagging); }
+    } },
+    tail: { name: '追尾巴', w: 0.8, trait: ['lucky'], near: 1, use: ['tail'], *run(a) {
+      yield* act(a, 0.6, tilt);
+      yield* act(a, 2.8, t => { const k = swap(t, 5); return { p: 'tail', f: k, y: Math.abs(Math.sin(t * 5 * Math.PI)) * 0.06, alt: { f: k ? LEAP : WALK } }; });
+      yield* act(a, 1.6, t => ({ f: SIT, rot: Math.sin(t * 7) * 0.09 * (1 - t / 1.6) }));      // 轉暈了
+    } },
+    zoom: { name: '興奮狂奔', w: 0.6, trait: ['lucky', 'diligent'], use: ['run', 'walk'], can: () => count('zoom') < 2, *run(a) { const c = { x: P(a).x, z: P(a).z }; for (let i = 0; i < 5; i++) yield* go(a, W.spot(c.x, c.z, 3, 6), 6.2, 4); yield* act(a, 1.8, t => ({ ...STAND, sy: 1 + Math.sin(t * 13) * 0.025 })); } },      // 最後站著喘氣
+    guard: { name: '看家巡邏', w: 0.9, trait: ['diligent'], use: ['walk', 'look', 'alert'], *run(a) {
+      for (const s of W.posts().sort(() => Math.random() - 0.5).slice(0, 2)) { if (!(yield* go(a, W.spot(s.x, s.z, 0.3, 1.8), 2.4, 25))) break; yield* act(a, R(1.5, 2.5), sitting); yield* act(a, R(1.5, 2.5), t => ({ p: 'look', f: 0, alt: sitting(t) })); flip(a); yield* act(a, R(1.5, 2.5), sitting); }
+      if (Math.random() < 0.6) yield* bark(a);
+    } },
+    field: { name: '看農田', w: 0.7, trait: ['diligent', 'greedy'], use: ['walk', 'lie'], *run(a) { const s = W.fieldEdge(); if (yield* go(a, W.spot(s.x, s.z, 0.2, 1.6), 2.2, 25)) { face(a, W.field()); yield* act(a, R(2, 3.5), sitting); yield* act(a, R(4, 7), t => ({ p: 'lie', f: t % 6 > 4 ? 1 : 0, alt: sitting(t) })); } } },
+    bowl: { name: '去狗碗吃飯', w: 0.8, use: ['walk', 'eat'], trait: ['greedy'], can: () => !bowlBy, *run(a) {
+      bowlBy = a;
+      try { const b = W.bowl(); if (yield* go(a, { x: b.x - 0.62 * big(a), y: 0, z: b.z + 0.62 * big(a) }, 2.6, 25)) { face(a, b); yield* act(a, R(4, 6), t => ({ p: 'eat', f: swap(t, 3.4), alt: { f: WALK, rot: -0.06 * a.facing } })); pop(a, '💖', 1.7, 0.4); yield* act(a, 1, wagging); } } finally { bowlBy = null; }
+    } },
+    ball: { name: '玩球', w: 1, trait: ['lucky', 'keen'], use: ['ball', 'run', 'walk'], can: () => !ballBy && !!W.ball(), *run(a) {
+      ballBy = a;
+      try {
+        const b = W.ball();
+        for (let i = 0; i < 4; i++) {
+          if (!(yield* go(a, { x: b.x - 0.42 * big(a) * a.facing, y: 0, z: b.z + 0.42 * big(a) * a.facing }, i ? 4.2 : 2.8, i ? 5 : 25)) && !i) return;
+          face(a, b); yield* act(a, 0.45, { p: 'ball', f: 0, alt: { f: WALK } }); b.kick(P(a)); yield* act(a, R(0.5, 0.8), { p: 'ball', f: 1, alt: { f: LEAP } });
+        }
+        yield* act(a, 1.6, t => ({ f: SIT, ...wagging(t) }));
+      } finally { ballBy = null; }
+    } },
+    bench: { name: '到長椅旁休息', w: 0.5, use: ['walk'], can: () => !!W.bench(), *run(a) { const b = W.bench(); if (yield* go(a, W.spot(b.x, b.z + 1.1, 0.2, 0.9), 2, 25)) { const k = ['nap', 'lie', 'sunbathe'][Math.floor(R(0, 3))]; yield* ready(a, ACTS[k].use); yield* ACTS[k].run(a); } } },
+    // —— 找同伴 ——
+    hello: { name: '碰鼻子打招呼', w: 1, pair: 1, use: ['hello', 'walk'], *run(a, b) {
+      if (!(yield* go(a, { x: P(b).x + 0.95 * big(a, b), y: 0, z: P(b).z - 0.95 * big(a, b) }, 2.4, 12)) || !b.with) return;
+      face(a, P(b)); face(b, P(a));
+      yield* act(a, 2.2, t => ({ p: 'hello', f: swap(t, 2.6), alt: { f: WALK, rot: Math.sin(t * 5) * 0.05 } })); pop(a, '💖', 1.8, 0.45); a.bounce = 0.6; yield* act(a, 1.4, sitting);
+    }, *partner(b, a) { for (let t = 0; t < 16 && a.with === b; t += yield) { stop(b); face(b, P(a)); b.act = resolve(b, dist(a, b) < 1.35 * big(a, b) + 0.75 ? { p: 'hello', f: swap(t + 0.2, 2.6), alt: { f: WALK, ...wagging(t) } } : sitting(t)); } b.act = null; } },
+    chase: { name: '追逐遊戲', w: 1, pair: 1, trait: ['lucky'], use: ['run', 'stretch', 'walk'], can: () => count('chase') < 2, *run(a, b) {
+      yield* act(a, 0.9, { p: 'stretch', f: 0, alt: { f: WALK } }); a.bounce = 0.4; yield* act(a, 0.5, STAND);      // 先趴低邀請對方玩
+      const c = { x: P(a).x, z: P(a).z }; for (let i = 0; i < 6 && b.with === a; i++) yield* go(a, W.spot(c.x, c.z, 2.5, 6), 4.6, 4);
+      face(a, P(b)); yield* act(a, 1.6, t => ({ ...STAND, sy: 1 + Math.sin(t * 12) * 0.02 }));
+    }, *partner(b, a) { let n = 1.2; for (let t = 0, d = 0; t < 24 && a.with === b; t += (d = yield)) { n -= d; if (dist(a, b) > 1.3) { if (n <= 0) { n = 0.35; b.speed = 4.3; W.steer(b, P(a).clone()); } } else { stop(b); face(b, P(a)); } } stop(b); } },
+    snooze: { name: '靠在一起曬太陽', w: 0.8, pair: 1, use: ['sleep', 'lie', 'walk'], *run(a, b) {
+      if (!(yield* go(a, { x: P(b).x + 0.8 * big(a, b), y: 0, z: P(b).z - 0.8 * big(a, b) }, 2, 12)) || !b.with) return;
+      yield* act(a, 1.5, { p: 'lie', f: 0, alt: { f: SIT } }); yield* sleep(a, R(9, 13));
+    }, *partner(b, a) { for (let t = 0; t < 30 && a.with === b; t += yield) { stop(b); b.act = resolve(b, { p: 'lie', f: dist(a, b) < 1.15 * big(a, b) + 0.75 && t % 9 > 4 ? 1 : 0, ...breathe(t, 0.012), alt: sitting(t) }); } b.act = null; } }
+  };
+  const count = k => W.list().filter(a => a.doing === k).length;
+  function* bark(a) { pop(a, '❕'); yield* act(a, 0.8, { p: 'alert', f: 0, alt: { f: WALK } }); yield* act(a, 1.1, t => ({ p: 'alert', f: swap(t, 4.5), alt: { f: WALK, y: Math.abs(Math.sin(t * 14)) * 0.06 } })); yield* act(a, 0.5, { p: 'alert', f: 0, alt: { f: WALK } }); }
+
+  // 晚上：回狗屋附近，各有各的睡姿（固定，同一隻狗每晚都一樣），偶爾翻身
+  function* sleepNight(a) {
+    if (W.homeDist(P(a)) > 5) { yield* go(a, W.home(), 2.6, 30); }
+    const h = hash(a.dogId) % 6, pose = h === 0 ? 'belly' : h === 1 ? 'lie' : 'sleep'; let z = R(0.5, 4);
+    yield* ready(a, [pose]);
+    yield* act(a, R(14, 26), t => { if (t > z) { z = t + R(4, 7); pop(a, '💤', 1.4, 0.5); } const alt = SLEEP(t).alt; return pose === 'sleep' ? SLEEP(t) : { p: pose, f: pose === 'lie' ? 1 : 0, ...breathe(t * 0.7, 0.02), alt }; });
+    flip(a);
+  }
+  // 主角走近：抬頭看你，然後繼續做自己的事
+  function* greet(a) {
+    stop(a); face(a, W.hero()); pop(a, '❕', 1.9, 0.5);
+    yield* act(a, 0.9, { p: 'alert', f: 0, alt: { f: WALK } });
+    if (Math.random() < 0.5) a.bounce = 0.45;
+    yield* act(a, 1.8, tilt);
+  }
+  // 玩家正在跟牠互動：乖乖看著主角
+  function* attend(a) { stop(a); yield* act(a, 3, t => { face(a, W.hero()); return t % 2.4 < 1.4 ? tilt(t) : sitting(t); }); }
+
+  // ---------- 排程 ----------
+  function start(a, name, gen) { end(a); a.doing = name; a.job = gen; a.job.next(); }
+  function end(a) {
+    if (a.job) { const j = a.job; a.job = null; j.return(); }
+    if (a.with) { const b = a.with; a.with = null; if (b.with === a) b.with = null; }      // 同伴下一格會自己發現並結束
+    a.doing = null; a.act = null; stop(a);
+  }
+  // 每隻狗固定有兩件特別愛做的事，加上性格，所以大家的日常不一樣
+  const solo = Object.keys(ACTS).filter(k => !ACTS[k].pair);
+  const loves = id => { const h = hash(id); return [solo[h % solo.length], solo[(h >> 5) % solo.length]]; };
+  function mate(a) { return W.list().filter(b => b !== a && !b.with && (!b.job || ['look', 'stroll', 'lie'].includes(b.doing)) && W.heroDist(P(b)) > 3 && dist(a, b) < 9).sort((x, y) => dist(a, x) - dist(a, y))[0]; }
+  function choose(a) {
+    const near = W.heroDist(P(a)) < 3.2, L = loves(a.dogId), H = W.hour(); let sum = 0;
+    const opts = Object.entries(ACTS).map(([k, A]) => {
+      if (near && !A.near || a.last === k || a.last2 === k || A.can && !A.can(a)) return null;
+      let w = A.w * (A.trait && A.trait.includes(a.trait) ? 2 : 1) * (L.includes(k) ? 2.2 : 1);
+      if ((k === 'nap' || k === 'lie' || k === 'sunbathe' || k === 'snooze') && H >= 11 && H < 15) w *= 2;      // 中午比較懶
+      if ((k === 'zoom' || k === 'chase' || k === 'stretch') && H < 9) w *= 1.8;                   // 早上比較有精神
+      sum += w; return [k, w];
+    }).filter(Boolean);
+    let r = Math.random() * sum; for (const [k, w] of opts) if ((r -= w) <= 0) return k;
+    return 'look';
+  }
+  function* prepared(a, A, b) { if (A.use) yield* ready(a, A.use); yield* A.run(a, b); }
+  // 開始做某件事；同伴型的找不到同伴就回傳 false
+  function perform(a, k) {
+    const A = ACTS[k]; if (!A || A.can && !A.can(a)) return false;
+    if (A.pair) {
+      const b = mate(a); if (!b) return false;
+      end(b); end(a); a.with = b; b.with = a; b.nightJob = a.nightJob;
+      a.doing = k; a.job = prepared(a, A, b); b.doing = k + '*'; b.job = A.partner(b, a);
+      a.job.next(); b.job.next();
+    } else start(a, k, prepared(a, A));
+    a.last2 = a.last; a.last = k; return true;
+  }
+  const RESTING = ['sunbathe', 'nap', 'lie', 'snooze', 'snooze*'];
+  // 任何一隻出錯都不能拖垮整個畫面：停下來發呆 5 秒再試
+  function update(a, dt, night) { try { tick(a, dt, night); } catch (e) { console.error('小狗動作出錯', a.dogId, a.doing, e); a.job = null; end(a); a.restT = 5; } }
+  function tick(a, dt, night) {
+    const d = W.heroDist(P(a));
+    if (a.nightJob !== night) { if (a.job) end(a); a.nightJob = night; }      // 天黑／天亮
+    if (!night) {
+      if (d < 3 && !a.greeted) { a.greeted = true; if (!RESTING.includes(a.doing)) start(a, 'greet', greet(a)); }      // 正在躺著休息的就繼續躺，不特地爬起來
+      else if (d > 4.5) a.greeted = false;
+    }
+    prefetch(a);
+    if (a.job) { if (a.job.next(dt).done) { end(a); a.restT = night ? 0 : R(0.3, 1.6); } return; }
+    if ((a.restT = (a.restT || 0) - dt) > 0) return;
+    if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
+  }
+  return {
+    ACTS, update, end, perform, loves, gait, tex, uris, init(w) { W = w; }, frame(dt) { clock += dt; },
+    attend(a) { if (a.job || a.dogId) { start(a, 'attend', attend(a)); } },
+    names: () => Object.entries(ACTS).map(([k, A]) => [k, A.name])
+  };
+})();

@@ -35,7 +35,7 @@ const SaveUI = (() => {
     });
     const dl = el('button', 'cp', '下載存檔檔案');
     dl.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Game.exportCode()], { type: 'text/plain' })); a.download = 'dog-story-save-' + new Date().toISOString().slice(0, 10) + '.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-    box.appendChild(dl);
+    if (window.self === window.top) box.appendChild(dl);      // 內嵌在 claude.ai 時瀏覽器不准下載，按了沒反應，改用存檔碼
     const c = el('button', 'ok', '關閉'); c.onclick = close; box.appendChild(c);
     $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden');
   }

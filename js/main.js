@@ -191,7 +191,7 @@
     World.syncDogs(Game.s);
     World.dogJump(def.id, 2);
     UI.refresh(Game.s);
-    UI.toast(`${extras.shiny ? '✨異色 ' : ''}${def.name} 加入了牧場！` + (Game.s.dogs.length === 1 ? '（現在可以巡山了）' : ''), 3000);
+    UI.toast(`${Dogs.isShiny(extras) ? '✨異色 ' : ''}${def.name} 加入了牧場！` + (Game.s.dogs.length === 1 ? '（現在可以巡山了）' : ''), 3000);
   }
 
   // ---------- 小狗大賽 ----------
@@ -519,6 +519,39 @@
       giveDog(id, extras) { Dogs.addDog(Game.s, id, extras); Game.save(); World.syncDogs(Game.s); UI.refresh(Game.s); },
       Game, World
     };
+
+    // 開發者模式（連點 6 下「功能」或網址 ?dev=1 才會啟用，見 js/dev.js；出錯也不能擋住遊戲）
+    try { if (typeof Dev !== 'undefined') Dev.init({
+      syncAll, syncWild,
+      async travel(name) {
+        if (Busy.is()) return;
+        Busy.set(true);
+        try {
+          if (World.area !== 'farm') { World.enterArea('farm'); setArea('farm'); }
+          if (name !== 'farm') { await readyArea(name); World.enterArea(name); setArea(name); }
+        } catch (e) { console.error(e); } finally { Busy.set(false); }
+      },
+      async sleep() { if (!Busy.is()) await goToSleep(); },
+      async encounter(id) {
+        const def = DOG_BY_ID[id];
+        if (!def || Busy.is() || Dogs.owned(Game.s, id)) { UI.toast('這隻已經在牧場了'); return; }
+        Busy.set(true);
+        try {
+          const extras = Dogs.rollExtras();
+          Sound.play('bark'); await DogUI.encounter(def, extras); Sound.play('fanfare');
+          Dogs.addDog(Game.s, id, extras); Game.save(); World.syncDogs(Game.s); UI.refresh(Game.s);
+        } finally { Busy.set(false); }
+      },
+      async contest() {
+        const s = Game.s;
+        if (Busy.is()) return;
+        if (!s.dogs.length) { UI.toast('先給一隻小狗才能比賽'); return; }
+        s.day = CONTEST.DAY; if (s.hour < CONFIG.NIGHT_START || s.hour >= CONFIG.DAY_END) s.hour = CONFIG.NIGHT_START;
+        Contest.ensure(s); s.contest.done = false; s.contest.won = null; Wild.ensure(s);
+        Game.save(); Game.emit('init'); Game.emit('time');
+        await runContest();
+      }
+    }); } catch (e) { console.error('開發者模式啟動失敗（不影響遊戲）', e); }
   }
 
   window.addEventListener('DOMContentLoaded', () => {

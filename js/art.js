@@ -74,6 +74,16 @@ const Art = (() => {
     if (!dogP[k]) dogP[k] = take(f[0]).then(() => { DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
     return dogP[k];
   }
+  // 夜晚互動的專屬動作圖（night-<小狗id>.js，由 tools/build_night.py 產生）：打開互動畫面才載入。回傳 { eat, belly } 圖片，沒有就是 {}
+  const nightP = {};
+  function needNight(id) {
+    if (!M || !(M.night || []).includes(id)) return Promise.resolve({});
+    if (!nightP[id]) nightP[id] = script('night-' + id).then(n => { const d = ART_LOADED[n].pose, ks = Object.keys(d); return Promise.all(ks.map(k => decode(k, d[k], 2))).then(r => { const o = {}; r.forEach(j => { if (j) o[j.name] = j.img; }); return o; }); })
+      .catch(e => { console.warn(e); delete nightP[id]; return {}; });      // 失敗就先用近似動作，下次打開再試
+    return nightP[id];
+  }
+  // 莊園裡的日常動作圖：kind＝'gait'（走、跑）、'life'（其餘）、'night'（吃、翻肚子）。只載入檔案，回傳 { 動作: 圖片網址 }，要畫時才解碼
+  function needPoses(kind, id) { return !M || !(M[kind] || []).includes(id) ? Promise.resolve(null) : script(kind + '-' + id).then(n => ART_LOADED[n].pose); }
   const dogReady = id => !M || !!dogOK[id];
   // 開場：core ＋ 預設小狗 ＋ 存檔裡已經有的小狗。onProgress(0~1)
   function preload(onProgress = () => {}) {
@@ -142,7 +152,7 @@ const Art = (() => {
   // 同一個符號在不同地方要用不同圖時，文字寫成 [[代號|表情符號]]，例如 [[fish_carp|🐟]]、[[avatar:mayor|👴]]。
   const EMOJI = {
     '🪙': 'icon_gold', '🏆': 'trophy', '🥇': 'trophy', '🎾': 'prop_ball', '🎣': 'rod_1', '🦴': 'treat', '🍖': 'game', '⛏️': 'hoe_1', '⛲': 'deco_fountain',
-    '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💤': 'fx_sleep', '❕': 'fx_alert',
+    '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💗': 'fx_heart', '💕': 'fx_heart', '🧸': 'icon_toy', '💤': 'fx_sleep', '❕': 'fx_alert',
     '🧑‍🌾': 'icon_farm', '🌾': 'icon_harvest', '⛰️': 'icon_patrol', '🏘️': 'icon_village', '🏡': 'icon_home', '🏠': 'icon_home', '🌲': 'icon_forest', '🐶': 'icon_dog', '🌙': 'icon_sleep', '🔒': 'icon_lock',
     '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue',
     '🌸': 'season_spring', '☀️': 'season_summer', '🍁': 'season_autumn', '❄️': 'season_winter',
@@ -181,5 +191,5 @@ const Art = (() => {
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
   function readyImgs() { return Promise.all([...new Set(Object.values(EMOJI))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

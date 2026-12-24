@@ -20,7 +20,7 @@ const Titles = (() => {
     })));
     return [...out, ...TITLE_DEFS];
   }
-  const owned = (s, t) => { try { return !!t.have(s); } catch (e) { return false; } };
+  const owned = (s, t) => { if (s.flags && s.flags.devAllTitles) return true; try { return !!t.have(s); } catch (e) { return false; } };
   const byId = id => all().find(t => t.id === id);
   // 目前佩戴的稱號（沒戴、或條件已不成立就是 null）
   function worn(s) { const t = s.flags && s.flags.title && byId(s.flags.title); return t && owned(s, t) ? t : null; }

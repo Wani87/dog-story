@@ -28,6 +28,8 @@ const Assets = (() => {
     return sheets[name];
   }
 
+  function drop(name) { const s = sheets[name]; if (s) { s.texture.dispose(); delete sheets[name]; } }      // 釋放不再用的圖
+
   // 外部 PNG 載入接口：載入完成後覆寫同名的佔位圖
   function loadSpriteSheet(url, { name, frames }) {
     return new Promise((resolve, reject) => {
@@ -195,6 +197,7 @@ const Assets = (() => {
   // 取得某隻小狗要用的 sheet 名稱（異色版會自動生成）
   function dogSheetName(id, shiny) {
     const base = 'dog_' + id;
+    if (!CONFIG.SHINY_ENABLED) shiny = false;           // 異色功能關閉時一律用原色
     if (!shiny || !Art.dogReady(id)) return base;      // 圖還沒載好時不要先做異色版，不然會一直是佔位圖
     const name = base + '_s';
     if (!sheets[name]) {
@@ -218,5 +221,5 @@ const Assets = (() => {
     DOGS.forEach(d => drawDog('dog_' + d.id, d));
   }
 
-  return { init, dogSheetName, register, loadSpriteSheet, get, makeCanvas, toTexture };
+  return { init, dogSheetName, register, drop, loadSpriteSheet, get, makeCanvas, toTexture };
 })();

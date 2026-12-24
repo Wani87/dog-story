@@ -8,6 +8,7 @@ const CONFIG = {
   NIGHT_START: 18,                // 18:00 進入晚上
   DAY_END: 22,                    // 22:00 強制就寢
   ACTION_HOURS: 1,
+  SHINY_ENABLED: false,           // 異色小狗開關（false＝不出現、不顯示；存檔內的異色旗標保留，改回 true 即恢復）
   START_GOLD: 100,                // 開局金幣（可由「資料編輯器」覆蓋）
   HERO_SPEED: 6.2,                // 主角 WASD 移動速度
 

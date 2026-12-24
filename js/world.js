@@ -815,8 +815,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const BOWL = Layout.pos('farm', 'dog_bowl', dh.x + 2.6, dh.z + 2.0), BALL = Layout.pos('farm', 'dog_ball', dh.x - 2.4, dh.z + 2.4);
     const bowl = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.18, 14), mat(0xd05a4a))); bowl.position.set(BOWL.x, 0.09, BOWL.z); scene.add(bowl);
     if (artSprite('farm_dog_bowl', BOWL.x, BOWL.z, 0.85)) bowl.visible = false;
+    farmBowl = { x: BOWL.x, z: BOWL.z };
     const ball = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), mat(0xe8d34a))); ball.position.set(BALL.x, 0.2, BALL.z); scene.add(ball);
-    if (artSprite('prop_ball', BALL.x, BALL.z, 0.6)) ball.visible = false;
+    { const sp = artSprite('prop_ball', BALL.x, BALL.z, 0.6); if (sp) { ball.visible = false; farmBall = makeBall(sp, BALL.x, BALL.z); } }
 
     // ---- 小屋（窗戶夜晚亮燈）----
     const h = L.house, hg = new THREE.Group();
@@ -972,8 +973,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     tiled(bk1, 'river_bank', 4, 0xc4c2be); tiled(bk2, 'river_bank', 4, 0xc4c2be);
     const wm = waterMat(); wm.emissive.setRGB(0.012, 0.05, 0.075); const st = ribbon(course, 1.75, wm, { y: 0.045, feather: 0.22, jit: 0.16, order: -6 }), water = blob(pool.x, pool.z, pool.rx, pool.rz, wm, { y: 0.045, feather: 0.05, jit: 0.1, order: -6 });
     if (tileTex(WATER_SEASON[0])) { worldUV(st, 5); worldUV(water, 5); wm.userData.tiled = true; }
-    A.ells.push({ x: pool.x, z: pool.z, rx: pool.rx - 0.2, rz: pool.rz - 0.2 });
-    pts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: 1.75 }));
+    // 空氣牆：水面邊緣有不規則起伏，碰撞比畫面略大一圈，人物踏不進水裡（碼頭用 frees 挖開，釣魚不受影響）
+    A.ells.push({ x: pool.x, z: pool.z, rx: pool.rx + 0.5, rz: pool.rz + 0.4 });
+    pts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: 2.15 }));
+    A.rects.push({ x: o.x, z: CZ + 1.6, hx: 6.4, hz: 1.6 });       // 瀑布水幕與崖底：整段擋住
     A.streamPts = pts;
     const nearStream = (x, z, d = 4.2) => pts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d);
 
@@ -1493,6 +1496,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     setFrame(a, a.frame);
   }
 
+  // 小狗的姿勢：換成專屬動作圖、旋轉、伸縮；c 為 null 時恢復原狀
+  function poseDog(a, c) {
+    const s = a.sprite, use = c && c.sheet;
+    if (use) { if (!a.base) a.base = { tex: a.tex, frames: a.frames }; if (a.tex !== use.texture) { a.tex = use.texture; a.frames = use.frames; s.material.map = a.tex; } }
+    else if (a.base) { a.tex = a.base.tex; a.frames = a.base.frames; a.base = null; s.material.map = a.tex; }
+    s.material.rotation = c && c.rot || 0; s.scale.set(a.baseW * (c && c.sx || 1), a.baseH * (c && c.sy || 1), 1); a.posed = !!c;
+  }
   function updateActor(a, dt) {
     a.t += dt;
     let moving = false;
@@ -1522,7 +1532,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else if (a.pose === 'fish') { setFrame(a, 3); a.sprite.position.y = 0; }
       else { setFrame(a, 0); a.sprite.position.y = 0; }
     } else { // dog：坐 / 跑 / 跳
-      if (moving) { a.stopT = 0; setFrame(a, 1); a.sprite.position.y = Math.abs(Math.sin(a.t * 14)) * 0.1; }
+      const g = moving && DogLife.gait(a), c = g || !moving && !(a.bounce > 0) && a.act;
+      if (c || a.posed) poseDog(a, c || null);
+      if (c) { setFrame(a, c.f || 0); a.stopT = g ? 0 : 1; a.sprite.position.y = c.y || 0; }
+      else if (moving) { a.stopT = 0; setFrame(a, 1); a.sprite.position.y = Math.abs(Math.sin(a.t * 14)) * 0.1; }
       else if (a.bounce > 0) { a.stopT = 0; a.bounce -= dt; setFrame(a, 2); a.sprite.position.y = Math.abs(Math.sin(a.t * 10)) * 0.4; }
       else { a.stopT = (a.stopT || 0) + dt; setFrame(a, a.stopT < 1 ? 1 : 0); a.sprite.position.y = 0; }   // 停下 1 秒後才坐下，跟隨時不會一直坐下
     }
@@ -1568,7 +1581,54 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (decoState.bench && Math.random() < 0.5) return randomFarmSpot(BENCH.x, BENCH.z + 1.0, 0.2, 0.8);       // 長椅旁趴著
     return randomFarmSpot(L.doghouse.x + 1.4, L.doghouse.z + 2.4, 0.8, 3.2);
   }
+  // 成犬肩高（cm）、走路第一格的肩線高度（基準格高 120px，已含 poseK）。
+  // 衣帽與耳尖不算肩高。傳說犬依外形配對，來源和配對見 DOG_SIZE.md。
+  const dogMeasurements = {
+    shiba_sakura: [38, 58], // 櫻花柴犬
+    corgi_straw: [27.5, 50], // 草帽柯基
+    poodle_wreath: [31.5, 52], // 花環貴賓
+    retriever_sun: [56, 50], // 向日葵黃金獵犬
+    collie_basket: [52, 55], // 竹簍邊境牧羊犬
+    akita_leaf: [64, 54], // 楓葉秋田犬
+    husky_scarf: [55, 50], // 紅圍巾哈士奇
+    samoyed_snow: [55, 61], // 雪球薩摩耶
+    bichon_clover: [27, 46], // 幸運草比熊
+    shiba_bandana: [38, 54], // 頭巾柴犬
+    beagle_spring: [36.5, 47], // 春日米格魯
+    dachshund_spring: [21.6, 39], // 春日臘腸犬
+    maltese_spring: [22, 47], // 春日瑪爾濟斯
+    pomeranian_spring: [21, 51], // 春日博美
+    bichon_strawberry: [27, 50], // 草莓比熊
+    maltese_strawberry: [22, 48], // 草莓瑪爾濟斯
+    pug_bee: [29.2, 49], // 小蜜蜂巴哥
+    jrt_sailor: [27.5, 54], // 水手傑克羅素
+    frenchie_goggles: [29.5, 48], // 護目鏡法鬥
+    corgi_watermelon: [27.5, 48], // 西瓜柯基
+    beagle_acorn: [36.5, 49], // 橡果米格魯
+    bernese_barrel: [64, 62], // 酒桶伯恩山
+    cavalier_beret: [31.8, 46], // 貝雷帽騎士查理王
+    pomeranian_pinecone: [21, 56], // 松果博美
+    pomeranian_xmas: [21, 51], // 聖誕博美
+    schnauzer_earmuff: [32.5, 52], // 耳罩迷你雪納瑞
+    dachshund_plaid: [21.6, 40], // 格紋臘腸犬
+    rainbow_hound: [56, 49], // ⭐ 彩虹獵犬
+    moon_dog: [55, 46], // ⭐ 月光犬
+    thunder_wolf: [64, 52], // ⭐ 雷霆狼犬
+    deer_forest: [52, 51], // ⭐ 森林鹿靈犬
+    unicorn_crystal: [31.5, 53], // ⭐ 水晶獨角獸犬
+    clockwork_astral: [52, 52], // ⭐ 星軌發條犬
+    qilin_crimson: [64, 51], // ⭐ 赤紅麒麟犬
+    fox_three: [38, 52], // ⭐ 三尾狐犬
+  };
+  function dogActorHeight(id) {
+    const pair = dogMeasurements[id];
+    if (!pair) return 1.15;
+    const [cm, shoulderPx] = pair;
+    // 每公分肩高換算為 0.018 場景單位。makeActor 另乘小狗圖的 1.45 留白補償。
+    return cm * 0.018 * 120 / (shoulderPx * 1.45);
+  }
   function syncDogs(s) {
+    for (const id in dogActors) DogLife.end(dogActors[id]);
     for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
     const owned = s.dogs;
     { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (r.every(Boolean)) syncDogs(s); else setTimeout(() => syncDogs(s), 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
@@ -1578,16 +1638,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     owned.forEach((d, i) => {
       const inParty = s.party.includes(d.id);
       const start = inParty ? V3(hp.x - 0.8 - i * 0.2, 0, hp.z + 0.6 + (i % 3) * 0.3) : (nightNow() ? dogHomeSpot() : randomFarmSpot());
-      const a = makeActor(Assets.dogSheetName(d.id, d.shiny), 1.15, start.x, start.z);
+      const a = makeActor(Assets.dogSheetName(d.id, d.shiny), dogActorHeight(d.id), start.x, start.z);
       a.isDog = true; a.area = inParty ? area : 'farm'; if (!Art.dogReady(d.id)) a.root.children.forEach(c => { c.visible = false; });
-      a.sprite.userData.dogId = d.id;
-      a.tag = labelSprite(DOG_BY_ID[d.id].name, 1.9, 30); a.tag.position.set(0, 1.9, 0); a.tag.visible = false; a.root.add(a.tag);
+      a.sprite.userData.dogId = d.id; a.dogId = d.id; a.trait = d.trait; a.shiny = d.shiny; a.restT = Math.random() * 2.5;
+      a.tag = labelSprite(DOG_BY_ID[d.id].name, 1.9, 30);
+      a.tag.position.set(0, a.baseH + 0.24, 0); a.tag.visible = false; a.root.add(a.tag);
       a.wanderT = Math.random() * 3; a.idleT = Math.random() * 3; a.slot = 0;
       dogActors[d.id] = a;
     });
     setParty(s.party);
   }
   function setParty(ids) {
+    for (const id in dogActors) DogLife.end(dogActors[id]);
     partyIds = ids.filter(id => dogActors[id]);
     partyIds.forEach((id, i) => { dogActors[id].slot = i; dogActors[id].area = area; });
     for (const id in dogActors) {
@@ -1602,8 +1664,56 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   const setActiveDog = id => setParty([id]);
   function dogPos(id) { const a = dogActors[id] || actors.dog; return a.root.position; }
-  function dogJump(id, sec = 1.4) { const a = dogActors[id] || actors.dog; a.bounce = sec; }
-  function dogFace(id, x, z) { const a = dogActors[id]; if (a) faceBy(a, x - a.root.position.x, z - a.root.position.z); }
+  function dogJump(id, sec = 1.4) { const a = dogActors[id] || actors.dog; if (dogActors[id] && !partyIds.includes(id)) DogLife.attend(a); a.bounce = sec; }
+  function dogFace(id, x, z) { const a = dogActors[id]; if (a && !partyIds.includes(id)) DogLife.attend(a); if (a) faceBy(a, x - a.root.position.x, z - a.root.position.z); }
+
+  // 留守小狗要做的事在 js/doglife.js，這裡提供場景資訊與特效
+  let farmBall = null, farmBowl = null;
+  const clods = [], holes = [];
+  DogLife.init({
+    steer: (a, g) => steer(a, V3(g.x, 0, g.z)), faceBy, pop, spot: (x, z, r0, r1) => randomFarmSpot(x, z, r0, r1), home: dogHomeSpot, hour: () => displayHour,
+    hero: () => actors.hero.root.position,
+    heroDist: p => Math.hypot(actors.hero.root.position.x - p.x, actors.hero.root.position.z - p.z),
+    homeDist: p => Math.hypot(p.x - L.doghouse.x, p.z - L.doghouse.z),
+    list: () => Object.keys(dogActors).filter(id => !partyIds.includes(id)).map(id => dogActors[id]),
+    posts: () => [SPOTS.home, SPOTS.gate, SPOTS.sign, SPOTS.doghouse], fieldEdge: () => SPOTS.farm, field: () => ({ x: F.x, z: F.z }),
+    bowl: () => farmBowl, ball: () => farmBall, bench: () => decoState.bench ? BENCH : null,
+    // 挖土：地上留一塊翻過的土，30 秒後慢慢消失；clod＝飛出去的小土塊。都用現有的泥土貼花
+    dirt(x, z) {
+      const sh = Assets.get('decal_dirt'), m = new THREE.Mesh(shadowPlane, new THREE.MeshBasicMaterial({ map: sh && sh.texture, color: sh ? 0xc8a888 : 0x7a5232, transparent: true, opacity: 0, depthWrite: false }));
+      m.rotation.set(-Math.PI / 2, 0, Math.random() * 6); m.position.set(x, 0.05, z); m.renderOrder = -3; areaGroup.farm.add(m);
+      const h = { m, t: 0, grow(k) { m.scale.setScalar(0.5 + 0.7 * Math.min(1, k)); h.o = Math.min(1, k * 1.5); } }; h.grow(0); holes.push(h); return h;
+    },
+    clod(x, z, side) {
+      const sh = Assets.get('decal_dirt'); if (!sh || clods.length > 40) return;
+      const s = new THREE.Sprite(spriteMats._clod || (spriteMats._clod = lit(new THREE.SpriteMaterial({ map: sh.texture, transparent: true, color: 0xb08a62 }), 'scene')));
+      const k = 0.2 + Math.random() * 0.12; s.scale.set(k, k, 1); s.position.set(x + 1.4, 1.33 + 0.15, z + 1.4); areaGroup.farm.add(s);
+      const v = 0.9 + Math.random() * 1.2; clods.push({ s, vx: side * v * 0.7, vz: -side * v * 0.7, vy: 2.2 + Math.random() * 1.4, t: 0 });
+    }
+  });
+  function updateLifeFx(dt) {
+    for (let i = clods.length - 1; i >= 0; i--) { const c = clods[i]; c.t += dt; c.vy -= 9 * dt; c.s.position.x += c.vx * dt; c.s.position.z += c.vz * dt; c.s.position.y += c.vy * dt; if (c.s.position.y < 1.36 || c.t > 2) { areaGroup.farm.remove(c.s); clods.splice(i, 1); } }
+    for (let i = holes.length - 1; i >= 0; i--) { const h = holes[i]; h.t += dt; h.m.material.opacity = 0.85 * h.o * Math.min(1, Math.max(0, (36 - h.t) / 8)); if (h.t > 36) { areaGroup.farm.remove(h.m); h.m.material.dispose(); holes.splice(i, 1); } }
+    if (farmBall) farmBall.roll(dt);
+  }
+  // 莊園的球：小狗會推著跑。離原位太遠就往回踢，撞到東西會彈開
+  function makeBall(sp, x0, z0) {
+    const up = sp.scale.y * 0.46; sp.center.set(0.5, 0.5); sp.position.y += up; if (sp.children[0]) sp.children[0].position.y -= up / sp.scale.y;      // 改以球心旋轉才像在滾，影子留在地上
+    const b = { x: x0, z: z0, vx: 0, vz: 0, kick(from) {
+      let dx = b.x - from.x, dz = b.z - from.z; if (Math.hypot(b.x - x0, b.z - z0) > 4) { dx = x0 - b.x; dz = z0 - b.z; }
+      const d = Math.hypot(dx, dz) || 1, v = 4 + Math.random() * 1.5, r = (Math.random() - 0.5) * 0.9; dx /= d; dz /= d;
+      b.vx = (dx * Math.cos(r) - dz * Math.sin(r)) * v; b.vz = (dx * Math.sin(r) + dz * Math.cos(r)) * v;
+    }, roll(dt) {
+      if (!b.vx && !b.vz) return;
+      const nx = b.x + b.vx * dt, nz = b.z + b.vz * dt;
+      if (blockedIn('farm', nx, b.z)) b.vx *= -0.6; else b.x = nx;
+      if (blockedIn('farm', b.x, nz)) b.vz *= -0.6; else b.z = nz;
+      const f = Math.exp(-1.7 * dt); b.vx *= f; b.vz *= f; if (Math.hypot(b.vx, b.vz) < 0.15) b.vx = b.vz = 0;
+      sp.position.x = b.x + 1.4; sp.position.z = b.z + 1.4;
+      sp.material.rotation -= (b.vx - b.vz) * dt * 1.6;
+    } };
+    return b;
+  }
 
   function updateWanderers(dt) {
     const hp = actors.hero.root.position, night = nightNow();
@@ -1616,27 +1726,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const dh = here ? Math.hypot(hp.x - a.root.position.x, hp.z - a.root.position.z) : 99;
       a.tag.visible = here && dh < 5.5 && a.root.visible;
       if (!here) { a.sprite.position.y = 0; continue; }            // 主角不在莊園時，留守的小狗不用演算
-      if (dh < 3.0 && !night) {
-        // 主角走近：停下來看你
-        a.target = null; a.path = null; a.idleT = Math.max(a.idleT, 1.2);
-        faceBy(a, hp.x - a.root.position.x, hp.z - a.root.position.z);
-        if (!a.greeted) { a.greeted = true; pop('❕', a.root.position.x, a.root.position.z, 1.9, 0.5); }
-      } else if (dh > 4.2) a.greeted = false;
-      a.idleT -= dt;
-      if (a.idleT <= 0 && !a.target && !(dh < 3.0 && !night)) {
-        if (night) {
-          const dd = Math.hypot(a.root.position.x - L.doghouse.x, a.root.position.z - L.doghouse.z);
-          if (dd > 5) { a.speed = 2.6; steer(a, dogHomeSpot()); a.idleT = 1.5; }
-          else { a.idleT = 4 + Math.random() * 5; if (dh < 8) pop('💤', a.root.position.x, a.root.position.z, 1.5, 0.5); }   // 睡覺
-        } else {
-          const r = Math.random();
-          if (r < 0.25) { a.idleT = 2.5 + Math.random() * 4; }                                                           // 坐著發呆
-          else if (r < 0.62) { a.speed = 1.7 + Math.random() * 0.6; steer(a, randomFarmSpot(a.root.position.x, a.root.position.z, 1.5, 6)); a.idleT = 1.5 + Math.random() * 3; }   // 散步
-          else if (r < 0.74) { a.speed = 3.0; steer(a, randomFarmSpot()); a.idleT = 3 + Math.random() * 4; }            // 跑去遠一點的地方
-          else if (r < 0.88) { a.speed = 1.1; steer(a, randomFarmSpot(a.root.position.x, a.root.position.z, 0.4, 0.9)); a.idleT = 2 + Math.random() * 2; }   // 聞聞
-          else { a.bounce = 1.2; a.idleT = 2.5; pop('🎾', a.root.position.x, a.root.position.z, 1.4, 0.5); }               // 玩耍
-        }
-      }
+      DogLife.update(a, dt, night);
       updateActor(a, dt);
     }
   }
@@ -1819,8 +1909,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   const pops = [];
   const POP_SOUND = { '💖': 'heart', '💧': 'splash', '⛏️': 'dig', '🐛': 'bug', '✨': 'sparkle', '🌱': 'plant' };
-  function pop(ch, x, z, y = 1.2, size = 0.8) {
-    if (POP_SOUND[ch]) Sound.play(POP_SOUND[ch]);
+  function pop(ch, x, z, y = 1.2, size = 0.8, quiet = false) {
+    if (POP_SOUND[ch] && !quiet) Sound.play(POP_SOUND[ch]);
     const s = makeEmojiSprite(ch, size);
     s.position.set(x, y, z);
     scene.add(s);
@@ -1831,7 +1921,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const p = pops[i]; p.t += dt;
       p.s.position.y = p.y + p.t * 0.9;
       p.s.material.opacity = Math.max(0, 1 - p.t / 1.1);
-      if (p.t > 1.1) { scene.remove(p.s); pops.splice(i, 1); }
+      if (p.t > 1.1) { scene.remove(p.s); p.s.material.map.dispose(); p.s.material.dispose(); pops.splice(i, 1); }
     }
   }
   function setHeroVisible(v) { actors.hero.root.visible = v; }
@@ -1944,7 +2034,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     updateManualMove(dt);
     updateActor(actors.hero, dt);
     updateParty(dt);
-    updateWanderers(dt);
+    DogLife.frame(dt); updateWanderers(dt);
+    if (area === 'farm') updateLifeFx(dt);
     fadeTrees(dt);
     if (area === 'village') {
       const tn = performance.now() / 1000, idle = [0, 1, 0, 2];
@@ -2010,7 +2101,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
   return { stats, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
-    canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogPos, dogJump, dogFace,
+    canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,
     get farmTiles() { return farmTiles; }, fieldDist,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },

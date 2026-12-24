@@ -110,10 +110,11 @@ const Game = (() => {
   // ---------- IndexedDB 鏡像：每次存檔同步寫一份；讀檔時兩邊擇新，互為備援 ----------
   let db = null, idbRec = null;
   const idbOpen = () => new Promise(res => {
+    setTimeout(() => res(null), 3000);      // 有些內嵌環境不會回應，別讓遊戲卡在載入
     try { const r = indexedDB.open('dog_story_save', 1); r.onupgradeneeded = () => r.result.createObjectStore('save'); r.onsuccess = () => res(r.result); r.onerror = r.onblocked = () => res(null); }
     catch (e) { res(null); }
   });
-  const idbGet = () => new Promise(res => { try { const q = db.transaction('save').objectStore('save').get(C.SAVE_KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
+  const idbGet = () => new Promise(res => { setTimeout(() => res(null), 3000); try { const q = db.transaction('save').objectStore('save').get(C.SAVE_KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
   function mirror(raw, ts) { if (!db) return; try { db.transaction('save', 'readwrite').objectStore('save').put({ raw, ts }, C.SAVE_KEY); } catch (e) { /* 鏡像失敗不影響遊戲 */ } }
   // 開遊戲前先呼叫（在 init 之前）：開 IndexedDB、讀鏡像，並向瀏覽器要求「永久儲存」避免被自動清除
   async function prime() {

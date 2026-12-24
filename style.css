@@ -266,3 +266,54 @@ body.touch #actions button.sleep { grid-column: 1 / -1; }
 .wd-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 12px; color: #6a553a; } .wd-txt b { font-size: 14px; color: #4a3822; }
 .wd-card button { border: 0; border-radius: 10px; padding: 8px 12px; background: #7a5232; color: #fff6e0; font-weight: 600; flex: none; } .wd-card button:disabled { background: #cdbd9a; }
 body.touch .wd-card button { min-height: 42px; }
+
+/* ---- 夜間互動（拖曳版） ---- */
+.care2 { width: min(780px, calc(94vw - 64px)); min-width: 0; text-align: left; }      /* 94vw 是面板上限，要扣掉左右內距和捲軸，手機右邊才不會被切掉 */
+.care2 h2 { text-align: center; }
+.care2 .care-tabs { justify-content: center; }
+.care-main { display: flex; gap: 16px; align-items: stretch; }
+.care-left { flex: 1 1 52%; min-width: 0; text-align: center; }
+.care-right { flex: 1 1 48%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.care-dog { position: relative; width: min(300px, 100%); aspect-ratio: 1; margin: 0 auto; border-radius: 20px; background: radial-gradient(circle at 50% 60%, #ffe9b8, #f3d9a0 70%); border: 3px dashed transparent; transition: border-color .15s, transform .15s; touch-action: none; }
+.care-dog.hover { border-color: #ff9e3d; transform: scale(1.03); }
+.care-dog-img { width: 100%; height: 100%; display: block; image-rendering: auto; pointer-events: none; }
+.care-dog.play .care-dog-img { animation: care-bounce .4s ease-in-out infinite; }
+.care-dog.happy .care-dog-img { animation: care-wiggle .25s ease-in-out infinite; }
+.care-dog.eat .care-dog-img { animation: care-chew .28s ease-in-out infinite; transform-origin: 60% 92%; }
+.care-dog.belly .care-dog-img { animation: care-belly .5s ease-in-out infinite; transform-origin: 50% 60%; }
+@keyframes care-bounce { 0%,100% { transform: translateY(0) scale(1,1); } 50% { transform: translateY(-14%) scale(.96,1.05); } }
+@keyframes care-wiggle { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-2%); } }
+@keyframes care-chew { 0%,100% { transform: rotate(14deg) translate(4%,10%) scale(1,1); } 50% { transform: rotate(18deg) translate(5%,12%) scale(1.04,.94); } }
+@keyframes care-belly { 0%,100% { transform: scaleY(-1) translateY(-6%) rotate(-5deg); } 50% { transform: scaleY(-1) translateY(-6%) rotate(5deg); } }
+.care-dog.belly::after { content: '💗'; position: absolute; right: 8%; top: 8%; font-size: 30px; animation: care-float 1s ease-out infinite; pointer-events: none; }
+
+.care-bowl .ico { width: 58px; height: 58px; margin: 0; } .care-toy .ico { width: 52px; height: 52px; margin: 0; }
+.care-bowl { position: absolute; left: 62%; bottom: 3%; font-size: 40px; pointer-events: none; }
+.care-crumb { position: absolute; bottom: 22%; font-size: 16px; color: #b9772e; pointer-events: none; animation: care-crumb .7s ease-out forwards; }
+@keyframes care-crumb { from { transform: translate(0,0); opacity: 1; } to { transform: translate(16px,-26px); opacity: 0; } }
+.care-say { position: absolute; left: 58%; top: 18%; font-size: 15px; font-weight: 700; background: #fff; border-radius: 10px; padding: 2px 8px; pointer-events: none; animation: care-float 1.2s ease-out forwards; }
+.care-heart { position: absolute; font-size: 28px; pointer-events: none; animation: care-float 1.4s ease-out forwards; }
+@keyframes care-float { from { transform: translateY(0) scale(.6); opacity: 1; } to { transform: translateY(-90px) scale(1.2); opacity: 0; } }
+.care-toy { position: absolute; font-size: 44px; pointer-events: none; left: 50%; top: 50%; animation: care-orbit 1s linear infinite; }
+@keyframes care-orbit { 0% { transform: translate(-110px,-20px) rotate(0); } 25% { transform: translate(0,-120px) rotate(180deg); } 50% { transform: translate(110px,-20px) rotate(360deg); } 75% { transform: translate(0,40px) rotate(540deg); } 100% { transform: translate(-110px,-20px) rotate(720deg); } }
+.care-food { position: absolute; font-size: 44px; pointer-events: none; left: 55%; top: 55%; animation: care-eat .55s ease-in forwards; }
+.care-food img { width: 44px; height: 44px; }
+@keyframes care-eat { from { transform: translate(-50%,-110px) scale(1); } 80% { transform: translate(15%,70px) scale(.8); opacity: 1; } to { transform: translate(15%,80px) scale(.1); opacity: 0; } }
+.care-cap { font-size: 12px; opacity: .7; }
+.care-h { font-weight: 700; font-size: 14px; margin-top: 4px; }
+.care-foods { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+.care-item { display: flex; align-items: center; gap: 6px; background: #ffe7a8; border-radius: 12px; padding: 6px 10px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; min-height: 44px; }
+.care-item:active, .care-item.dragging { cursor: grabbing; filter: brightness(1.08); }
+.care-item.dragging { opacity: .5; }
+.care-item .ci-ico { font-size: 26px; line-height: 1; } .care-item .ci-ico img { width: 30px; height: 30px; vertical-align: middle; }
+.care-item .ci-t { font-size: 13px; font-weight: 600; } .care-item .ci-t img { width: 16px; height: 16px; }
+.care-item.hand { background: #ffd0dc; }
+.drag-ghost { position: fixed; z-index: 99; pointer-events: none; transform: translate(-50%,-60%) scale(1.25); font-size: 40px; filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)); }
+.drag-ghost img { width: 46px; height: 46px; }
+@media (max-width: 640px) {
+  .care-main { flex-direction: column; align-items: center; gap: 8px; }
+  .care-left, .care-right { flex: none; width: 100%; }
+  .care2 { width: calc(94vw - 28px); }
+  .care-dog { width: min(220px, 60vw); }
+  .care-foods { max-height: 120px; }
+}

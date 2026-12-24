@@ -23,7 +23,7 @@ const Outfits = (() => {
   const sheet = id => 'outfit_' + id;
   const ensure = s => { const w = s.wardrobe = s.wardrobe || {}; if (!w.sel) w.sel = 'auto'; if (!w.owned) w.owned = {}; return w; };
   const legendCount = s => DOGS.filter(d => d.legend && Dogs.owned(s, d.id)).length;
-  const unlocked = (s, o) => o.kind === 'season' || ((o.kind === 'fish' || o.kind === 'gem') && !!ensure(s).owned[o.id]) || (o.kind === 'dog' && legendCount(s) >= o.need);
+  const unlocked = (s, o) => o.kind === 'season' || ((o.kind === 'fish' || o.kind === 'gem') && !!ensure(s).owned[o.id]) || (o.kind === 'dog' && (legendCount(s) >= o.need || !!ensure(s).owned[o.id]));   // owned[id]：開發者模式可直接解鎖
   const ofSeason = s => OUTFITS.find(o => o.kind === 'season' && o.season === Game.seasonIndex(s));
   function current(s) {
     const w = ensure(s), pick = OUTFIT_BY_ID[w.sel];

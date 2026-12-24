@@ -30,7 +30,7 @@ const DogUI = (() => {
       const box = el('div', 'enc');
       box.appendChild(el('h2', '', '✨ 發現野生小狗！'));
       const t = thumb(def.id, 140, 2, extras.shiny); t.className = 'enc-dog'; box.appendChild(t);
-      box.appendChild(el('div', 'enc-name', (extras.shiny ? '✨異色　' : '') + (def.legend ? '⭐ 傳奇犬　' : '') + def.name));
+      box.appendChild(el('div', 'enc-name', (Dogs.isShiny(extras) ? '✨異色　' : '') + (def.legend ? '⭐ 傳奇犬　' : '') + def.name));
       if (extras.trait) box.appendChild(el('div', 'enc-sub', `性格：${TRAITS[extras.trait].icon}${TRAITS[extras.trait].name}（${TRAITS[extras.trait].desc}）`));
       box.appendChild(el('div', 'enc-sub', `${SEASON_ICON[def.season]}　${TRIGGER_NAMES[def.trigger]}時出現`));
       box.appendChild(el('div', 'enc-sub', statText(def.stats)));
@@ -93,23 +93,112 @@ const DogUI = (() => {
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
   }
 
-  // ---------- 夜間陪伴面板 ----------
-  // 每次互動花 1 小時；onSpent 由外部呼叫 Game.spendHours。回傳 Promise，面板關閉或時間用完時 resolve。
+  // ---------- 夜間陪伴面板（拖曳版） ----------
+  // 左邊小狗大圖，右邊玩具／食物／手掌：把東西拖到小狗身上放開 = 互動。滑鼠與手機觸控都用 Pointer Events。
+  // 規則不變：玩球與餵食每次 -1 小時、受每日信賴度上限；摸摸免費（每隻每晚第一次加信賴度）。
+  // 專屬動作圖：art_drop/dog_<小狗id>_eat.png（吃東西）、dog_<小狗id>_belly.png（翻肚子），真透明 PNG、橫排 2 格（每格正方形）。
+  // 原圖很大，不直接讀：放好後執行 python3 tools/build_night.py . 壓成 js/art/night-<小狗id>.js，由 Art.needNight 載入。沒有就用 CSS 近似動作。
+  const POSE_FRAMES = 2, poseCache = {};
+  const loadPoses = id => Art.needNight(id).then(o => { for (const p in o) poseCache[id + '_' + p] = o[p]; });
+  const poseImg = (id, pose) => poseCache[id + '_' + pose] || null;
+
+  function dogCanvas(id, size, shiny) {
+    const c = document.createElement('canvas'); c.width = c.height = size; c.className = 'care-dog-img';
+    let frame = 0, pose = null;
+    const draw = () => {
+      const g = c.getContext('2d'); g.clearRect(0, 0, size, size);
+      const pi = pose && poseImg(id, pose);
+      c.style.filter = (pi && shiny && CONFIG.SHINY_ENABLED) ? 'hue-rotate(150deg)' : '';      // 專屬動作圖用 CSS 變成異色（一般三格圖已在 Assets 裡變色，不能再疊一次）
+      if (pi) { const fw = pi.naturalWidth / POSE_FRAMES, f = Math.min(frame, POSE_FRAMES - 1); g.drawImage(pi, f * fw, 0, fw, pi.naturalHeight, 0, 0, size, size); return; }
+      const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames;
+      g.drawImage(sh.source, Math.min(frame, sh.frames - 1) * fw, 0, fw, sh.source.height, 0, 0, size, size);
+    };
+    c.setFrame = f => { frame = f; if (Art.dogReady(id)) draw(); };
+    c.setPose = (p, f = 0) => { pose = p; c.setFrame(f); };            // p = 'eat' / 'belly' / null（回到一般三格）
+    c.hasPose = p => !!poseImg(id, p);
+    loadPoses(id);
+    if (Art.dogReady(id)) draw(); else Art.needDog(id).then(ok => { if (ok) draw(); });
+    return c;
+  }
+
   function care(startId) {
     return new Promise(res => {
       const s = Game.s;
       if (!s.dogs.length) { UI.toast('還沒有小狗可以陪伴，白天去遇見牠們吧'); res(); return; }
-      let sel = (startId && Dogs.owned(s, startId)) ? startId : (s.activeDogId || s.dogs[0].id), mode = 'main';
-      const finish = () => { close(); res(); };
+      let sel = (startId && Dogs.owned(s, startId)) ? startId : (s.activeDogId || s.dogs[0].id);
+      let busy = false, dogWrap = null, dogImg = null, stats = null, alive = true;
+      const finish = () => { alive = false; close(); res(); };
+      const wait = ms => new Promise(r => setTimeout(r, ms));
 
-      async function interact(kind, feed) {
+      function hearts(n, spread = 1) {
+        if (!dogWrap) return;
+        for (let i = 0; i < n; i++) {
+          const h = el('span', 'care-heart', ['💖', '💗', '💕'][i % 3]);
+          h.style.left = (50 + (Math.random() - .5) * 60 * spread) + '%'; h.style.top = (25 + Math.random() * 25) + '%';
+          h.style.animationDelay = (i * 0.12) + 's';
+          dogWrap.appendChild(h); setTimeout(() => h.remove(), 1500 + i * 120);
+        }
+      }
+      function refreshStats() {
+        if (!stats) return;
         const d = Dogs.owned(s, sel);
+        stats.bar.style.width = d.trust + '%';
+        stats.txt.textContent = `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`;
+      }
+
+      // 玩玩具：跳動 + 玩具繞圈 + 愛心
+      async function animPlay(icon) {
+        const toy = el('span', 'care-toy', icon); dogWrap.appendChild(toy);
+        dogWrap.classList.add('play');
+        for (let i = 0; i < 8; i++) { dogImg.setFrame(i % 2 ? 2 : 1); if (i % 3 === 0) hearts(1); await wait(200); }
+        dogWrap.classList.remove('play'); toy.remove(); dogImg.setFrame(0);
+      }
+      // 吃東西：食物落進碗裡 → 低頭咀嚼（有專屬圖就換圖）→ 碎屑與愛心
+      async function animEat(iconHtml) {
+        const wrap = dogWrap, img = dogImg;
+        const art = img.hasPose('eat');
+        const bowl = el('span', 'care-bowl' + (art ? ' art' : ''), '[[farm_dog_bowl|🥣]]'); wrap.appendChild(bowl);
+        const food = el('span', 'care-food' + (art ? ' art' : '')); food.innerHTML = iconHtml; wrap.appendChild(food);
+        await wait(550);
+        food.remove();
+        const own = img.hasPose('eat');
+        wrap.classList.add(own ? 'eat-art' : 'eat');
+        if (own) img.setPose('eat', 0);
+        for (let i = 0; i < 8; i++) {
+          if (own) img.setPose('eat', i % 2);
+          const cr = el('span', 'care-crumb', i % 2 ? '✦' : '·'); cr.style.left = (art ? 74 + Math.random() * 16 : 46 + Math.random() * 22) + '%'; if (art) cr.style.bottom = '16%'; wrap.appendChild(cr); setTimeout(() => cr.remove(), 700);
+          if (i === 1 || i === 5) { const w = el('span', 'care-say', '嚼嚼♪'); wrap.appendChild(w); setTimeout(() => w.remove(), 1200); }
+          await wait(280);
+        }
+        hearts(3);
+        wrap.classList.remove('eat', 'eat-art'); bowl.remove(); img.setPose(null, 0); await wait(300);
+      }
+      // 翻肚子：滑夠久之後翻過來露出肚子，放開手 1.4 秒後恢復
+      let bellyOn = false, bellyTimer = 0;
+      function bellyUp() {
+        if (bellyOn || !dogWrap) return; bellyOn = true;
+        const wrap = dogWrap, img = dogImg;
+        const own = img.hasPose('belly'); let f = 0;
+        wrap.classList.add(own ? 'belly-art' : 'belly');
+        if (own) { img.setPose('belly', 0); wrap._bt = setInterval(() => img.setPose('belly', f++ % 2), 350); }
+        hearts(4); Sound.play('bark'); UI.toast('🤚 翻肚子了！好開心～');
+        wrap._bellyEnd = () => { clearInterval(wrap._bt); wrap.classList.remove('belly', 'belly-art'); img.setPose(null, 0); bellyOn = false; };
+      }
+      function bellyDown() {
+        const wrap = dogWrap; if (!wrap || !bellyOn) return;
+        clearTimeout(bellyTimer); bellyTimer = setTimeout(() => { if (wrap._bellyEnd) wrap._bellyEnd(); }, 1400);
+      }
+
+      async function interact(kind, feed, iconHtml) {
+        const d = Dogs.owned(s, sel);
+        if (busy) return;
         if (!Game.canSpend()) { UI.toast('時間不夠了'); return; }
         let gain = 0, ignore = false, msg = '';
         if (kind === 'play') gain = DOG_RULES.PLAY, msg = '🎾 一起玩球！';
         if (kind === 'feed') { gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)); ignore = !!feed.ignoreCap; msg = `🍖 吃了${feed.label}！`; }
         if (!ignore && Dogs.remainingToday(s, sel) <= 0) { UI.toast('今天已經玩得很開心了，明天再來吧'); return; }
         if (d.trust >= 100) { UI.toast('信賴度已滿！'); return; }
+        busy = true;
         if (kind === 'feed') { s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key]; }
         const before = Math.floor(d.trust / 10);
         const g = Dogs.gainTrust(s, sel, gain, ignore);
@@ -117,44 +206,109 @@ const DogUI = (() => {
         const p = World.dogPos(sel);
         World.dogJump(sel, 1.6); Sound.play('bark');
         World.pop('💖', p.x, p.z, 1.6, 0.8);
-        World.pop('💖', p.x + 0.4, p.z, 1.3, 0.55);
         const up = Math.floor(d.trust / 10) > before;
         UI.toast(`${msg} 信賴度 +${g}` + (up ? '　✨ 能力提升了！' : ''));
+        refreshStats();
+        if (kind === 'play') await animPlay('🎾'); else await animEat(iconHtml);
+        if (!alive) return;
         Game.spendHours();
         Game.emit('inv');
+        busy = false;
         if (Game.s.hour >= CONFIG.DAY_END) return finish();
-        mode = 'main'; render();
+        render();
+      }
+
+      // 拖曳：node 被拖到小狗身上放開才算。hand=true 時改成「在小狗身上來回滑動」
+      function makeDrag(node, iconHtml, opts) {
+        node.style.touchAction = 'none';
+        node.addEventListener('pointerdown', e => {
+          if (busy || (e.button && e.button !== 0)) return;
+          e.preventDefault();
+          const ghost = el('div', 'drag-ghost'); ghost.innerHTML = iconHtml; document.body.appendChild(ghost);
+          const place = ev => { ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; };
+          const over = ev => { const r = dogWrap.getBoundingClientRect(); return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; };
+          place(e); node.classList.add('dragging');
+          try { node.setPointerCapture(e.pointerId); } catch (_) {}
+          let last = { x: e.clientX, y: e.clientY }, rub = 0, patted = false, nextHeart = 70;
+          const move = ev => {
+            place(ev);
+            const inside = over(ev);
+            dogWrap.classList.toggle('hover', inside);
+            if (opts.hand && inside) {
+              rub += Math.hypot(ev.clientX - last.x, ev.clientY - last.y);
+              dogWrap.classList.add('happy');
+              if (rub >= nextHeart) { nextHeart += 70; hearts(1, .7); }
+              if (rub >= 240 && !patted) { patted = true; pat(sel, refreshStats); }
+              if (rub >= 420) { clearTimeout(bellyTimer); bellyUp(); }
+            } else if (opts.hand) dogWrap.classList.remove('happy');
+            last = { x: ev.clientX, y: ev.clientY };
+          };
+          const end = ev => {
+            node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', cancel);
+            ghost.remove(); node.classList.remove('dragging'); dogWrap.classList.remove('hover', 'happy'); if (opts.hand) bellyDown();
+            return ev;
+          };
+          const up = ev => {
+            end(ev);
+            if (opts.hand) { if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
+            if (over(ev)) opts.drop(); else if (opts.hint) UI.toast(opts.hint);
+          };
+          const cancel = ev => end(ev);
+          node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel);
+        });
       }
 
       function render() {
+        bellyOn = false; clearTimeout(bellyTimer);
         const d = Dogs.owned(s, sel), def = DOG_BY_ID[sel];
-        const box = el('div', 'care');
-        box.appendChild(el('h2', '', '🐶 陪伴小狗　' + Game.clockText()));
+        const box = el('div', 'care care2');
+        box.appendChild(el('h2', '', '🌙 互動時間　' + Game.clockText()));
         const tabs = el('div', 'care-tabs');
         s.dogs.forEach(x => {
           const b = el('button', x.id === sel ? 'on' : ''); b.appendChild(thumb(x.id, 44, 0, x.shiny));
-          b.title = DOG_BY_ID[x.id].name; b.onclick = () => { sel = x.id; mode = 'main'; render(); };
+          b.title = DOG_BY_ID[x.id].name; b.onclick = () => { if (busy) return; sel = x.id; render(); };
           tabs.appendChild(b);
         });
         box.appendChild(tabs);
-        box.appendChild(el('div', 'enc-name', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name));
-        box.appendChild(el('div', 'sub', `性格：${Dogs.traitText(d)}　${TRAITS[d.trait] ? TRAITS[d.trait].desc : ''}`));
-        const bar = el('div', 'trust big'); const f = el('i'); f.style.width = d.trust + '%'; bar.appendChild(f); box.appendChild(bar);
-        box.appendChild(el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`));
-        box.appendChild(el('div', 'sub', statText(Dogs.stats(s, sel))));
-        const row = el('div', 'care-row');
-        if (mode === 'main') {
-          [['🎾 玩球', () => interact('play')], ['🍖 餵食', () => { mode = 'feed'; render(); }], ['🤚 摸摸（免費）', () => pat(sel, render), true]].forEach(([t, fn, free]) => {
-            const b = el('button', '', free ? t : t + ' -1h'); b.disabled = !free && !Game.canSpend(); b.onclick = fn; row.appendChild(b);
-          });
-        } else {
-          const opts = Dogs.feedOptions(s, sel);
-          if (!opts.length) row.appendChild(el('div', 'sub', '背包裡沒有可以餵的東西（作物、魚、野味、山產）'));
-          opts.forEach(o => { const b = el('button', '', `${o.label} × ${o.n}（+${o.gain}）`); b.onclick = () => interact('feed', o); row.appendChild(b); });
-          const back = el('button', 'cancel', '返回'); back.onclick = () => { mode = 'main'; render(); }; row.appendChild(back);
-        }
-        box.appendChild(row);
-        const c = el('button', 'ok', '結束陪伴'); c.onclick = finish; box.appendChild(c);
+        const main = el('div', 'care-main');
+        // 左：小狗大圖
+        const left = el('div', 'care-left');
+        dogWrap = el('div', 'care-dog'); dogImg = dogCanvas(sel, 300, d.shiny); dogWrap.appendChild(dogImg);
+        left.appendChild(dogWrap);
+        left.appendChild(el('div', 'enc-name', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name));
+        left.appendChild(el('div', 'sub', `性格：${Dogs.traitText(d)}　${TRAITS[d.trait] ? TRAITS[d.trait].desc : ''}`));
+        const bar = el('div', 'trust big'); const f = el('i'); f.style.width = d.trust + '%'; bar.appendChild(f); left.appendChild(bar);
+        const txt = el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`); left.appendChild(txt);
+        stats = { bar: f, txt };
+        main.appendChild(left);
+        // 右：玩具 / 食物 / 手掌
+        const right = el('div', 'care-right');
+        right.appendChild(el('div', 'care-cap', '把東西拖到小狗身上放開（玩具、餵食各 -1 小時）'));
+        right.appendChild(el('div', 'care-h', '🧸 玩具'));
+        const toy = el('div', 'care-item'); toy.innerHTML = '<span class="ci-ico">🎾</span><span class="ci-t">球　-1h</span>'; Art.dress(toy);
+        makeDrag(toy, toy.firstChild.innerHTML, { drop: () => interact('play'), hint: '把球拖到小狗身上放開' });
+        right.appendChild(toy);
+        right.appendChild(el('div', 'care-h', '🍖 食物'));
+        const foods = el('div', 'care-foods');
+        const opts = Dogs.feedOptions(s, sel);
+        if (!opts.length) foods.appendChild(el('div', 'sub', '背包裡沒有可以餵的東西（作物、魚、野味、山產）'));
+        opts.forEach(o => {
+          const it = el('div', 'care-item');
+          const ico = el('span', 'ci-ico'); const m = /^(.*?)\s(.*)$/.exec(o.label);
+          Art.fill(ico, m ? m[1] : o.label);
+          const t = el('span', 'ci-t'); Art.fill(t, `${m ? m[2] : ''} ×${o.n}（+${o.gain}）`);
+          it.appendChild(ico); it.appendChild(t);
+          makeDrag(it, ico.innerHTML, { drop: () => interact('feed', o, ico.innerHTML), hint: '把食物拖到小狗身上放開' });
+          foods.appendChild(it);
+        });
+        right.appendChild(foods);
+        right.appendChild(el('div', 'care-h', '🤚 撫摸（免費）'));
+        const hand = el('div', 'care-item hand'); hand.innerHTML = '<span class="ci-ico">🤚</span><span class="ci-t">拖到小狗身上來回滑動</span>'; Art.dress(hand);
+        makeDrag(hand, hand.firstChild.innerHTML, { hand: true });
+        right.appendChild(hand);
+        main.appendChild(right);
+        box.appendChild(main);
+        const c = el('button', 'ok', '結束陪伴'); c.onclick = () => { if (!busy) finish(); }; box.appendChild(c);
         open(box);
       }
       render();
@@ -188,7 +342,7 @@ const DogUI = (() => {
         };
         row.appendChild(pb);
         if (Game.isNight()) {
-          const cb = el('button', '', '🌙 陪伴牠（玩球、餵食）'); cb.onclick = () => finish('care'); row.appendChild(cb);
+          const cb = el('button', '', '🌙 陪伴牠（拖玩具、餵食）'); cb.onclick = () => finish('care'); row.appendChild(cb);
         }
         box.appendChild(row);
         const c = el('button', 'ok', '關閉'); c.onclick = () => finish(null); box.appendChild(c);
