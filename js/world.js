@@ -1173,10 +1173,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   // ---------- 鏡頭與地圖切換 ----------
   function focusTarget() {                       // 跟著主角；靠近邊界時提早停下，不會照到樹林外面
-    const h = actors.hero.root.position, b = areas[area].bounds, m = 5;
+    const h = actors.hero.root.position, b = areas[area].bounds, m = Math.min(5, viewMin * viewMin * 0.0425);   // 拉得很近時要貼著主角，否則主角會跑出畫面
     const t = V3(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
     if (area === 'forest') {                     // 走近水潭時，鏡頭往瀑布帶，讓整座瀑布入鏡
-      const d = Math.hypot(h.x - FO.x, h.z - FO.z + 15), k = clamp((17 - d) / 8, 0, 1);
+      const d = Math.hypot(h.x - FO.x, h.z - FO.z + 15), k = clamp((17 - d) / 8, 0, 1) * clamp((viewMin - 6) / 4.8, 0, 1);
       t.lerp(V3(FO.x - 0.5, 0, FO.z - 18.5), 0.62 * k * k * (3 - 2 * k));
     }
     return t;
@@ -1583,49 +1583,50 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 成犬肩高（cm）、走路第一格的肩線高度（基準格高 120px，已含 poseK）。
   // 衣帽與耳尖不算肩高。傳說犬依外形配對，來源和配對見 DOG_SIZE.md。
+  // [犬種肩高 cm, 走路圖肩高 px, 放大倍率]：照真實比例小型犬在手機上太小，52 cm 以下的另外放大（最多 2 倍，身高不超過大型犬）；大型犬不寫倍率
   const dogMeasurements = {
-    shiba_sakura: [38, 58], // 櫻花柴犬
-    corgi_straw: [27.5, 50], // 草帽柯基
-    poodle_wreath: [31.5, 52], // 花環貴賓
+    shiba_sakura: [38, 58, 1.32], // 櫻花柴犬
+    corgi_straw: [27.5, 50, 1.46], // 草帽柯基
+    poodle_wreath: [31.5, 52, 1.38], // 花環貴賓
     retriever_sun: [56, 50], // 向日葵黃金獵犬
     collie_basket: [52, 55], // 竹簍邊境牧羊犬
     akita_leaf: [64, 54], // 楓葉秋田犬
     husky_scarf: [55, 50], // 紅圍巾哈士奇
     samoyed_snow: [55, 61], // 雪球薩摩耶
-    bichon_clover: [27, 46], // 幸運草比熊
-    shiba_bandana: [38, 54], // 頭巾柴犬
-    beagle_spring: [36.5, 47], // 春日米格魯
-    dachshund_spring: [21.6, 39], // 春日臘腸犬
-    maltese_spring: [22, 47], // 春日瑪爾濟斯
-    pomeranian_spring: [21, 51], // 春日博美
-    bichon_strawberry: [27, 50], // 草莓比熊
-    maltese_strawberry: [22, 48], // 草莓瑪爾濟斯
-    pug_bee: [29.2, 49], // 小蜜蜂巴哥
-    jrt_sailor: [27.5, 54], // 水手傑克羅素
-    frenchie_goggles: [29.5, 48], // 護目鏡法鬥
-    corgi_watermelon: [27.5, 48], // 西瓜柯基
-    beagle_acorn: [36.5, 49], // 橡果米格魯
+    bichon_clover: [27, 46, 1.40], // 幸運草比熊
+    shiba_bandana: [38, 54, 1.21], // 頭巾柴犬
+    beagle_spring: [36.5, 47, 1.25], // 春日米格魯
+    dachshund_spring: [21.6, 39, 1.64], // 春日臘腸犬
+    maltese_spring: [22, 47, 1.63], // 春日瑪爾濟斯
+    pomeranian_spring: [21, 51, 1.90], // 春日博美
+    bichon_strawberry: [27, 50, 1.49], // 草莓比熊
+    maltese_strawberry: [22, 48, 1.85], // 草莓瑪爾濟斯
+    pug_bee: [29.2, 49, 1.32], // 小蜜蜂巴哥
+    jrt_sailor: [27.5, 54, 1.63], // 水手傑克羅素
+    frenchie_goggles: [29.5, 48, 1.22], // 護目鏡法鬥
+    corgi_watermelon: [27.5, 48, 1.38], // 西瓜柯基
+    beagle_acorn: [36.5, 49, 1.21], // 橡果米格魯
     bernese_barrel: [64, 62], // 酒桶伯恩山
-    cavalier_beret: [31.8, 46], // 貝雷帽騎士查理王
-    pomeranian_pinecone: [21, 56], // 松果博美
-    pomeranian_xmas: [21, 51], // 聖誕博美
-    schnauzer_earmuff: [32.5, 52], // 耳罩迷你雪納瑞
-    dachshund_plaid: [21.6, 40], // 格紋臘腸犬
+    cavalier_beret: [31.8, 46, 1.23], // 貝雷帽騎士查理王
+    pomeranian_pinecone: [21, 56, 2.00], // 松果博美
+    pomeranian_xmas: [21, 51, 1.97], // 聖誕博美
+    schnauzer_earmuff: [32.5, 52, 1.34], // 耳罩迷你雪納瑞
+    dachshund_plaid: [21.6, 40, 1.70], // 格紋臘腸犬
     rainbow_hound: [56, 49], // ⭐ 彩虹獵犬
     moon_dog: [55, 46], // ⭐ 月光犬
     thunder_wolf: [64, 52], // ⭐ 雷霆狼犬
     deer_forest: [52, 51], // ⭐ 森林鹿靈犬
-    unicorn_crystal: [31.5, 53], // ⭐ 水晶獨角獸犬
+    unicorn_crystal: [31.5, 53, 1.42], // ⭐ 水晶獨角獸犬
     clockwork_astral: [52, 52], // ⭐ 星軌發條犬
     qilin_crimson: [64, 51], // ⭐ 赤紅麒麟犬
-    fox_three: [38, 52], // ⭐ 三尾狐犬
+    fox_three: [38, 52, 1.15], // ⭐ 三尾狐犬
   };
   function dogActorHeight(id) {
     const pair = dogMeasurements[id];
     if (!pair) return 1.15;
-    const [cm, shoulderPx] = pair;
+    const [cm, shoulderPx, k = 1] = pair;
     // 每公分肩高換算為 0.018 場景單位。makeActor 另乘小狗圖的 1.45 留白補償。
-    return cm * 0.018 * 120 / (shoulderPx * 1.45);
+    return cm * k * 0.018 * 120 / (shoulderPx * 1.45);
   }
   function syncDogs(s) {
     for (const id in dogActors) DogLife.end(dogActors[id]);
@@ -1935,15 +1936,29 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   // ---------- 初始化 / 主迴圈 ----------
   let zoom = 1;                                  // 滑鼠滾輪縮放（0.7 最近 ~ 1.35 最遠）
-  function setZoom(z) { zoom = clamp(z, 0.7, 1.35); resize(); }
+  // 手機改用「一個場景單位占幾像素」記遠近，直拿橫拿、不同大小的螢幕看到的狗一樣大
+  const TOUCH_FAR = 1.35, nearPx = h => Math.min(110, h / 5.2);   // 最近 110 像素（比電腦最近的 90 再近一點），但畫面至少要裝得下主角全身（橫拿）；最遠和電腦一樣
+  let touchPx = 0, viewMin = 12;                  // touchPx 0＝電腦；viewMin＝畫面短邊涵蓋幾個場景單位
+  const fullView = () => { const a = container.clientWidth / container.clientHeight; return (area === 'village' ? 17.5 : 15.5) * Math.max(1, 1.5 / a); };   // 縮放 1 時畫面高度涵蓋的場景單位
+  // 場景座標 → 畫面像素；top＝高 hgt 的東西頂端在哪（測試用）
+  function toScreen(p, hgt = 1.6) { const r = renderer.domElement.getBoundingClientRect(), a = V3(p.x, 0, p.z).project(camera), y = v => r.top + (1 - v) / 2 * r.height; return { x: r.left + (a.x + 1) / 2 * r.width, y: y(a.y), top: y(a.y + 2 * hgt / viewSize) }; }
+  function setTouchScale(px) { touchPx = px; resize(); }
+  function setZoom(z) {
+    if (touchPx) { const h = container.clientHeight, f = fullView(); touchPx = h / f / clamp(z, h / f / nearPx(h), TOUCH_FAR); }
+    else zoom = clamp(z, 0.7, 1.35);
+    resize();
+  }
   function resize() {
     if (!renderer) return;
     const w = container.clientWidth, h = container.clientHeight;
     renderer.setSize(w, h);
-    const aspect = w / h, base = (area === 'village' ? 17.5 : 15.5) * zoom;
-    viewSize = aspect >= 1.5 ? base : base * (1.5 / aspect); groundFar.value = clamp((zoom - 0.7) / 0.65, 0, 1);
+    if (!w || !h) return;
+    const aspect = w / h, f = fullView();
+    if (touchPx) zoom = clamp(h / f / touchPx, h / f / nearPx(h), TOUCH_FAR);
+    viewSize = f * zoom; viewMin = Math.min(viewSize, viewSize * aspect); groundFar.value = clamp((zoom - 0.7) / 0.65, 0, 1);
     camera.left = -viewSize * aspect / 2; camera.right = viewSize * aspect / 2;
-    camera.top = viewSize / 2; camera.bottom = -viewSize / 2;
+    const up = Math.max(0, (10.85 - viewSize) * 0.336);  // 主角原本在畫面中心上方約 2 單位，拉近後要把鏡頭往上帶，免得被切到
+    camera.top = viewSize / 2 + up; camera.bottom = -viewSize / 2 + up;
     camera.updateProjectionMatrix();
   }
 
@@ -2099,7 +2114,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
-  return { stats, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+  return { stats, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,

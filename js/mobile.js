@@ -51,11 +51,11 @@ const Mobile = (() => {
 
   // 單指點地面：走過去。雙指：縮放
   function gestures() {
-    const g = $('game'), P = new Map(); let d0 = 0, z0 = 1, moved = false, sx = 0, sy = 0;
+    const g = $('game'), P = new Map(); let d0 = 0, z0 = 1, pinched = false, moved = false, sx = 0, sy = 0;
     const dist = () => { const [a, b] = [...P.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
     g.addEventListener('pointerdown', e => { if (!P.size) { moved = false; sx = e.clientX; sy = e.clientY; } P.set(e.pointerId, [e.clientX, e.clientY]); if (P.size === 2) { d0 = dist(); z0 = World.zoom; moved = true; } });
-    window.addEventListener('pointermove', e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]); if (Math.hypot(e.clientX - sx, e.clientY - sy) > 14) moved = true; if (P.size === 2 && d0 > 10) World.setZoom(z0 * d0 / Math.max(dist(), 1)); });
-    ['pointerup', 'pointercancel'].forEach(k => window.addEventListener(k, e => P.delete(e.pointerId)));
+    window.addEventListener('pointermove', e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]); if (Math.hypot(e.clientX - sx, e.clientY - sy) > 14) moved = true; if (P.size === 2 && d0 > 10) { World.setZoom(z0 * d0 / Math.max(dist(), 1)); pinched = true; } });
+    ['pointerup', 'pointercancel'].forEach(k => window.addEventListener(k, e => { P.delete(e.pointerId); if (pinched && P.size < 2) { pinched = false; saveScale(); } }));
     g.addEventListener('click', e => {
       if (moved) { e.stopImmediatePropagation(); return; }
       if (!World.canMove || !World.canMove() || World.pickDog(e.clientX, e.clientY) || (World.area === 'village' && World.pickNpc(e.clientX, e.clientY))) return;
@@ -64,11 +64,16 @@ const Mobile = (() => {
     ['gesturestart', 'contextmenu'].forEach(k => document.addEventListener(k, e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); }));
   }
 
+  // 鏡頭遠近：每個場景單位占幾像素（越大越近），記住玩家上次調的
+  const SCALE = 34, SK = 'farm_touch_scale';
+  function loadScale() { let v = 0; try { v = +localStorage.getItem(SK); } catch (e) { /* 不能讀就用預設 */ } return v >= 5 && v <= 200 ? v : SCALE; }
+  function saveScale() { try { localStorage.setItem(SK, World.touchScale.toFixed(1)); } catch (e) { /* 不能存就算了 */ } }
+
   function init() {
     menu();
     if (!on) { $('btn-full').remove(); return; }
     layout(); stick(); gestures();
-    if (window.innerHeight > window.innerWidth) World.setZoom(0.8);      // 直式畫面窄，預設拉近一點
+    World.setTouchScale(loadScale());
   }
   return { on, init, open, close };
 })();
