@@ -1583,19 +1583,19 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 成犬肩高（cm）、走路第一格的肩線高度（基準格高 120px，已含 poseK）。
   // 衣帽與耳尖不算肩高。傳說犬依外形配對，來源和配對見 DOG_SIZE.md。
-  // [犬種肩高 cm, 走路圖肩高 px, 放大倍率]：照真實比例小型犬在手機上太小，52 cm 以下的另外放大（最多 2 倍，身高不超過大型犬）；大型犬不寫倍率
+  // [犬種肩高 cm, 走路圖肩高 px, 放大倍率]：照真實比例小型犬在手機上太小，所以另外調整，分成小（身高 100～113）、中（122～128）、大（140 以上）三級，見 DOG_SIZE.md；沒寫倍率就是 1
   const dogMeasurements = {
-    shiba_sakura: [38, 58, 1.32], // 櫻花柴犬
+    shiba_sakura: [38, 58, 1.42], // 櫻花柴犬
     corgi_straw: [27.5, 50, 1.46], // 草帽柯基
     poodle_wreath: [31.5, 52, 1.38], // 花環貴賓
     retriever_sun: [56, 50], // 向日葵黃金獵犬
-    collie_basket: [52, 55], // 竹簍邊境牧羊犬
+    collie_basket: [52, 55, 1.13], // 竹簍邊境牧羊犬
     akita_leaf: [64, 54], // 楓葉秋田犬
     husky_scarf: [55, 50], // 紅圍巾哈士奇
-    samoyed_snow: [55, 61], // 雪球薩摩耶
+    samoyed_snow: [55, 61, 1.14], // 雪球薩摩耶
     bichon_clover: [27, 46, 1.40], // 幸運草比熊
-    shiba_bandana: [38, 54, 1.21], // 頭巾柴犬
-    beagle_spring: [36.5, 47, 1.25], // 春日米格魯
+    shiba_bandana: [38, 54, 1.31], // 頭巾柴犬
+    beagle_spring: [36.5, 47, 1.32], // 春日米格魯
     dachshund_spring: [21.6, 39, 1.64], // 春日臘腸犬
     maltese_spring: [22, 47, 1.63], // 春日瑪爾濟斯
     pomeranian_spring: [21, 51, 1.90], // 春日博美
@@ -1605,21 +1605,21 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     jrt_sailor: [27.5, 54, 1.63], // 水手傑克羅素
     frenchie_goggles: [29.5, 48, 1.22], // 護目鏡法鬥
     corgi_watermelon: [27.5, 48, 1.38], // 西瓜柯基
-    beagle_acorn: [36.5, 49, 1.21], // 橡果米格魯
-    bernese_barrel: [64, 62], // 酒桶伯恩山
+    beagle_acorn: [36.5, 49, 1.28], // 橡果米格魯
+    bernese_barrel: [64, 62, 1.14], // 酒桶伯恩山
     cavalier_beret: [31.8, 46, 1.23], // 貝雷帽騎士查理王
     pomeranian_pinecone: [21, 56, 2.00], // 松果博美
     pomeranian_xmas: [21, 51, 1.97], // 聖誕博美
     schnauzer_earmuff: [32.5, 52, 1.34], // 耳罩迷你雪納瑞
     dachshund_plaid: [21.6, 40, 1.70], // 格紋臘腸犬
-    rainbow_hound: [56, 49], // ⭐ 彩虹獵犬
+    rainbow_hound: [56, 49, 1.09], // ⭐ 彩虹獵犬
     moon_dog: [55, 46], // ⭐ 月光犬
     thunder_wolf: [64, 52], // ⭐ 雷霆狼犬
     deer_forest: [52, 51], // ⭐ 森林鹿靈犬
     unicorn_crystal: [31.5, 53, 1.42], // ⭐ 水晶獨角獸犬
-    clockwork_astral: [52, 52], // ⭐ 星軌發條犬
+    clockwork_astral: [52, 52, 1.09], // ⭐ 星軌發條犬
     qilin_crimson: [64, 51], // ⭐ 赤紅麒麟犬
-    fox_three: [38, 52, 1.15], // ⭐ 三尾狐犬
+    fox_three: [38, 52, 1.28], // ⭐ 三尾狐犬
   };
   function dogActorHeight(id) {
     const pair = dogMeasurements[id];
