@@ -102,13 +102,40 @@ const FishGame = (() => {
     box.classList.add('art');
   }
   const SHOW = 260;      // 釣魚犬叫的泡泡留多久（毫秒，之後淡出）
+  // 水裡的特效（fish_fx_*）。畫兩份：一份在判定框底下，一份只在框的內側，所以不會蓋到木框；魚永遠在最上面。
+  // 每種特效都由「已經發生的動作」觸發，不預告裝死的跳開；閃爍消失時只留在消失的那一點，不跟著魚走。
+  function effects(bar, P) {
+    const under = $('fish-fx'), inner = $('fish-fx-in'), top = inner.firstElementChild, live = new Set(); Art.need('ct');
+    const drop = e => { e.n.forEach(x => x.remove()); live.delete(e); };
+    // x 位置 0～1、dx 再偏幾個像素、w 寬（像素）、flip 左右翻、sec 秒（0＝一直留著）、follow 跟著魚、kind 動態
+    function add(code, x, { w = 56, dx = 0, flip = false, sec = 0.45, follow = false, kind = 'pop' } = {}) {
+      const u = Art.icon('fish_fx_' + code); if (!u) return null;
+      const e = { x, dx, sec, follow, t: 0, n: [under, top].map(L => { const im = document.createElement('img'); im.src = u; im.alt = ''; im.className = kind + (flip ? ' flip' : ''); im.style.width = w + 'px'; if (sec) im.style.animationDuration = sec + 's'; im.dataset.fx = code; L.appendChild(im); return im; }) }; live.add(e); return e;
+    }
+    let was = {}, charge = null;
+    return {
+      add, live, clear() { [...live].forEach(drop); charge = null; },
+      frame(st, dt) {
+        const dir = st.target < st.fish ? -1 : 1, go = !!st.m && st.m.at === 'go' && st.fish !== was.fish, now = { style: st.style, go, dir, hidden: st.hidden }, same = was.style === st.style;
+        if (st.cue === 'shake' && !charge) charge = add('charge', st.fish, { w: 74, sec: 0, kind: 'ring' }); else if (st.cue !== 'shake' && charge) { drop(charge); charge = null; }
+        if (same && go && !was.go) { if (st.style === 'dash') add('dash', st.fish, { w: 62, dx: -dir * 46, flip: dir < 0, sec: 0.32, follow: true, kind: 'fade' }); if (st.style === 'still') add('fake', was.fish, { w: 46, sec: 0.55, kind: 'rise' }); }
+        if (same && st.style === 'sway' && was.dir !== dir) add('turn', st.fish, { w: 44, dx: was.dir * 30, flip: was.dir < 0, kind: 'fade' });
+        if (same && st.style === 'blink' && was.hidden !== st.hidden) add('swirl', st.hidden ? was.fish : st.fish, { w: 58, kind: 'spin' });
+        if (st.changed && P.stages && !P.timed) add('struggle', st.fish, { w: 96, sec: 0.6 });
+        was = now; was.fish = st.fish;
+        const W = bar.clientWidth, half = P.boxWidth / 2, edge = parseFloat(getComputedStyle($('fish-zone'), '::before').borderLeftWidth) || 0, l = (st.box - half) * W + edge;
+        inner.style.left = l + 'px'; inner.style.width = Math.max(0, P.boxWidth * W - edge * 2) + 'px'; top.style.width = W + 'px'; top.style.left = -l + 'px';
+        live.forEach(e => { e.t += dt; if (e.sec && e.t >= e.sec) { drop(e); return; } const x = (e.follow ? st.fish : e.x) * W + e.dx; e.n.forEach(n => { n.style.left = x + 'px'; }); });
+      }
+    };
+  }
   let quit = null;
   // params 來自 Fishing.params（一般釣魚：回傳 true／false）或 Fishing.timed（比賽：回傳 0～1 的「在框裡的時間比例」，中途脫困是 null）
   function play(params) {
     return new Promise(resolve => {
       const ov = $('fish-overlay'), bar = $('fish-bar'), mark = $('fish-mark'), tip = $('fish-tip'), dog = $('fish-dog'), P = params, timed = P.timed;
       skin(); ov.classList.remove('hidden');
-      const st = Fishing.createState(P);
+      const st = Fishing.createState(P), FX = effects(bar, P);
       const input = { x: 0.5, held: false };
       const fish = timed ? FISH[1] : P.fish, known = !timed && FishLog.get(Game.s, fish.id).n > 0, R = RARITY[fish.rarity];
       $('fish-zone').style.width = (P.boxWidth * 100) + '%';
@@ -140,9 +167,9 @@ const FishGame = (() => {
       ov.addEventListener('pointerdown', down);
       window.addEventListener('pointerup', up);
       window.addEventListener('pointercancel', up); window.addEventListener('blur', up);
-      let last = performance.now(), ended = false;
+      let last = performance.now(), ended = false, seenX = null;
       const end = v => {
-        if (ended) return; ended = true; quit = null; clearTimeout(barkT);
+        if (ended) return; ended = true; quit = null; clearTimeout(barkT); FX.clear(); $('fish-box').classList.remove('lost'); const sp = $('fish-box').querySelector('.fish-lost'); if (sp) sp.remove();
         ov.classList.add('hidden');
         ov.removeEventListener('pointermove', move);
         ov.removeEventListener('pointerdown', down);
@@ -151,6 +178,11 @@ const FishGame = (() => {
         resolve(v);
       };
       quit = () => end(timed ? null : false);
+      // 真的跑掉了：水花濺起來，再交給後面的失敗演出。取消、限時結束不會走到這裡
+      function escape() {
+        const u = Art.icon('fish_fx_escape'); if (!u) { end(false); return; }
+        FX.clear(); const im = document.createElement('img'); im.src = u; im.alt = ''; im.className = 'fish-lost'; im.style.left = bar.offsetLeft + st.fish * bar.clientWidth + 'px'; im.style.top = bar.offsetTop + bar.offsetHeight + 'px'; $('fish-box').appendChild(im); $('fish-box').classList.add('lost'); Sound.play('splash'); setTimeout(() => end(false), 620);
+      }
       function frame(now) {
         if (ended) return;
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -158,12 +190,14 @@ const FishGame = (() => {
         if (st.warned && alert) bark();
         if (st.changed && !timed) { tip.classList.remove('pop'); void tip.offsetWidth; tip.classList.add('pop'); Sound.play('splash'); }
         $('fish-zone').style.left = ((st.box - P.boxWidth / 2) * 100) + '%';
-        $('fish-zone').classList.toggle('on', !!st.inside);
+        if (!st.hidden) $('fish-zone').classList.toggle('on', !!st.inside);      // 魚消失時判定框不變色，免得洩漏位置
         mark.style.left = (st.fish * 100) + '%';
-        mark.classList.toggle('back', st.target < st.fish);      // 魚圖朝右，往左游時翻面
-        mark.classList.toggle('shake', st.cue === 'shake'); mark.classList.toggle('gone', st.hidden); mark.classList.toggle('breath', st.style === 'still' && st.m.at === 'rest');
+        const wait1 = !!st.m && st.m.at === 'go' && st.fish === seenX; seenX = st.fish;      // 決定要跳、但還沒動的那一格：畫面先不變，等魚真的動了才一起變
+        if (!wait1) mark.classList.toggle('back', st.target < st.fish);      // 魚圖朝右，往左游時翻面
+        mark.classList.toggle('shake', st.cue === 'shake'); mark.classList.toggle('gone', st.hidden); if (!wait1) mark.classList.toggle('breath', st.style === 'still' && st.m.at === 'rest');
         $('fish-prog-fill').style.width = Math.max(0, Math.min(1, st.progress)) * 100 + '%';
-        say();
+        say(); FX.frame(st, dt);
+        if (st.result === 'lose' && !timed) { escape(); return; }
         if (st.result) end(timed ? st.inTime / timed : st.result === 'win');
         else requestAnimationFrame(frame);
       }

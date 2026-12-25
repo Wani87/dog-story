@@ -84,8 +84,12 @@ const ContestGame = (() => {
   // ---------- 畫面：放在 #panel ----------
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; };
+  const pic = (code, cls) => { const u = Art.icon(code); if (!u) return null; const im = el('img', cls); im.src = u; im.alt = ''; im.draggable = false; return im; };
+  const bg = (node, code) => { const u = Art.icon(code); if (u) { node.style.backgroundImage = `url("${u}")`; node.classList.add('art'); } return !!u; };
   let quit = null;
   async function play(kind, dog, practice) {
+    // 圖平常在背景就載好了；還沒好就等一下，太久就先用替代樣式開始
+    { let gone = false; quit = () => { gone = true; }; await Promise.race([Art.need('ct'), new Promise(r => setTimeout(r, 2500))]); quit = null; if (gone) return null; }
     if (kind === 'fish') {
       const C = CGAME.fish; $('panel').classList.add('hidden');
       const r = await FishGame.play(Fishing.timed(CGAME.SEC, C.BOX, C.STAGES, C.RARITY, Fishing.guide({ party: [dog] })));
@@ -113,40 +117,53 @@ const ContestGame = (() => {
     });
   }
   const pop = (box, text, bad) => { const n = el('span', 'cg-pop' + (bad ? ' bad' : ''), text); box.appendChild(n); setTimeout(() => n.remove(), 600); };
+  // 失誤：紅叉配原本的文字，不擋點擊
+  const miss = box => { const n = pic('ui_judge_miss', 'cg-miss'); if (n) { box.appendChild(n); setTimeout(() => n.remove(), 520); } };
   const redo = (e, c) => { e.classList.remove(c); void e.offsetWidth; e.classList.add(c); };
 
   function farmView(st, root) {
     const grid = el('div', 'cg-grid'), cells = Array.from({ length: CGAME.farm.CELLS }, (_, i) => {
       const b = el('button', 'cg-cell'); b.type = 'button'; b.appendChild(el('span', 'cg-thing'));
-      b.addEventListener('pointerdown', e => { e.preventDefault(); const n = st.note.length; tap(st, i); if (st.note.length > n) { const good = st.note[st.note.length - 1] === 'hit'; pop(b, good ? '+1' : '−1', !good); Sound.play(good ? 'pick' : 'error', st.hit % 10); } });
+      b.addEventListener('pointerdown', e => { e.preventDefault(); const n = st.note.length; tap(st, i); if (st.note.length > n) { const good = st.note[st.note.length - 1] === 'hit'; pop(b, good ? '+1' : '−1', !good); if (!good) miss(b); Sound.play(good ? 'pick' : 'error', st.hit % 10); } });
       grid.appendChild(b); return { b, thing: b.firstChild, code: '' };
-    }), crops = Object.keys(CROPS).slice(0, 3);
-    root.appendChild(grid);
+    });
+    bg(grid, 'contest_farm_bg'); root.appendChild(grid);
     return { paint(num) {
       num.textContent = `抓到 ${st.hit} 隻` + (st.wrong ? `　點錯 ${st.wrong}` : '');
       cells.forEach((c, i) => {
-        const k = st.pops.findIndex(p => p.cell === i && p.state === 'up'), p = st.pops[k], code = !p ? '' : p.what === 'bug' ? '🐛' : (x => `[[crop_${x}|${CROPS[x].emoji}]]`)(crops[k % crops.length]);
+        const k = st.pops.findIndex(p => p.cell === i && p.state === 'up'), p = st.pops[k], code = !p ? '' : p.what === 'bug' ? '[[contest_bug|🐛]]' : '[[contest_seedling|🌱]]';
         if (code !== c.code) { c.code = code; c.b.dataset.what = p ? p.what : ''; if (code) { Art.fill(c.thing, code); redo(c.thing, 'up'); } else c.thing.classList.remove('up'); }
       });
     } };
   }
 
+  // 跑道背景：同一張圖交替水平鏡像接成一長條，所以左右接縫一定對得上。地面和障礙物同速，遠景慢一些。回傳 (跑了幾個畫面寬) => 更新
+  function scenery(sc) {
+    const u = Art.icon('contest_patrol_bg'); if (!u) return d => sc.style.setProperty('--x', -d * 100 + '%');
+    sc.classList.add('art'); const L = [['far', 0.35], ['near', 1]].map(([k, v]) => { const n = el('div', 'cg-layer ' + k), s = el('div', 'cg-strip'); n.appendChild(s); sc.prepend(n); return { s, v }; }); let w = 0, h = 0, W = 0;
+    const lay = () => {
+      w = sc.clientWidth; h = sc.clientHeight; W = Math.round(h * 3); const n = Math.ceil(w / W) + 3;
+      L.forEach(({ s }) => { s.innerHTML = ''; s.style.height = h + 'px'; for (let i = 0; i < n; i++) { const t = el('i'); t.style.cssText = `left:${i * W}px;width:${W + 1}px;background-image:url("${u}")` + (i % 2 ? ';transform:scaleX(-1)' : ''); s.appendChild(t); } });
+    };
+    return d => { if (sc.clientWidth !== w || sc.clientHeight !== h) lay(); if (W) L.forEach(({ s, v }) => { s.style.transform = `translateX(${-((d * w * v) % (W * 2))}px)`; }); };
+  }
+
   function patrolView(st, root, dog, stops) {
-    const sc = el('div', 'cg-run'), D = Moments.dogNode(dog, 'run'), who = el('div', 'cg-dog'); who.appendChild(D.node); stops.push(D.stop); sc.appendChild(who); who.style.left = CGAME.patrol.DOG * 100 + '%';
-    const obs = st.obs.map(o => { const e = el('span', 'cg-ob', o.what === 'wood' ? '[[wood_common|🪵]]' : '[[ore_common|🪨]]'); sc.appendChild(e); return e; }), btn = el('button', 'act-btn cg-jump', '跳！'); btn.type = 'button';
+    const sc = el('div', 'cg-run'), D = Moments.dogNode(dog, 'run'), who = el('div', 'cg-dog'); who.appendChild(D.node); stops.push(D.stop); sc.appendChild(who); who.style.left = CGAME.patrol.DOG * 100 + '%'; const ground = scenery(sc);
+    const obs = st.obs.map(o => { const e = el('span', 'cg-ob ' + o.what, o.what === 'wood' ? '[[contest_log|🪵]]' : '[[contest_rock|🪨]]'); sc.appendChild(e); return e; }), btn = el('button', 'act-btn cg-jump', '跳！'); btn.type = 'button';
     const go = e => { if (e.target.closest && e.target.closest('.cg-quit')) return; e.preventDefault(); tap(st); };
     root.append(sc, btn); root.addEventListener('pointerdown', go);
     return { key(e) { if (!['Space', 'Enter', 'KeyE', 'ArrowUp', 'KeyW'].includes(e.code)) return false; tap(st); return true; }, paint(num) {
       num.textContent = `跳過 ${st.clear} / ${st.obs.length}`;
-      who.style.transform = `translateY(${-st.h * 78}%)`; sc.style.setProperty('--x', -st.t * speed(st.t / 2) * 100 + '%');
+      who.style.transform = `translateY(${-st.h * 78}%)`; ground(st.t * speed(st.t / 2));
       st.obs.forEach((o, i) => { const x = CGAME.patrol.DOG + gapTo(st, o), on = x > -0.15 && x < 1.15; obs[i].style.display = on ? '' : 'none'; if (on) obs[i].style.left = x * 100 + '%'; obs[i].classList.toggle('hit', o.state === 'hit'); });
-      st.note.forEach(n => { if (n === 'jump') Sound.play('pick', 3); if (n === 'clear') pop(who, '讚！'); if (n === 'hit') { redo(who, 'bump'); pop(who, '絆到了', true); Sound.play('bug'); } });
+      st.note.forEach(n => { if (n === 'jump') Sound.play('pick', 3); if (n === 'clear') pop(who, '讚！'); if (n === 'hit') { redo(who, 'bump'); pop(who, '絆到了', true); miss(who); Sound.play('bug'); } });
     } };
   }
 
   function trustView(st, root, dog, stops) {
-    const C = CGAME.trust, sc = el('div', 'cg-stage'), D = ['sit', ...C.CMD.map(c => c[0])].map(p => { const d = Moments.dogNode(dog, p); stops.push(d.stop); sc.appendChild(d.node); return d.node; }), say = el('div', 'cg-say'), dots = el('div', 'cg-dots'); sc.appendChild(say);
-    const row = el('div', 'cg-cmds'), btns = C.CMD.map((c, i) => { const b = el('button', '', c[1]); b.type = 'button'; b.addEventListener('pointerdown', e => { e.preventDefault(); press(i); }); row.appendChild(b); return b; }); root.append(sc, dots, row);
+    const C = CGAME.trust, sc = el('div', 'cg-stage'), D = ['sit', ...C.CMD.map(c => c[0])].map(p => { const d = Moments.dogNode(dog, p); stops.push(d.stop); sc.appendChild(d.node); return d.node; }), say = el('div', 'cg-say'), dots = el('div', 'cg-dots'); sc.appendChild(say); bg(sc, 'contest_trust_bg');
+    const row = el('div', 'cg-cmds'), btns = C.CMD.map((c, i) => { const b = el('button'); b.type = 'button'; const im = pic('contest_cmd_' + c[0], 'cg-cmd'); if (im) b.appendChild(im); b.appendChild(el('span', '', c[1])); b.addEventListener('pointerdown', e => { e.preventDefault(); press(i); }); row.appendChild(b); return b; }); root.append(sc, dots, row);
     let hold = 0, mine = -1; const press = i => { if (st.phase !== 'input' || st.over) return; tap(st, i); mine = i; hold = 0.4; };
     let lastShow = -1, lastT = 0;
     return { key(e) { const i = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code); if (i < 0) return false; press(i); return true; }, paint(num) {

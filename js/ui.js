@@ -92,7 +92,7 @@ const UI = (() => {
     ph.classList.toggle('night', night);
     Art.fill($('hud-streak'), `🏆 小狗大賽連勝：${Math.min(s.streak, CONTEST.WIN_TARGET)} / ${CONTEST.WIN_TARGET}` + (s.flags.legendRod ? ' [[rod_4|🎣]]' : ''));
     const th = Contest.theme(s);
-    Art.fill($('hud-theme'), `本月：${th.icon}${th.name}` + (s.contest.done ? '（已結束）' : s.day === CONTEST.DAY ? '（今晚開賽！）' : `（${CONTEST.DAY - s.day} 天後）`));
+    Art.fill($('hud-theme'), `本月：${Contest.badge(th)}${th.name}` + (s.contest.done ? '（已結束）' : s.day === CONTEST.DAY ? '（今晚開賽！）' : `（${CONTEST.DAY - s.day} 天後）`));
     $('hud-contest').classList.toggle('today', s.day === CONTEST.DAY && !s.contest.done);
     $('fn-btn').classList.toggle('today', s.day === CONTEST.DAY && !s.contest.done);      // 比賽日：手機「功能」鈕亮紅點
     [['gold', '🪙'], ['wood', '🪵'], ['ore', '⛏️']].forEach(([k, e]) => { const n = $('res-ico-' + k); if (!n.firstChild) n.innerHTML = Art.ico('icon_' + k, e); });   // 資源列圖示

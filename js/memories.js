@@ -54,6 +54,15 @@ const Pals = {
   }
 };
 
+// 四季演出：每季一張溫馨、一張滑稽。at＝什麼時候可能出現；p＝機率（還沒看過的那一次一定播，才不會解不開相簿）
+//   forest 走進山林、home 巡山後回到莊園、noon 中午在田裡忙完、water 釣完魚、harvest 收成後、night 睡前、trail 巡山結束
+const SEASONAL = {
+  react_spring_flower:  { season: 0, at: 'forest',  p: 0.3 },  react_spring_sneeze:  { season: 0, at: 'home',  p: 0.3 },
+  react_summer_melon:   { season: 1, at: 'noon',    p: 0.35 }, react_summer_splash:  { season: 1, at: 'water', p: 0.25 },
+  react_autumn_harvest: { season: 2, at: 'harvest', p: 0.35 }, react_autumn_leaves:  { season: 2, at: 'trail', p: 0.3 },
+  react_winter_warm:    { season: 3, at: 'night',   p: 0.35 }, react_winter_snow:    { season: 3, at: 'trail', p: 0.3 }
+};
+const SEASONAL_RULE = { EVERY: 6, FROM: 3 };      // 同一張隔幾天；開新遊戲的第幾天起才出現（先讓玩家熟悉環境）
 // 主角的趣味演出不能一直跳：一天最多 CAP 次，每張各自隔 every 天，再抽一次機率
 const FUN = { CAP: 2 };
 const Fun = {
@@ -61,6 +70,12 @@ const Fun = {
     const day = Requests.day(s), F = s.fun && typeof s.fun === 'object' && s.fun.last ? s.fun : (s.fun = { day, n: 0, last: {} }); if (F.day !== day) { F.day = day; F.n = 0; }
     if (F.n >= FUN.CAP || F.last[code] && day - F.last[code] < every || Math.random() >= p) return false;
     F.n++; F.last[code] = day; return true;
+  },
+  // 這個時機要不要播四季演出：回傳代號或 null。四季演出一天最多一張，也算進上面的 CAP
+  season(s, at) {
+    const day = Requests.day(s), code = Object.keys(SEASONAL).find(k => SEASONAL[k].at === at && SEASONAL[k].season === Wild.season(s)); if (!code || day < SEASONAL_RULE.FROM || s.fun && s.fun.sday === day) return null;
+    if (!this.take(s, code, s.album && s.album[code] ? SEASONAL[code].p : 1, SEASONAL_RULE.EVERY)) return null;
+    s.fun.sday = day; return code;
   }
 };
 

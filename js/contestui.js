@@ -3,8 +3,8 @@ const ContestUI = (() => {
   const $ = id => document.getElementById(id);
   const wait = ms => new Promise(r => setTimeout(r, ms));
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
-  function open(node) { $('panel-body').innerHTML = ''; $('panel-body').appendChild(node); $('panel').classList.remove('hidden'); }
-  function close() { $('panel').classList.add('hidden'); }
+  function open(node) { sweep(); $('panel-body').innerHTML = ''; $('panel-body').appendChild(node); $('panel').classList.remove('hidden'); }
+  function close() { sweep(); $('panel').classList.add('hidden'); }
 
   let answer = null, dead = false;      // 等玩家按按鈕的時候按了脫困：當作取消，後面的視窗也不再打開
   const asking = make => dead ? Promise.resolve(null) : new Promise(res => { answer = v => { answer = null; res(v); }; make(answer); });
@@ -14,7 +14,7 @@ const ContestUI = (() => {
     return asking(res => {
       const th = Contest.theme(s);
       const box = el('div', 'v-box wide');
-      box.appendChild(el('h2', '', practice ? '🏆 練習：選一隻小狗' : `🏆 本月小狗大賽：${th.icon} ${th.name}`));
+      box.appendChild(el('h2', '', practice ? '🏆 練習：選一隻小狗' : `${Contest.badge(th)} 本月小狗大賽：${th.name}`));
       box.appendChild(el('div', 'sub', practice ? '不花時間，也不影響成績' : `連勝紀錄 ${Math.min(s.streak, CONTEST.WIN_TARGET)} / ${CONTEST.WIN_TARGET}　選一隻小狗參賽：`));
       const list = el('div', 'v-list');
       s.dogs.forEach(d => {
@@ -34,13 +34,13 @@ const ContestUI = (() => {
   }
 
   // 標題、說明和一排按鈕；回傳按到的 value
-  function menu(title, lines, buttons, dog) {
+  function menu(title, lines, buttons, dog, party) {
     return asking(res => {
       const box = el('div', 'v-box wide cg-menu'); box.appendChild(el('h2', '', title));
       if (dog) { const t = DogUI.thumb(dog, 96, 0, Dogs.owned(Game.s, dog).shiny); t.className = 'cg-who'; box.appendChild(t); }
       lines.forEach(t => box.appendChild(el('div', 'v-bubble', t)));
       const row = el('div', 'v-row'); buttons.forEach(([label, value, cls]) => { const b = el('button', cls || '', label); b.onclick = () => res(value); row.appendChild(b); });
-      box.appendChild(row); open(box);
+      box.appendChild(row); open(box); if (party) confetti();
     });
   }
   // 小遊戲打得完美或慘兮兮：主角的演出。練習時一天最多一次，正式比賽一定會播
@@ -53,26 +53,33 @@ const ContestUI = (() => {
     for (;;) {
       const p = await ContestGame.play(theme, dog, true); if (p === null) return;
       await review(p, true); if (dead) return;
-      if (!await menu('練習結束', [`臨場表現　${stars(p)}　${Math.round(p * 100)}%\n比賽時分數會多 ${Math.round(p * Contest.maxPct(Dogs.owned(Game.s, dog), true) * 100)}%`], [['🔁 再練一次', true, 'main'], ['返回', false, 'cancel']])) return;
+      if (!await menu('練習結束', [`臨場表現　${stars(p)}　${Math.round(p * 100)}%\n比賽時分數會多 ${Math.round(p * Contest.maxPct(Dogs.owned(Game.s, dog), true) * 100)}%`], [['🔁 再練一次', true, 'main'], ['返回', false, 'cancel']], null, p >= 0.999)) return;
     }
   }
   // 比賽舞台：可以參賽就能選參賽，平常可以練習四種主題
   async function stage() {
     const s = Game.s; dead = false;
     for (;;) {
-      const why = Contest.reason(s), th = Contest.theme(s), v = await menu('🏆 比賽舞台', [`本月主題：${th.icon} ${th.name}（${CGAME.INFO[th.id].name}）` + (why ? '\n' + why : '\n今晚可以參賽！')],
+      const why = Contest.reason(s), th = Contest.theme(s), v = await menu('🏆 比賽舞台', [`本月主題：${Contest.badge(th)} ${th.name}（${CGAME.INFO[th.id].name}）` + (why ? '\n' + why : '\n今晚可以參賽！')],
         [...(why ? [] : [['🏆 參賽', 'enter', 'main']]), ...(s.dogs.length ? [['🎯 免費練習', 'practice']] : []), ['離開', null, 'cancel']]);
       if (!v) { close(); return; }
       if (v === 'enter') { if (await run()) return; continue; }
-      const t = await menu('🎯 練習哪一種？', [], [...CONTEST.THEMES.map(x => [`${x.icon} ${x.name}：${CGAME.INFO[x.id].name}`, x.id, x.id === th.id ? 'main' : '']), ['返回', null, 'cancel']]); if (!t) continue;
+      const t = await menu('🎯 練習哪一種？', [], [...CONTEST.THEMES.map(x => [`${Contest.badge(x)} ${x.name}：${CGAME.INFO[x.id].name}`, x.id, x.id === th.id ? 'main' : '']), ['返回', null, 'cancel']]); if (!t) continue;
       const d = s.dogs.length === 1 ? s.dogs[0].id : await pickDog(s, true); if (d) await practice(t, d);
     }
   }
 
+  // 慶祝彩帶：在視窗後面，只從上緣和左右兩側露出來，不會碰到分數、文字和按鈕；播完、換頁、關掉視窗都會清掉
+  const sweep = () => document.querySelectorAll('.cg-confetti').forEach(n => n.remove());
+  function confetti() {
+    const u = Art.icon('fx_confetti'); if (!u) return; sweep(); const c = el('div', 'cg-confetti'), r = $('panel-box').getBoundingClientRect(); c.setAttribute('aria-hidden', 'true');
+    [[r.left + r.width * .5, r.top - 40, .5], [r.left + 40, r.top - 22, 0], [r.right - 40, r.top - 22, .12], [r.left - 6, r.top + r.height * .62, .25], [r.right + 6, r.top + r.height * .62, .35]].forEach(([x, y, d]) => { const im = el('img'); im.src = u; im.alt = ''; im.style.cssText = `left:${x}px;top:${y}px;animation-delay:${d}s`; c.appendChild(im); });
+    $('panel').prepend(c); setTimeout(() => c.remove(), 2700);
+  }
   async function race(s, r) {
     const th = CONTEST.THEMES.find(t => t.id === r.theme), def = DOG_BY_ID[r.dogId];
     const box = el('div', 'v-box wide contest');
-    box.appendChild(el('h2', '', `🏆 ${th.icon} ${th.name}`));
+    box.appendChild(el('h2', '', `${Contest.badge(th)} ${th.name}`));
     const max = Math.max(r.player, r.opp.score) * 1.05;
     function lane(label, thumbEl, score) {
       const l = el('div', 'lane');
@@ -103,7 +110,7 @@ const ContestUI = (() => {
     Sound.play(r.win ? 'win' : 'lose');
     Art.fill(status, r.win ? '🏆 我們贏了！' : '💦 差一點點…下個月再加油！');
     status.style.fontSize = '20px'; status.style.textAlign = 'center';
-    (r.win ? a : b).fill.classList.add('winner');
+    (r.win ? a : b).fill.classList.add('winner'); if (r.win) confetti();
     await wait(500);
     return box;
   }
@@ -117,7 +124,7 @@ const ContestUI = (() => {
     for (;;) {
       id = await pickDog(s); if (!id) { close(); return false; }
       const th = Contest.theme(s), I = CGAME.INFO[th.id]; let go;
-      while ((go = await menu(`${th.icon} ${I.name}`, [`${I.how}（約 ${CGAME.SEC} 秒）\n表現越好分數越高，最多 +${Math.round(Contest.maxPct(Dogs.owned(s, id), true) * 100)}%`],
+      while ((go = await menu(`${Contest.badge(th)} ${I.name}`, [`${I.how}（約 ${CGAME.SEC} 秒）\n表現越好分數越高，最多 +${Math.round(Contest.maxPct(Dogs.owned(s, id), true) * 100)}%`],
         [['🏁 開始比賽', 'play', 'main'], ['🎯 先練習', 'practice'], ['自動比賽（不玩小遊戲）', 'auto'], ['換一隻小狗', 'back', 'cancel']], id)) === 'practice') await practice(th.id, id);
       if (go === 'back') continue;
       if (!go) { close(); return false; }
@@ -151,5 +158,5 @@ const ContestUI = (() => {
     return true;
   }
 
-  return { run, stage, practice, abort() { dead = true; ContestGame.abort(); if (answer) answer(null); } };
+  return { run, stage, practice, abort() { dead = true; sweep(); ContestGame.abort(); if (answer) answer(null); } };
 })();

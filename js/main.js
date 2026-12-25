@@ -6,12 +6,18 @@
   const syncWild = () => { if (World.syncWild(Game.s.wild, Game.s.hunt && Game.s.hunt.spot)) Game.save(); };      // 挖掘點、山產
   const setArea = a => { UI.setArea(a); syncWild(); Sound.setMode(a === 'village' ? 'village' : Game.isNight() ? 'night' : 'day'); UI.refresh(Game.s); };
   // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
+  // 四季演出：這個時機抽到就播。since＝行動開始前播過幾段，中間已經有別的演出就讓位
+  const SEASON_SUB = { react_spring_flower: '花瓣飄到手心裡了', react_spring_sneeze: '春天什麼都好，就是花粉太多', react_summer_melon: '休息一下，吃片西瓜', react_summer_splash: '溪水好涼！', react_autumn_harvest: '抱起來剛剛好', react_autumn_leaves: '落葉堆比想像中還深', react_winter_warm: '外面好冷，喝完再睡', react_winter_snow: '有沒有人可以拉我一把…' };
+  async function seasonal(at, since = Moments.shown) {
+    if (Moments.shown !== since) return; const code = Fun.season(Game.s, at); if (!code) return;
+    Sound.play({ react_spring_sneeze: 'rustle', react_summer_splash: 'splash', react_autumn_leaves: 'rustle', react_winter_snow: 'dig' }[code] || 'sparkle'); await Moments.show(code, { quiet: true, sub: SEASON_SUB[code] });
+  }
   let tripBack = false;      // 剛巡完山，下次回到莊園時有小狗來迎接
   async function leaveArea() {
     if (World.area === 'farm') return;
     const back = tripBack && World.area === 'forest'; tripBack = false;
     await UI.fade(400, 200, 500, () => { World.enterArea('farm'); setArea('farm'); });
-    if (back) { const id = DogLife.event('home'); if (id && Fun.take(Game.s, 'react_welcome', 0.4, 2)) await Moments.show('react_welcome', { dog: id, quiet: true, sub: `${DOG_BY_ID[id].name}衝過來迎接你` }); }      // 巡山歸來：留守的小狗跑來迎接
+    if (back) { const id = DogLife.event('home'); if (id && Fun.take(Game.s, 'react_welcome', 0.4, 2)) await Moments.show('react_welcome', { dog: id, quiet: true, sub: `${DOG_BY_ID[id].name}衝過來迎接你` }); else await seasonal('home'); }      // 巡山歸來：留守的小狗跑來迎接
   }
   async function travelTo(name) {
     if (World.area === name) return;
@@ -20,6 +26,7 @@
     await readyArea(name);
     await goTo(name === 'forest' ? 'gate' : 'sign');
     await UI.fade(400, 200, 500, () => { World.enterArea(name); setArea(name); });
+    if (name === 'forest' && !Game.isNight()) await seasonal('forest');
   }
   // 森林與村莊的美術在背景下載；如果玩家走得比下載快，就在這裡等
   async function readyArea(name) {
@@ -161,14 +168,19 @@
     if (!a || Busy.is()) return;
     if (!Game.canSpend()) { UI.toast('時間不夠了，該休息囉'); return; }
     Busy.set(true);
-    let spent = false; encounterMult = 1;
+    let spent = false, met = false, since = Moments.shown; encounterMult = 1;
     try { spent = await a.run(arg); } catch (e) { console.error(e); }
     World.setHeroPose(null);
     sync();
     if (spent) {
       Game.spendHours();
-      if (MEET[key] && (key === MEET[key] || Game.s.dogs.length)) await checkEncounter(MEET[key], encounterMult);
-      if (MEET[key] === 'farm') { const d = Requests.day(Game.s); if (work.day !== d) work = { day: d, n: 0 }; if (++work.n >= 4 && Fun.take(Game.s, 'react_tired', 0.5, 2)) { Game.save(); await Moments.show('react_tired', { quiet: true, sub: '休息一下再繼續吧' }); } }      // 第一隻小狗固定在第一次務農登場，播種不會提前觸發
+      if (MEET[key] && (key === MEET[key] || Game.s.dogs.length)) met = await checkEncounter(MEET[key], encounterMult);
+      if (MEET[key] === 'farm') { const d = Requests.day(Game.s); if (work.day !== d) work = { day: d, n: 0 }; if (++work.n >= 4 && Fun.take(Game.s, 'react_tired', 0.5, 2)) { Game.save(); await Moments.show('react_tired', { quiet: true, sub: '休息一下再繼續吧' }); } }
+      // 四季演出排在最後：這次行動已經有別的演出、或遇到新小狗，就不播
+      if (!met && Moments.shown === since) {
+        const at = key === 'fish' ? 'water' : MEET[key] === 'patrol' ? 'trail' : key === 'harvest' && Game.seasonIndex() === 2 ? 'harvest' : MEET[key] === 'farm' && Game.s.hour >= 12 && Game.s.hour <= 14 ? 'noon' : null;
+        if (at) { if (at === 'water') await wait(1400); await seasonal(at, since); }      // 先讓玩家看完釣魚結果
+      }      // 第一隻小狗固定在第一次務農登場，播種不會提前觸發
     }
     Busy.set(false);
     await maybeContestNotice();
@@ -185,7 +197,7 @@
     if (!def) {
       Game.save(); const now = Dogs.trailStep(s, action, si);
       if (now > was) { Sound.play(now ? 'bark' : 'rustle'); UI.toast(TRAIL.TEXT[now], 3600); }      // 剛出現新的線索
-      return;
+      return false;
     }
     const extras = Dogs.rollExtras();
     Game.s.flags.pendingDog = { id: def.id, extras }; Game.save();      // 登場畫面中途關掉也不會弄丟
@@ -199,6 +211,7 @@
     World.dogJump(def.id, 2);
     UI.refresh(Game.s);
     UI.toast(`${Dogs.isShiny(extras) ? '✨異色 ' : ''}${def.name} 加入了牧場！` + (Game.s.dogs.length === 1 ? '（現在可以巡山了）' : ''), 3000);
+    return true;
   }
 
   // ---------- 小狗大賽 ----------
@@ -216,7 +229,7 @@
     if (!Contest.canEnter(s)) return;
     Busy.set(true);
     const th = Contest.theme(s);
-    const go = await UI.choose(`🏆 本月小狗大賽開賽通知！\n主題：${th.icon}${th.name}　連勝 ${s.streak}/${CONTEST.WIN_TARGET}`,
+    const go = await UI.choose(`🏆 本月小狗大賽開賽通知！\n主題：${Contest.badge(th)}${th.name}　連勝 ${s.streak}/${CONTEST.WIN_TARGET}`,
       [{ label: '立刻參賽', value: true }, { label: '稍後（到村莊的比賽舞台參賽）', value: false }]);
     Busy.set(false);
     if (go) await runContest();
@@ -231,7 +244,7 @@
     if (s.flags.newTheme) {
       s.flags.newTheme = false; Game.save();
       const th = Contest.theme(s);
-      await UI.showOverlay('🏆 本月小狗大賽主題', `${th.icon} ${th.name}\n比賽在本月 15 日晚上舉行，還有 15 天可以培養對應的小狗！`);
+      await UI.showOverlay('🏆 本月小狗大賽主題', `${Contest.badge(th)} ${th.name}\n比賽在本月 15 日晚上舉行，還有 15 天可以培養對應的小狗！`);
     }
   }
 
@@ -427,6 +440,7 @@
     await leaveArea();
     await goTo('home');
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
+    else if (Game.isNight()) await seasonal('night');
     await UI.fade(500, 500, 700, () => {
       Game.sleep();
       World.teleportHeroHome();
@@ -540,7 +554,7 @@
     Mobile.init(); PatrolUI.init();
     // 背景預載圖片，場景留到第一次進入時由 readyArea 建立。
     (async () => {
-      if (await Art.need('mb')) await Art.readyImgs(Object.keys(World.FX));      // 小狗情緒特效、回憶簿
+      if (await Art.need('mb')) await Art.readyImgs(Object.keys(World.FX)); await Art.need('ct'); UI.refresh(Game.s);      // 小狗情緒特效、回憶簿
       for (const a of ['forest', 'village']) await Art.need(a);
       for (const i of [1, 2, 3]) await Art.needSeason((Game.seasonIndex(Game.s) + i) % 4);
       await Art.restOfDogs(); await Art.restOfReacts();

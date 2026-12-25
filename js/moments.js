@@ -36,14 +36,23 @@ const Moments = (() => {
     react_harvest_heavy:   { t: '抱、抱不動了！', name: '抱不動了', hint: '一次收成 24 個以上' },
     react_contest_nervous: { t: '好緊張…', name: '上場之前', hint: '參加小狗大賽' },
     react_perfect:         { t: '完美！', name: '完美表現', hint: '比賽小遊戲一次都沒失誤' },
-    react_oops:            { t: '哎呀呀！', name: '摔個四腳朝天', hint: '比賽小遊戲表現得一團糟' }
+    react_oops:            { t: '哎呀呀！', name: '摔個四腳朝天', hint: '比賽小遊戲表現得一團糟' },
+    // 四季演出（單格、不疊狗）：時機和次數在 memories.js 的 SEASONAL
+    react_spring_flower: { t: '好漂亮…', name: '春日賞花', hint: '春天走進山林' },
+    react_spring_sneeze: { t: '哈、哈啾！', name: '花粉好多', hint: '春天巡山後回到莊園' },
+    react_summer_melon: { t: '好甜！', name: '夏日西瓜', hint: '夏天中午在田裡忙完' },
+    react_summer_splash: { t: '噗哇！', name: '清涼一下', hint: '夏天釣完魚' },
+    react_autumn_harvest: { t: '今年的南瓜好大！', name: '秋天的收穫', hint: '秋天收成之後' },
+    react_autumn_leaves: { t: '我在這裡！', name: '被落葉埋住了', hint: '秋天巡完山' },
+    react_winter_warm: { t: '呼…好暖和', name: '冬夜的熱可可', hint: '冬天的晚上，睡覺之前' },
+    react_winter_snow: { t: '……', name: '栽進雪堆', hint: '冬天巡完山' }
   };
   const LEGEND_FISH = ['react_fish_legend_catch', 'react_fish_legend_lift', 'react_fish_legend_hug'], PATROL_SAD = ['react_patrol_slip', 'react_patrol_bush', 'react_patrol_mud'];
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; };
   const today = s => [s.year, s.month, s.day];
   const lead = s => s.party[0] || (s.dogs[0] && s.dogs[0].id) || null;
-  let close = null, token = 0;
+  let close = null, token = 0, shown = 0;      // shown＝這次開遊戲播過幾段（四季演出用來判斷要不要讓位）
 
   // 小狗畫布：兩格動作圖輪流播；動作圖還沒下載好之前先用一般三格圖。回傳 { node, stop }
   function dogNode(id, pose, shade, still, petting = false, tip = null) {      // still＝不動（相簿）；tip＝鼻尖要對準的位置（畫面上小狗已經轉向左邊）
@@ -110,7 +119,7 @@ const Moments = (() => {
     const S = SCENES[code], s = Game.s; if (!S) return;
     if (close) close();
     const my = ++token, dog = S.dog ? o.dog || (S.own && !o.replay ? null : lead(s)) : null;
-    if (!o.replay) record(s, code, dog, o.item);
+    if (!o.replay) { shown++; record(s, code, dog, o.item); }
     const art = await Promise.race([Art.needReact(code), new Promise(r => setTimeout(r, 1500, null))]);      // 圖太慢就先不等，免得卡住流程
     if (my !== token) return;
     const ov = $('moment'), stage = $('mm-stage'); stage.innerHTML = '';
@@ -177,5 +186,5 @@ const Moments = (() => {
     if (!s.dogs.length) list.appendChild(el('p', 'hint', '還沒有小狗，白天去田裡、溪邊、山上走走吧。'));
     box.appendChild(el('p', 'hint', '點看過的照片可以重看，點小狗可以翻牠的回憶簿。'));
   }
-  return { SCENES, PATROL_SAD, show, sad, trust, treasure, legendFish, abort, album, dogNode, compose };
+  return { SCENES, PATROL_SAD, show, sad, trust, treasure, legendFish, abort, album, dogNode, compose, get shown() { return shown; } };
 })();

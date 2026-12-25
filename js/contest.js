@@ -19,6 +19,7 @@ const CONTEST = {
 };
 
 const Contest = {
+  badge: t => `[[contest_${t.id}_badge|${t.icon}]]`,      // 主題盾徽；圖還沒載入時用原本的表情
   absMonth: s => (s.year - 1) * 12 + s.month - 1,
   theme(s) { return CONTEST.THEMES.find(t => t.id === s.contest.theme); },
   // 每月月初預告主題。回傳 true 表示這是新的一個月（剛抽出新主題）
