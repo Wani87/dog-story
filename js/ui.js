@@ -107,9 +107,10 @@ const UI = (() => {
     const can = Game.canSpend();
     document.querySelectorAll('#actions [data-action]').forEach(b => { b.disabled = !can || Busy.is(); });
     $('btn-sleep').disabled = Busy.is();
-    const pb = document.querySelector('[data-action="patrol"]');
-    pb.classList.toggle('locked', !Game.hasDog());
-    Art.fill(pb.querySelector('.lab'), Game.hasDog() ? '⛰️ 巡山 ' : '🔒 巡山 ');
+    [['patrol', '巡山冒險'], ['patrolquick', '快速巡山']].forEach(([k, t]) => {
+      const pb = document.querySelector(`[data-action="${k}"]`); pb.classList.toggle('locked', !Game.hasDog());
+      Art.fill(pb.querySelector('.lab'), (Game.hasDog() ? '⛰️ ' : '🔒 ') + t + ' ');
+    });
     if (inVillage) document.querySelectorAll('#village-actions [data-npc]').forEach(b => { if (!b.dataset.n) b.dataset.n = b.textContent.trim().split(' ').pop(); Art.fill(b, `[[avatar:${b.dataset.npc}|]] ${b.dataset.n}`); });      // 村民按鈕用頭像
   }
 

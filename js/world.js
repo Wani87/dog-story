@@ -1172,7 +1172,19 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   // ---------- 鏡頭與地圖切換 ----------
+  // 滑動收成、播種時把鏡頭拉到看得見整片田。fn 回傳上下被介面蓋住幾像素 { top, bottom }；null＝回到平常
+  let fieldFn = null, fieldK = 0, fieldGap = { top: 0, bottom: 0 };
+  function fieldView(fn) {
+    fieldFn = fn;
+    [actors.hero, ...Object.values(dogActors)].forEach(a => { if (a) { a.sprite.material.transparent = true; a.sprite.material.opacity = fn ? 0.45 : 1; } });      // 主角和小狗變淡，才不會擋住田
+  }
+  // 每塊田在畫面上的位置（up＝離地多高的點），unit＝一個場景單位占幾像素
+  function fieldPoints(up = 0) {
+    const r = renderer.domElement.getBoundingClientRect(); camera.updateMatrixWorld();
+    return { unit: r.height / viewSize, pts: farmTiles.slice(0, FIELD.size(field.level)).map(m => { const a = V3(m.position.x, 0.28 + up, m.position.z).project(camera); return { x: r.left + (a.x + 1) / 2 * r.width, y: r.top + (1 - a.y) / 2 * r.height }; }) };
+  }
   function focusTarget() {                       // 跟著主角；靠近邊界時提早停下，不會照到樹林外面
+    if (fieldFn) return V3(field.cx, 0, field.cz);
     const h = actors.hero.root.position, b = areas[area].bounds, m = Math.min(5, viewMin * viewMin * 0.0425);   // 拉得很近時要貼著主角，否則主角會跑出畫面
     const t = V3(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
     if (area === 'forest') {                     // 走近水潭時，鏡頭往瀑布帶，讓整座瀑布入鏡
@@ -1188,7 +1200,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function snapFocus() { focus.copy(focusTarget()); placeCamera(); applyLighting(displayHour); }
   function updateFocus(dt) {
     const t = focusTarget();
-    focus.lerp(t, Math.min(1, dt * 4));
+    focus.lerp(t, Math.min(1, dt * (fieldFn ? 7 : 4)));
+    const k = clamp(fieldK + (fieldFn ? dt : -dt) * 3, 0, 1); if (k !== fieldK) { fieldK = k; applyView(); }
     placeCamera();
   }
   function placeParty(cx, cz) {
@@ -1633,7 +1646,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
     const owned = s.dogs;
     { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (r.every(Boolean)) syncDogs(s); else setTimeout(() => syncDogs(s), 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
-    if (!owned.length) { actors.dog = defaultDog; defaultDog.root.visible = false; return; }
+    if (!owned.length) { partyIds = []; actors.dog = defaultDog; defaultDog.root.visible = false; return; }      // 重新開始後沒有小狗：隊伍要清空，不然主角回小屋時會出錯
     defaultDog.root.visible = false;
     const hp = actors.hero.root.position;
     owned.forEach((d, i) => {
@@ -1870,7 +1883,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       bug.visible = false; bug.userData.field = true; home.add(bug); bugSprites[i] = bug;
     });
   }
-  function syncFarm(farm) {
+  function syncFarm(farm, only) {              // only：只更新這一塊（滑動收成、播種時）
     if (areas.farm) buildField(areas.farm, FIELD.level(farm.length));      // 擴建、讀檔、重新開始時換成對應大小
     for (let i = farm.length; i < cropSprites.length; i++) {
       cropSprites[i].visible = false;
@@ -1878,7 +1891,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     farm.forEach((t, i) => {
       const sp = cropSprites[i];
-      if (!sp) return;
+      if (!sp || (only !== undefined && i !== only)) return;
       const wet = t.state !== 'empty';
       sp.visible = wet;
       setTileColor(i, wet ? 0x5e3d24 : 0x7a5232);
@@ -1953,11 +1966,19 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const w = container.clientWidth, h = container.clientHeight;
     renderer.setSize(w, h);
     if (!w || !h) return;
-    const aspect = w / h, f = fullView();
+    applyView();
+  }
+  function applyView() {
+    const w = container.clientWidth, h = container.clientHeight, aspect = w / h, f = fullView(); if (!w || !h) return;
     if (touchPx) zoom = clamp(h / f / touchPx, h / f / nearPx(h), TOUCH_FAR);
-    viewSize = f * zoom; viewMin = Math.min(viewSize, viewSize * aspect); groundFar.value = clamp((zoom - 0.7) / 0.65, 0, 1);
+    viewSize = f * zoom; let up = Math.max(0, (10.85 - viewSize) * 0.336);  // 主角原本在畫面中心上方約 2 單位，拉近後要把鏡頭往上帶，免得被切到
+    if (fieldK) {                    // 看整片田：依田的大小和上下介面算出剛好放得下的範圍，再慢慢過去
+      const m = fieldGap = fieldFn ? fieldFn() : fieldGap, W = (field.hx + field.hz) * 1.415 + 1.6, H = (field.hx + field.hz) * 0.79 + 2.4, k = fieldK * fieldK * (3 - 2 * fieldK);
+      const size = Math.max(9, W / aspect, H / Math.max(0.35, 1 - (m.top + m.bottom) / h));
+      viewSize += (size - viewSize) * k; up += (1.7 + (m.top - m.bottom) / 2 / h * size - up) * k;
+    }
+    viewMin = Math.min(viewSize, viewSize * aspect); groundFar.value = clamp((viewSize / f - 0.7) / 0.65, 0, 1);
     camera.left = -viewSize * aspect / 2; camera.right = viewSize * aspect / 2;
-    const up = Math.max(0, (10.85 - viewSize) * 0.336);  // 主角原本在畫面中心上方約 2 單位，拉近後要把鏡頭往上帶，免得被切到
     camera.top = viewSize / 2 + up; camera.bottom = -viewSize / 2 + up;
     camera.updateProjectionMatrix();
   }
@@ -2117,7 +2138,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return { stats, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
-    setTileColor, SPOTS, tilePos, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,
+    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,
     get farmTiles() { return farmTiles; }, fieldDist,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
     stop() { stopped = true; } };

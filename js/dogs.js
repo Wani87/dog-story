@@ -48,6 +48,12 @@ const SHINY_CHANCE = 0.05;
 // 每一項能力各自由高到低排序，第 1 名算 100%、第 2 名 50%、第 3 名 30%、第 4 名 20%、第 5 名 10%
 const PARTY = { MAX: 5, WEIGHTS: [1, 0.5, 0.3, 0.2, 0.1] };
 
+// 值日小狗：每天早上先幫忙照顧一部分農田。每隻顧「務農能力 × PER」塊（四捨五入，最少 1 塊），留守的多顧 HOME 塊
+const HELP = { SLOTS: 3, PER: 6, HOME: 1 };
+// 遇狗有跡可循（只管一般犬，務農／釣魚／巡山各記各的）：連續 STEPS[0] 次沒遇到看見腳印、STEPS[1] 次聽到叫聲、SURE 次一定遇到
+const TRAIL = { STEPS: [20, 30], BONUS: [0.03, 0.10], SURE: 40,
+  TEXT: ['🐾 地上有新的小腳印…好像有誰來過', '🐾 草叢裡傳來小小的叫聲…牠就在附近！'], SHORT: ['🐾 有新腳印', '🐾 草叢有叫聲'] };
+
 const Dogs = {
   rollExtras() {
     const keys = Object.keys(TRAITS);
@@ -98,7 +104,7 @@ const Dogs = {
   addDog(s, id, extras) {
     if (this.owned(s, id)) return null;
     const x = extras || this.rollExtras();
-    const d = { id, trust: 0, honor: false, trait: x.trait, shiny: !!x.shiny };
+    const d = { id, trust: 0, honor: false, trait: x.trait, shiny: !!x.shiny, met: [s.year, s.month, s.day] };      // met＝相遇的日子（相簿）
     s.dogs.push(d);
     if (!Array.isArray(s.party)) s.party = [];
     if (s.party.length < PARTY.MAX) s.party.push(id);     // 新夥伴自動加入隊伍（滿 5 隻則留在家）
@@ -108,8 +114,39 @@ const Dogs = {
   // 情報（Step 4 的 NPC 聊天會呼叫）：記錄傳奇犬線索
   addHint(s, id) { s.hints[id] = true; },
 
-  // 執行務農/釣魚/巡山後呼叫，回傳遇到的小狗定義或 null
-  rollEncounter(s, action, seasonIdx) {
+  // ---------- 值日 ----------
+  helpPlots(s, id) { return Math.max(1, Math.round(this.stats(s, id).farm * HELP.PER)) + (this.inParty(s, id) ? 0 : HELP.HOME); },
+  // 今天誰值日：玩家指定過就照名單，沒有就自動挑照顧最多塊的 3 隻
+  helpers(s) {
+    if (Array.isArray(s.helpers)) return s.helpers.filter((id, i, a) => this.owned(s, id) && a.indexOf(id) === i).slice(0, HELP.SLOTS);
+    return s.dogs.map((d, i) => [d.id, this.helpPlots(s, d.id), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).slice(0, HELP.SLOTS).map(x => x[0]);
+  },
+  // 加入／移出值日（從自動名單開始改）；回傳失敗訊息或 null
+  toggleHelper(s, id) {
+    const L = this.helpers(s);
+    if (L.includes(id)) s.helpers = L.filter(x => x !== id);
+    else { if (L.length >= HELP.SLOTS) return `一天最多 ${HELP.SLOTS} 隻值日，先讓其他小狗休息`; s.helpers = L.concat(id); }
+    return null;
+  },
+
+  // ---------- 遇見野生小狗 ----------
+  // 這一季、這種工作還沒遇過的一般犬
+  wildPool(s, action, seasonIdx) { return DOGS.filter(d => !d.legend && !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx); },
+  // 線索到哪一階：-1 沒有、0 腳印、1 叫聲
+  trailStep(s, action, seasonIdx) {
+    const n = (s.trail || {})[action] || 0; if (n < TRAIL.STEPS[0] || !this.wildPool(s, action, seasonIdx).length) return -1;
+    return n >= TRAIL.STEPS[1] ? 1 : 0;
+  },
+  // 沒遇到就累積一次；累積夠了會多一點機會，第 SURE 次一定遇到
+  followTrail(s, action, seasonIdx) {
+    const pool = this.wildPool(s, action, seasonIdx); if (!pool.length) return null;
+    const T = s.trail = s.trail || {}, n = T[action] = (T[action] || 0) + 1, step = n >= TRAIL.STEPS[1] ? 1 : n >= TRAIL.STEPS[0] ? 0 : -1;
+    if (n < TRAIL.SURE && !(step >= 0 && Math.random() < TRAIL.BONUS[step])) return null;
+    T[action] = 0; return pool[Math.floor(Math.random() * pool.length)];
+  },
+
+  // 執行務農/釣魚/巡山後呼叫，回傳遇到的小狗定義或 null。mult＝這次的機率倍數（巡山跟著腳印走時會變高）
+  rollEncounter(s, action, seasonIdx, mult = 1) {
     if (action === 'farm' && !s.flags.starterDone && s.dogs.length === 0) {
       s.flags.starterDone = true;
       return DOG_BY_ID[DOG_RULES.STARTER];
@@ -119,9 +156,9 @@ const Dogs = {
       let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : DOG_RULES.BASE_CHANCE;
       if (d.legend && action === 'fish' && s.flags.legendRod) p *= CONTEST.RODS.LEGEND_DOG_MULT;   // 傳奇釣竿
       if (s.party.some(pid => (this.owned(s, pid) || {}).trait === 'lucky')) p *= 1.5;                                                   // 幸運性格
-      if (Math.random() < p) return d;
+      if (Math.random() < p * mult) { if (!d.legend && s.trail) s.trail[action] = 0; return d; }
     }
-    return null;
+    return this.followTrail(s, action, seasonIdx);
   },
 
   // ---------- 夜間互動 ----------
@@ -140,7 +177,7 @@ const Dogs = {
     const d = this.owned(s, id);
     let g = ignoreCap ? amount : Math.min(amount, this.remainingToday(s, id));
     g = Math.min(g, 100 - d.trust);
-    d.trust += g;
+    d.trust += g; if (g && d.trust >= 100 && d.full === undefined) d.full = [s.year, s.month, s.day];      // full＝信賴度滿 100 的日子
     if (!ignoreCap) s.dogDaily[id] = (s.dogDaily[id] || 0) + g;
     return g;
   },

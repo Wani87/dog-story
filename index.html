@@ -43,7 +43,8 @@
     <button data-action="farm">🧑‍🌾 務農 <i>-1h</i></button>
     <button data-action="harvest">🌾 收成 <i>-1h</i></button>
     <button data-action="fish">🎣 釣魚 <i>-1h</i></button>
-    <button data-action="patrol"><span class="lab">⛰️ 巡山 </span><i>-1h</i></button>
+    <button data-action="patrol"><span class="lab">⛰️ 巡山冒險 </span><i>-1h</i></button>
+    <button data-action="patrolquick"><span class="lab">⛰️ 快速巡山 </span><i>-1h</i></button>
   </div>
   <div id="night-actions" class="action-row">
     <button data-action="village">🏘️ 前往村莊 <i>免費</i></button>
@@ -118,8 +119,12 @@
   </div>
 </div>
 
+<div id="moment" class="hidden"><div id="mm-box"><div id="mm-stage"></div><h2 id="mm-title"></h2><p id="mm-sub"></p><small id="mm-ask"></small></div></div>
+
+<div id="field-overlay" class="hidden"></div>
+
 <div id="log-overlay" class="hidden">
-  <div id="log-box"><h3>⛰️ 巡山日誌</h3><div id="log-lines"></div></div>
+  <div id="log-box"><h3>⛰️ 巡山日誌</h3><div id="log-lines"></div><div id="log-bag"></div><div id="log-opts"></div></div>
 </div>
 
 <script src="lib/three.min.js"></script>
@@ -141,6 +146,7 @@
 <script src="js/farming.js"></script>
 <script src="js/minigame.js"></script>
 <script src="js/patrol.js"></script>
+<script src="js/actgame.js"></script>
 <script src="js/fishlog.js"></script>
 <script src="js/titles.js"></script>
 <script src="js/state.js"></script>
@@ -148,6 +154,9 @@
 <script src="js/world.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/dogui.js"></script>
+<script src="js/moments.js"></script>
+<script src="js/patrolui.js"></script>
+<script src="js/fieldui.js"></script>
 <script src="js/villageui.js"></script>
 <script src="js/items.js"></script>
 <script src="js/bag.js"></script>

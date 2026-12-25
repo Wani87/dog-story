@@ -91,6 +91,7 @@ const Sound = (() => {
     bark:    t => { [0, 0.16].forEach(dt => { tone(520, t + dt, 0.12, { type: 'sawtooth', vol: 0.18, slideTo: 260 }); noise(t + dt, 0.08, { freq: 1500, vol: 0.12 }); }); },
     heart:   t => arp([N.E5, N.G5, N.C6], t, 0.07, { vol: 0.15 }),
     plant:   t => { noise(t, 0.12, { freq: 300, q: 0.6, vol: 0.25, type: 'lowpass' }); tone(330, t, 0.1, { vol: 0.12, slideTo: 440 }); },
+    pick:    (t, n = 1) => { const f = 392 * Math.pow(2, [0, 2, 4, 7, 9][n % 5] / 12 + Math.min(2, Math.floor(n / 5))); tone(f * 0.7, t, 0.09, { type: 'triangle', vol: 0.24, slideTo: f * 1.5 }); },      // 採收、小動作的「啵」：n 越大音越高
     dig:     t => { noise(t, 0.1, { freq: 220, q: 0.7, vol: 0.3, type: 'lowpass' }); noise(t + 0.15, 0.1, { freq: 200, vol: 0.3, type: 'lowpass' }); },
     bug:     t => tone(1200, t, 0.1, { type: 'square', vol: 0.1, slideTo: 600 }),
     sparkle: t => arp([N.G5, N.C6, N.E5 * 2], t, 0.06, { vol: 0.14, type: 'triangle' }),
@@ -103,15 +104,15 @@ const Sound = (() => {
     morning: t => arp([N.C5, N.E5, N.G5], t, 0.14, { type: 'triangle', vol: 0.16 }),
     error:   t => tone(180, t, 0.18, { type: 'square', vol: 0.12 })
   };
-  const THROTTLE = { click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120 };
+  const THROTTLE = { click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
 
-  function play(name) {
+  function play(name, arg) {
     if (!prefs.sfx) return;
     const c = ensure(); if (!c || c.state !== 'running' || !SFX[name]) return;
     const now = performance.now();
     if (last[name] && now - last[name] < (THROTTLE[name] || 60)) return;
     last[name] = now;
-    try { SFX[name](c.currentTime + 0.01); } catch (e) { console.warn('sfx', name, e); }
+    try { SFX[name](c.currentTime + 0.01, arg); } catch (e) { console.warn('sfx', name, e); }
   }
 
   // ---------- 背景音樂：五聲音階的隨機旋律 + 簡單和弦墊底 ----------

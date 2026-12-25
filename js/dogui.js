@@ -42,16 +42,22 @@ const DogUI = (() => {
   }
 
   // ---------- 圖鑑 ----------
-  let dexTab = 'dog';
+  let dexTab = 'dog', dexShown = null;
   function dex(onChange) {
     const s = Game.s;
     const box = el('div', 'dex');
     const tabs = el('div', 'dex-tabs');
-    [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
-    box.appendChild(tabs);
-    if (dexTab === 'title') { TitleDexUI.render(box, () => dex(onChange)); const c = el('button', 'ok', '關閉'); c.onclick = close; box.appendChild(c); open(box); return; }
-    if (dexTab === 'fish') { FishDexUI.render(box); const c = el('button', 'ok', '關閉'); c.onclick = close; box.appendChild(c); open(box); return; }
-    box.appendChild(el('h2', '', `🐾 小狗圖鑑　${s.dogs.length} / ${DOGS.length}　　隨行隊伍 ${s.party.length} / ${PARTY.MAX}`));
+    [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號'], ['album', '💖 相簿']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
+    // 分頁和關閉鈕固定在視窗最上面，往下捲也按得到
+    const bar = el('div', 'dex-bar'), x = el('button', 'dex-x', '✕'); x.setAttribute('aria-label', '關閉圖鑑'); x.onclick = close; bar.append(tabs, x); box.appendChild(bar);
+    const show = () => { const P = $('panel-box'), sc = dexShown === dexTab && !$('panel').classList.contains('hidden') ? P.scrollTop : 0; dexShown = dexTab; open(box); P.scrollTop = sc; };      // 同一頁重畫（例如換隨行、值日）時停在原來的位置
+    if (dexTab === 'title') { TitleDexUI.render(box, () => dex(onChange)); show(); return; }
+    if (dexTab === 'album') { Moments.album(box); show(); return; }
+    if (dexTab === 'fish') { FishDexUI.render(box); show(); return; }
+    const head = el('h2', 'dex-head'); head.append(el('span', '', `🐾 小狗圖鑑　${s.dogs.length} / ${DOGS.length}`), el('span', '', `隨行隊伍 ${s.party.length} / ${PARTY.MAX}`)); box.appendChild(head);      // 兩段各自不斷行，手機放不下時整段換行
+    const duty = Dogs.helpers(s), dr = el('div', 'dex-duty', `🌾 早上值日 ${duty.length} / ${HELP.SLOTS}${s.helpers ? '' : '（自動挑選）'}`);
+    if (s.helpers) { const a = el('button', '', '改回自動挑選'); a.onclick = () => { s.helpers = null; Game.save(); dex(onChange); }; dr.appendChild(a); }
+    if (s.dogs.length) box.appendChild(dr);
     const grid = el('div', 'dex-grid');
     DOGS.forEach(def => {
       const mine = Dogs.owned(s, def.id);
@@ -74,6 +80,9 @@ const DogUI = (() => {
           Game.save(); World.setParty(s.party); dex(onChange); if (onChange) onChange();
         };
         info.appendChild(b);
+        const on = duty.includes(def.id), n = Dogs.helpPlots(s, def.id), hb = el('button', 'duty' + (on ? ' on' : ''), on ? `✔ 值日中・早上照顧 ${n} 塊田` : `🌾 值日（可照顧 ${n} 塊田）`);
+        hb.onclick = () => { const msg = Dogs.toggleHelper(s, def.id); if (msg) { UI.toast(msg); return; } Game.save(); dex(onChange); };
+        info.appendChild(hb);
       } else if (def.legend) {
         info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + def.clue : '線索：尚未聽說（去村莊問問 NPC）'));
       }
@@ -81,9 +90,8 @@ const DogUI = (() => {
       grid.appendChild(card);
     });
     box.appendChild(grid);
-    box.appendChild(el('p', 'hint', `最多帶 ${PARTY.MAX} 隻小狗隨行：能力加成採「遞減加總」（每項能力由高到低算 100%、50%、30%、20%、10%）。留在家的小狗白天在莊園散步，晚上睡在狗屋旁。`));
-    const c = el('button', 'ok', '關閉'); c.onclick = close; box.appendChild(c);
-    open(box);
+    box.appendChild(el('p', 'hint', `最多帶 ${PARTY.MAX} 隻小狗隨行：能力加成採「遞減加總」（每項能力由高到低算 100%、50%、30%、20%、10%）。留在家的小狗白天在莊園散步，晚上睡在狗屋旁。值日的小狗每天早上會先幫忙澆水、捉蟲，隨行和留守都可以，留守的多顧 ${HELP.HOME} 塊；改了之後從隔天早上開始。`));
+    show();
   }
 
   // 摸摸（免費）：規則在 Dogs.pet
@@ -91,6 +99,7 @@ const DogUI = (() => {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
     World.dogJump(id, 1.2); Sound.play('bark'); World.pop('💖', p.x, p.z, 1.6, 0.8);
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
+    if (!inCare) setTimeout(() => Moments.trust(id), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }
 
   // ---------- 夜間陪伴面板（拖曳版） ----------
@@ -98,6 +107,7 @@ const DogUI = (() => {
   // 規則不變：玩球與餵食每次 -1 小時、受每日信賴度上限；摸摸免費（每隻每晚第一次加信賴度）。
   // 專屬動作圖：art_drop/dog_<小狗id>_eat.png（吃東西）、dog_<小狗id>_belly.png（翻肚子），真透明 PNG、橫排 2 格（每格正方形）。
   // 原圖很大，不直接讀：放好後執行 python3 tools/build_night.py . 壓成 js/art/night-<小狗id>.js，由 Art.needNight 載入。沒有就用 CSS 近似動作。
+  let inCare = false;
   const POSE_FRAMES = 2, poseCache = {};
   const loadPoses = id => Art.needNight(id).then(o => { for (const p in o) poseCache[id + '_' + p] = o[p]; });
   const poseImg = (id, pose) => poseCache[id + '_' + pose] || null;
@@ -127,7 +137,8 @@ const DogUI = (() => {
       if (!s.dogs.length) { UI.toast('還沒有小狗可以陪伴，白天去遇見牠們吧'); res(); return; }
       let sel = (startId && Dogs.owned(s, startId)) ? startId : (s.activeDogId || s.dogs[0].id);
       let busy = false, dogWrap = null, dogImg = null, stats = null, alive = true;
-      const finish = () => { alive = false; close(); res(); };
+      const finish = () => { alive = inCare = false; close(); res(); };
+      inCare = true;
       const wait = ms => new Promise(r => setTimeout(r, ms));
 
       function hearts(n, spread = 1) {
@@ -197,7 +208,7 @@ const DogUI = (() => {
         if (kind === 'play') gain = DOG_RULES.PLAY, msg = '🎾 一起玩球！';
         if (kind === 'feed') { gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)); ignore = !!feed.ignoreCap; msg = `🍖 吃了${feed.label}！`; }
         if (!ignore && Dogs.remainingToday(s, sel) <= 0) { UI.toast('今天已經玩得很開心了，明天再來吧'); return; }
-        if (d.trust >= 100) { UI.toast('信賴度已滿！'); return; }
+        if (d.trust >= 100) { if (!await Moments.trust(sel)) UI.toast('信賴度已滿！'); return; }
         busy = true;
         if (kind === 'feed') { s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key]; }
         const before = Math.floor(d.trust / 10);
@@ -211,6 +222,7 @@ const DogUI = (() => {
         refreshStats();
         if (kind === 'play') await animPlay('🎾'); else await animEat(iconHtml);
         if (!alive) return;
+        await Moments.trust(sel); if (!alive) return;
         Game.spendHours();
         Game.emit('inv');
         busy = false;
@@ -250,7 +262,7 @@ const DogUI = (() => {
           };
           const up = ev => {
             end(ev);
-            if (opts.hand) { if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
+            if (opts.hand) { if (patted) Moments.trust(sel); if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
             if (over(ev)) opts.drop(); else if (opts.hint) UI.toast(opts.hint);
           };
           const cancel = ev => end(ev);

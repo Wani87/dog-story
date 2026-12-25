@@ -22,6 +22,13 @@ const Game = (() => {
       deco: {},                    // 已建造的莊園裝飾 { bench, cabin, lamp, fountain }
       fishLog: {},                 // 釣魚圖鑑 { 魚id: { n, min, max, last } }，見 fishlog.js
       hints: {},                   // 傳奇犬情報 { dogId: true }
+      helpers: null,               // 值日小狗：null＝自動挑選，陣列＝玩家指定
+      help: null,                  // 今天早上值日的結果，見 Farming.help
+      trail: {},                   // 連續幾次沒遇到新狗 { farm, fish, patrol }，見 Dogs.followTrail
+      trip: null,                  // 今天遇過的巡山事件 { day, seen: [] }
+      album: {},                   // 紀念相簿 { 演出代號: { day: [年,月,日], dog, item, n 次數 } }，見 moments.js
+      found: {},                   // 找到過的巡山材料 { 材料id: 1 }，第一次找到會慶祝
+      sadDay: null,                // 今天播過的挫折圖 { day, seen: [] }
       flags: {}
     };
   }
@@ -34,7 +41,10 @@ const Game = (() => {
   // 備份 _bak：每天第一次存檔時留下前一天的進度。主存檔讀不出來會改用備份，壞掉的那份另存 _broken，不會被新遊戲蓋掉。
   // 備份保留最近 3 份：_bak（最新）、_bak2、_bak3，每過一天輪替一次。
   // 主存檔讀不出來時不會自動蓋掉：recovery 不是 null 期間 save() 一律不寫入，等玩家在還原畫面選擇。
-  let storageOK = true, last = '', bakDay = '', recovery = null;
+  // SAVE_VERSION：這支程式看得懂的存檔版本。只加選填欄位不用加；舊程式讀了會出錯或弄丟東西的改動才加 1。遇到更新的版本一律不寫入（recovery.newer）。
+  // trial：匯入／還原時先試載，成功才寫入；rescued：這次開啟時有一份存檔讀不出來，已改用另一份。
+  const SAVE_VERSION = 1;
+  let storageOK = true, last = '', bakDay = '', recovery = null, trial = false, rescued = null, importError = '';
   const BAKS = ['_bak', '_bak2', '_bak3'], failFns = [];
   function rotateBackups(prev) {
     try {
@@ -44,7 +54,7 @@ const Game = (() => {
     } catch (e) { /* 空間不夠就不留備份 */ }
   }
   function save() {
-    if (recovery) return;
+    if (recovery || trial) return;
     const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`;
     const ts = Date.now();
     try {
@@ -62,8 +72,20 @@ const Game = (() => {
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     setInterval(flush, 20000);
   }
-  // 把存檔資料整理成可用的狀態（讀檔與匯入共用）
+  // 把存檔資料整理成可用的狀態（讀檔與匯入共用）。中途出錯會丟出例外，並退回原本的進度，不會留下整理到一半的資料
   function hydrate(data) {
+    const prev = state;
+    if (data && Number(data.version) > SAVE_VERSION) throw Object.assign(new Error('這份存檔來自比較新的遊戲版本'), { newer: true });
+    try { fill(data); } catch (e) { state = prev; throw e; }
+  }
+  // 這個版本不認識的小狗先收在 state.strayDogs（選填欄位），等程式認得牠時再放回來，不會弄丟
+  function sortStrays() {
+    const back = (Array.isArray(state.strayDogs) ? state.strayDogs : []).filter(d => d && d.id), away = [];
+    state.dogs = state.dogs.filter(d => DOG_BY_ID[d.id] || (away.push(d), false));
+    back.forEach(d => { if (!DOG_BY_ID[d.id]) { if (!away.some(x => x.id === d.id)) away.push(d); } else if (!Dogs.owned(state, d.id)) state.dogs.push(d); });
+    if (away.length) state.strayDogs = away; else delete state.strayDogs;
+  }
+  function fill(data) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.farm) || !Array.isArray(data.dogs) || !data.inventory || typeof data.inventory !== 'object') throw new Error('存檔內容不完整');
     state = Object.assign(fresh(), data);
     const need = C.LAYOUT.farm.cols * C.LAYOUT.farm.rows;     // 農田擴建後，舊存檔補上新增的空田
@@ -78,9 +100,14 @@ const Game = (() => {
     giveStartSeeds();
     Contest.ensure(state);
     state.dogs.forEach(d => { if (!d.trait) Object.assign(d, Dogs.rollExtras()); });   // 舊存檔補上性格/異色
-    { const p = state.flags.pendingDog; delete state.flags.pendingDog; if (p && DOG_BY_ID[p.id] && !Dogs.owned(state, p.id)) Dogs.addDog(state, p.id, p.extras); }      // 登場畫面還沒看完就關掉遊戲的小狗
-    state.dogs = state.dogs.filter(d => DOG_BY_ID[d.id]);
+    { const p = state.flags.pendingDog; delete state.flags.pendingDog; if (p && p.id && !Dogs.owned(state, p.id)) Dogs.addDog(state, p.id, p.extras); }      // 登場畫面還沒看完就關掉遊戲的小狗
+    sortStrays();
     Dogs.fixParty(state);
+    if (state.helpers && !Array.isArray(state.helpers)) state.helpers = null;
+    if (!state.trail || typeof state.trail !== 'object') state.trail = {};
+    if (!data.found && state.dogs.length) { state.found = {}; for (const k in MATERIALS) state.found[k] = 1; state.metSince = [state.year, state.month, state.day]; }      // 更新前的存檔：材料當作都找過；以前沒有記相遇日期，之後的紀念日從這天算
+    if (!state.album || typeof state.album !== 'object') state.album = {};
+    if (state.flags.tripOpen) { delete state.flags.tripOpen; if (state.hour < C.DAY_END) state.hour += C.ACTION_HOURS; }      // 巡山途中關掉遊戲：東西留著，那 1 小時照扣（不能靠重開重抽）
     Wild.ensure(state);
     Outfits.ensure(state);
   }
@@ -94,16 +121,20 @@ const Game = (() => {
     if (idbRec && idbRec.raw && idbRec.raw !== lsRaw) cands.push({ raw: idbRec.raw, ts: idbRec.ts || 0 });
     if (!cands.length) return 'none';
     cands.sort((a, b) => b.ts - a.ts);
-    let err = null;
+    let err = null, raw = '';
+    const keep = () => { try { localStorage.setItem(C.SAVE_KEY + '_broken', raw); } catch (x) { /* 存不下就算了 */ } };
     for (const c of cands) {
       try {
         hydrate(JSON.parse(c.raw));
         last = JSON.stringify(state); bakDay = `${state.year}-${state.month}-${state.day}`;
+        if (err) { keep(); rescued = { broken: raw, error: String(err.message || err) }; save(); }      // 壞掉的那份先留底，再用讀得出來的蓋回去
         return 'ok';
-      } catch (e) { err = err || e; console.warn('存檔讀取失敗', e); }
+      } catch (e) {
+        if (e.newer) { recovery = { broken: c.raw, error: e.message, newer: true }; return 'failed'; }      // 存檔比程式新：沒有壞，只是不能用這個舊版頁面玩
+        if (!err) { err = e; raw = c.raw; } console.warn('存檔讀取失敗', e);
+      }
     }
-    const raw = cands[0].raw;
-    try { localStorage.setItem(C.SAVE_KEY + '_broken', raw); } catch (x) { /* 存不下就算了 */ }
+    keep();
     recovery = { broken: raw, error: String(err && err.message || err) };
     return 'failed';
   }
@@ -134,12 +165,24 @@ const Game = (() => {
     }
     return out;
   }
+  // 換成另一份進度：先整理、先畫出畫面，都成功才寫入；失敗就退回原本的進度，回傳 false
+  function adopt(data) {
+    const prev = state; importError = '';
+    trial = true;
+    try { hydrate(data); emit('init'); }
+    catch (e) {
+      importError = e.newer ? 'newer' : 'bad'; console.warn('存檔無法載入', e);
+      if (state !== prev) { state = prev; try { emit('init'); } catch (x) { console.warn(x); } }
+      return false;
+    } finally { trial = false; }
+    recovery = null; last = ''; bakDay = `${state.year}-${state.month}-${state.day}`; save();
+    return true;
+  }
   // 還原流程：還沒決定前不寫入主存檔。raw 為 null 表示重新開始
   function resolveRecovery(raw) {
     if (!recovery) return false;
-    if (raw) {
-      try { hydrate(JSON.parse(raw)); } catch (e) { return false; }
-    } else { state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds(); }
+    if (raw) { try { return adopt(JSON.parse(raw)); } catch (e) { return false; } }
+    state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds();
     recovery = null; last = ''; bakDay = `${state.year}-${state.month}-${state.day}`;
     save(); emit('init');
     return true;
@@ -147,12 +190,8 @@ const Game = (() => {
   // ---------- 存檔碼（localStorage 不能用時的備案；也可以拿來換裝置） ----------
   function exportCode() { return btoa(unescape(encodeURIComponent(JSON.stringify(state)))); }
   function importCode(code) {
-    try {
-      const data = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
-      if (!data || typeof data !== 'object' || !data.farm || !Array.isArray(data.dogs)) return false;
-      hydrate(data); recovery = null; last = ''; save(); emit('init');
-      return true;
-    } catch (e) { return false; }
+    importError = 'bad';
+    try { return adopt(JSON.parse(decodeURIComponent(escape(atob(code.trim()))))); } catch (e) { return false; }
   }
   function giveStartSeeds() {
     if (state.flags.seedsGiven) return;
@@ -212,6 +251,7 @@ const Game = (() => {
     advanceDay();
     if (Contest.ensure(state)) state.flags.newTheme = true;
     Wild.ensure(state);                              // 新的挖掘點與山產
+    Farming.help(state);                             // 值日小狗先照顧農田
     save();
     emit('newday');
   }
@@ -239,7 +279,7 @@ const Game = (() => {
 
   const api = {
     exportCode, importCode, flush, get storageOK() { return storageOK; },
-    prime, get recovery() { return recovery; }, backups, resolveRecovery, onStorageFail: fn => failFns.push(fn),
+    prime, get recovery() { return recovery; }, get rescued() { return rescued; }, get importError() { return importError; }, backups, resolveRecovery, onStorageFail: fn => failFns.push(fn),
     count, addItem, activeDog, bonuses, hasDog,
     init, newGame, save, onChange, emit,
     get s() { return state; },

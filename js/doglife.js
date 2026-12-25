@@ -172,6 +172,19 @@ const DogLife = (() => {
   const count = k => W.list().filter(a => a.doing === k).length;
   function* bark(a) { pop(a, '❕'); yield* act(a, 0.8, { p: 'alert', f: 0, alt: { f: WALK } }); yield* act(a, 1.1, t => ({ p: 'alert', f: swap(t, 4.5), alt: { f: WALK, y: Math.abs(Math.sin(t * 14)) * 0.06 } })); yield* act(a, 0.5, { p: 'alert', f: 0, alt: { f: WALK } }); }
 
+  // 值日的早晨：到田邊聞一聞、挖一挖，最後趴著看田（今天真的有照顧田的留守小狗，早上 10 點前做一次）
+  const dutyToday = id => { const s = Game.s, h = s && s.help; return !!(h && h.day === Wild.dayKey(s) && h.by.some(x => x[0] === id)); };
+  function* duty(a) {
+    const say = (ch, y) => pop(a, ch, y, 0.5);
+    yield* ready(a, ['walk', 'sniff', 'dig', 'lie']);
+    for (let i = 0; i < 2; i++) {
+      const s = W.fieldEdge(); if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 2.2), 3.2, 25))) break;
+      face(a, W.field()); say(i ? '🐛' : '💧', 1.7);
+      yield* act(a, R(1.6, 2.4), t => ({ p: 'sniff', f: swap(t, 3), alt: { f: WALK } }));
+      yield* act(a, R(1.6, 2.2), t => ({ p: 'dig', f: swap(t, 7), alt: { f: WALK, rot: Math.sin(t * 20) * 0.05 } })); say('✨', 1.7);
+    }
+    face(a, W.field()); yield* act(a, R(5, 8), t => ({ p: 'lie', f: t % 6 > 4 ? 1 : 0, alt: sitting(t) }));
+  }
   // 晚上：回狗屋附近，各有各的睡姿（固定，同一隻狗每晚都一樣），偶爾翻身
   function* sleepNight(a) {
     if (W.homeDist(P(a)) > 5) { yield* go(a, W.home(), 2.6, 30); }
@@ -238,6 +251,7 @@ const DogLife = (() => {
     prefetch(a);
     if (a.job) { if (a.job.next(dt).done) { end(a); a.restT = night ? 0 : R(0.3, 1.6); } return; }
     if ((a.restT = (a.restT || 0) - dt) > 0) return;
+    if (!night && W.hour() < 10 && dutyToday(a.dogId) && a.dutyDay !== Game.s.help.day) { a.dutyDay = Game.s.help.day; start(a, 'duty', duty(a)); return; }
     if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
   }
   return {

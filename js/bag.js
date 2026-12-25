@@ -29,6 +29,8 @@ const BagUI = (() => {
     if (kind === 'seed') {
       const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
       o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
+      if (c.tip && c.season !== undefined) o.use.push(`特色：${c.tip}`); if (c.season !== undefined) { o.tag = `持有 ${n}・${CONFIG.SEASONS[c.season]}天限定`; o.from.push(`只有${CONFIG.SEASONS[c.season]}天才買得到、種得下去；沒種完可以留到明年`); }
+      if (!SHOP.seeds[k.slice(5)]) { o.rarity = '珍稀'; o.from.push('買不到。讓小狗在挖掘點挖挖看，或在巡山冒險的深林、山頂碰運氣'); }
     } else if (kind === 'crop') { o.use.push(feed(DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
     else if (kind === 'fish') {
       const f = FISH.find(f => f.id === k.slice(5)); o.rarity = RARITY[f.rarity].name; o.use.push(feed(DOG_RULES.FEED_FISH));
@@ -63,6 +65,7 @@ const BagUI = (() => {
     const items = order().filter(k => (s.inventory[k] || 0) > 0).map(k => info(s, k));
     return tab === 'gear' ? gear(s) : items.filter(i => tab === 'all' || i.kind === tab);
   }
+  const kind0 = o => o.kind === 'gear' && o.tag;      // 格子角落的小字：裝備顯示等級，其他顯示數量
   const pic = (o, cls) => { const u = Art.icon(o.code); if (!u) return el('span', cls + ' emo', o.emoji); const i = el('img', cls); i.src = u; i.alt = ''; return i; };
   function section(box, title, lines) { if (!lines.length) return; box.appendChild(el('h4', '', title)); const u = el('ul'); lines.forEach(t => u.appendChild(el('li', '', t))); box.appendChild(u); }
   function need(s, k, n) { const it = Village.itemInfo(k), have = s.inventory[k] || 0, r = el('span', 'bag-need' + (have >= n ? ' ok' : '')); r.append(pic({ code: it.code, emoji: it.emoji }, 'bag-mini'), `${it.name} ${have}/${n}`); return r; }
@@ -94,8 +97,8 @@ const BagUI = (() => {
     const tb = el('div', 'bag-tabs'); TABS.forEach(([k, n]) => { const b = el('button', k === tab ? 'on' : '', n); b.onclick = () => { tab = k; render(); }; tb.appendChild(b); }); box.appendChild(tb);
     const body = el('div', 'bag-body'), grid = el('div', 'bag-grid');
     items.forEach(o => {
-      const b = el('button', 'bag-cell' + (o.key === cur ? ' on' : '')); b.style.setProperty('--r', RAR[o.rarity] || RAR['普通']); b.title = o.name; b.setAttribute('aria-label', `${o.name} ${o.tag || o.n + ' 個'}`);
-      b.append(pic(o, 'bag-ico'), el('i', '', o.tag || String(o.n))); b.onclick = () => { cur = o.key; render(); const n = $('panel-body').querySelector('.bag-cell.on'); if (n) n.focus({ preventScroll: true }); }; grid.appendChild(b);
+      const b = el('button', 'bag-cell' + (o.key === cur ? ' on' : '')); b.style.setProperty('--r', RAR[o.rarity] || RAR['普通']); b.title = o.name; b.setAttribute('aria-label', `${o.name} ${kind0(o) || o.n + ' 個'}`);
+      b.append(pic(o, 'bag-ico'), el('i', '', kind0(o) || String(o.n))); b.onclick = () => { cur = o.key; render(); const n = $('panel-body').querySelector('.bag-cell.on'); if (n) n.focus({ preventScroll: true }); }; grid.appendChild(b);
     });
     for (let i = items.length; i < Math.max(12, Math.ceil(items.length / 4) * 4); i++) grid.appendChild(el('div', 'bag-cell none'));
     body.append(grid, items.length ? detail(s, items.find(i => i.key === cur)) : (() => { const d = el('div', 'bag-detail'); d.appendChild(el('p', 'bag-empty', { all: '背包是空的。去種田、釣魚或巡山，帶點東西回來吧。', seed: '沒有種子了。村莊的雜貨商有賣。', crop: '還沒有收成的作物。先去農田播種吧。', fish: '還沒釣到魚。白天可以到瀑布碼頭試試手氣。', mat: '還沒有材料。帶小狗去巡山就找得到。', etc: '這裡還沒有東西。' }[tab] || '')); return d; })());

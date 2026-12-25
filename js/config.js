@@ -40,17 +40,27 @@ const LIGHT_KEYS = [
 ];
 
 // ---------- Step 2：作物 / 魚 / 巡山 ----------
-const CROPS = {   // grow：成熟需要的成長點數（沒照顧每晚 +1，照顧過 +2）
+// grow：成熟需要的成長點數（沒照顧每晚 +1，照顧過 +2）。season：0 春 1 夏 2 秋 3 冬，只有那一季買得到、種得下去（已經種下的會繼續長）；沒寫＝全年
+// 特色：times／regrow＝種一次收幾次、收完再長幾點；boost＝旁邊（上下左右）的其他作物每晚多長幾點；
+//       fatten＝成熟後不收，每晚每塊多 1 個，最多多幾個；noBug＝不會有蟲害。tip 是給玩家看的說明
+const CROPS = {
   tomato:  { name: '番茄', emoji: '🍅', color: '#e0392b', price: 14, grow: 2 },
   corn:    { name: '玉米', emoji: '🌽', color: '#f2c230', price: 20, grow: 3 },
-  pumpkin: { name: '南瓜', emoji: '🎃', color: '#f08a24', price: 30, grow: 4 }
+  pumpkin: { name: '南瓜', emoji: '🎃', color: '#f08a24', price: 30, grow: 4 },
+  strawberry:  { name: '草莓',   emoji: '🍓', color: '#e8384f', price: 18, grow: 4, season: 0, times: 3, regrow: 2, tip: '種一次可以收 3 次' },
+  sunflower:   { name: '向日葵', emoji: '🌻', color: '#f5b921', price: 24, grow: 4, season: 1, boost: 1, tip: '旁邊的作物會長得更快' },
+  sweetpotato: { name: '地瓜',   emoji: '🍠', color: '#a8385a', price: 20, grow: 4, season: 2, fatten: 4, tip: '熟了先不收，會越長越多' },
+  radish:      { name: '白蘿蔔', emoji: '🥬', color: '#f1efe2', price: 15, grow: 2, season: 3, noBug: true, tip: '不怕蟲害' },
+  starberry:   { name: '星莓',   emoji: '🫐', color: '#3c62c9', price: 90, grow: 6, tip: '種子買不到，要靠小狗挖掘或巡山才找得到' }
 };
 const FARM = {
   RIPE_GROWTH: 2,        // 作物沒寫 grow 時的預設成長點數
   FARMED_GROWTH: 2,      // 當天有務農的作物，當晚成長 2 點（加速）
   NORMAL_GROWTH: 1,
   BUG_CHANCE: 0.3,       // 沒務農的作物每晚被蟲害的機率（蟲害中不成長）
-  HARVEST_YIELD: 2
+  HARVEST_YIELD: 2,
+  BUMPER: 0.05,          // 大豐收：每次收成的機率，每塊田多收 1 份
+  COMBO: 5, COMBO_MS: 1600      // 滑動收成：連續採幾株多 1 份；隔多久沒採就重新算
 };
 const RARITY = [
   { name: '普通', color: '#7c8a96', weight: 60, speed: 1.6 },

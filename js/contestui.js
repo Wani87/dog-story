@@ -78,6 +78,7 @@ const ContestUI = (() => {
     const r = Contest.resolve(s, id);
     Game.save(); Game.emit('res');
     const box = await race(s, r);
+    await Moments.show(r.win ? 'react_contest_win' : 'react_contest_lose', { dog: id, quiet: true, sub: `${DOG_BY_ID[id].name}　${r.player} 分` });
     const lines = [];
     if (r.win) {
       lines.push(`🥇 勝利！獎金 🪙${r.gold}`);

@@ -14,8 +14,9 @@ const WILD = {
   DIG_CHANCE: 0.4,                                  // 每天出現挖掘點的機率（一天最多一處）
   DIG_FOREST: 0.5,                                  // 出現在山林的比例，其餘在莊園
   DIG_LOOT: { wood: 28, ore: 22, seed: 20, feed: 15, none: 15 },      // 挖到什麼（比重）
-  DIG_TIER: [65, 27, 8],                            // 木材、礦石、種子的普通／稀有／傳說比重
-  DIG_SEEDS: ['tomato', 'corn', 'pumpkin'],         // 種子由普通到稀有
+  DIG_TIER: [65, 27, 8],                            // 木材、礦石的普通／稀有／傳說比重
+  DIG_SEEDS: [['tomato', 'corn'], ['pumpkin', 'season'], ['starberry']],      // 種子由普通到稀有；season＝當季限定的那一種
+  DIG_SEED_TIER: [50, 30, 20],                      // 種子的普通／稀有／傳說比重
   DIG_AMOUNT: [[1, 3], [1, 2], [1, 1]],             // 各稀有度一次挖到幾個
   COUNT: { farm: [0, 2], forest: [2, 5] },          // 每天每張地圖長幾個山產（最少、最多）
   GEM: { id: 'gem_dustruby', name: '塵紅玉', emoji: '💎', chance: 0.005, title: '幸運之神眷顧' },   // 極稀有、全遊戲只有一顆：每次挖掘先抽 0.5%；挖到後 s.flags.gem 記下，之後不再掉（無法販賣，只能兌換服裝，並得到稱號）
@@ -40,6 +41,8 @@ const Wild = {
     s.wild.items.splice(i, 1);
     const k = 'forage_' + it.id; s.inventory[k] = (s.inventory[k] || 0) + 1; return k;
   },
+  // 從清單挑一種種子；'season' 換成當季限定的作物
+  seedOf(s, list) { list = [].concat(list); const c = list[Math.floor(Math.random() * list.length)]; return c !== 'season' ? c : Object.keys(CROPS).find(k => CROPS[k].season === this.season(s)) || list[0]; },
   // 挖掘；回傳 { key, n, tier }，什麼都沒有時 key 是 null
   dig(s) {
     if (!s.wild.dig) return null;
@@ -47,7 +50,7 @@ const Wild = {
     if (!(s.flags && s.flags.gem) && Math.random() < WILD.GEM.chance) { (s.flags = s.flags || {}).gem = 1; s.inventory[WILD.GEM.id] = (s.inventory[WILD.GEM.id] || 0) + 1; return { key: WILD.GEM.id, n: 1, tier: 3 }; }
     const kind = this.pick(WILD.DIG_LOOT); if (kind === 'none') return { key: null, n: 0 };
     if (kind === 'feed') { const n = this.between([1, 2]); s.inventory.feed = (s.inventory.feed || 0) + n; return { key: 'feed', n, tier: 0 }; }
-    const tier = +this.pick(WILD.DIG_TIER), key = kind === 'seed' ? 'seed_' + WILD.DIG_SEEDS[tier] : kind + '_' + ['common', 'rare', 'legend'][tier], n = this.between(WILD.DIG_AMOUNT[tier]);
+    const tier = +this.pick(kind === 'seed' ? WILD.DIG_SEED_TIER : WILD.DIG_TIER), key = kind === 'seed' ? 'seed_' + this.seedOf(s, WILD.DIG_SEEDS[tier]) : kind + '_' + ['common', 'rare', 'legend'][tier], n = this.between(WILD.DIG_AMOUNT[tier]);
     s.inventory[key] = (s.inventory[key] || 0) + n; return { key, n, tier };
   },
   // 餵山產的信賴度：和小狗同一季的比較高

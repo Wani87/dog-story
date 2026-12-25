@@ -68,11 +68,12 @@ const VillageUI = (() => {
       box.appendChild(el('h4', '', '購買'));
       const buy = el('div', 'v-list');
       const items = [];
-      (SH.buy || []).forEach(b => { const inf = Village.itemInfo(b.key); items.push({ key: b.key, label: `${I(inf.code, inf.emoji)} ${inf.name}`, price: b.price, own: s.inventory[b.key] || 0 }); });
+      const C = k => k.startsWith('seed_') && CROPS[k.slice(5)] || {};      // 當季限定的種子只在那一季上架
+      (SH.buy || []).filter(b => C(b.key).season === undefined || C(b.key).season === Wild.season(s)).forEach(b => { const inf = Village.itemInfo(b.key); items.push({ note: C(b.key).season === undefined ? '' : `${CONFIG.SEASONS[C(b.key).season]}天限定・${C(b.key).tip}`, key: b.key, label: `${I(inf.code, inf.emoji)} ${inf.name}`, price: b.price, own: s.inventory[b.key] || 0 }); });
       if (!items.length) buy.appendChild(el('div', 'sub', '這裡沒有販售商品'));
       const btns = [];
       items.forEach(it => {
-        const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${it.label}　🪙${it.price}　持有 ${it.own}`));
+        const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${it.label}　🪙${it.price}　持有 ${it.own}` + (it.note ? `<small class="v-note">${it.note}</small>` : '')));
         [1, 5].forEach(n => {
           const b = el('button', '', `買 ${n}`); b.disabled = s.gold < it.price * n;
           b.onclick = () => { if (Village.buy(s, it.key, n, it.price)) { refreshHud(); btns.push(1); box.dispatchEvent(new Event('redo')); } };

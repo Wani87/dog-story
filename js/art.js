@@ -84,6 +84,18 @@ const Art = (() => {
   }
   // 莊園裡的日常動作圖：kind＝'gait'（走、跑）、'life'（其餘）、'night'（吃、翻肚子）。只載入檔案，回傳 { 動作: 圖片網址 }，要畫時才解碼
   function needPoses(kind, id) { return !M || !(M[kind] || []).includes(id) ? Promise.resolve(null) : script(kind + '-' + id).then(n => ART_LOADED[n].pose); }
+  // 演出圖（react-<名稱>.js，由 tools/build_react.py 產生）：回傳 { uri, cells }，沒有圖或載入失敗就是 null
+  const reactP = {};
+  function needReact(code) {
+    if (!M || !M.react) return Promise.resolve(null);
+    if ('fish' in M.react) script('react-fish').catch(() => { /* 沒有大張的魚就用一般圖示 */ });
+    if (!M.react[code]) return Promise.resolve(null);
+    if (!reactP[code]) reactP[code] = script('react-' + code.slice(6)).then(n => { const [uri, cells] = ART_LOADED[n].react, m = new Image(); m.src = uri; return m.decode().catch(() => null).then(() => ({ uri, cells })); }).catch(e => { console.warn(e); delete reactP[code]; return null; });
+    return reactP[code];
+  }
+  const bigIcon = k => { const d = ART_LOADED['react-fish']; return d && d.big[k] || null; };
+  // 開場之後在背景慢慢抓，要播的時候才不用等
+  async function restOfReacts() { for (const c in (M && M.react) || {}) await (c === 'fish' ? script('react-fish').catch(() => null) : script('react-' + c.slice(6)).catch(() => null)); }
   const dogReady = id => !M || !!dogOK[id];
   // 開場：core ＋ 預設小狗 ＋ 存檔裡已經有的小狗。onProgress(0~1)
   function preload(onProgress = () => {}) {
@@ -191,5 +203,5 @@ const Art = (() => {
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
   function readyImgs() { return Promise.all([...new Set(Object.values(EMOJI))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, restOfReacts, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();
