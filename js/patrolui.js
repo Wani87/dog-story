@@ -38,7 +38,7 @@ const PatrolUI = (() => {
     const s = Game.s, ov = $('log-overlay'); dead = false;
     $('log-lines').innerHTML = ''; $('log-opts').innerHTML = ''; $('log-bag').textContent = ''; ov.classList.remove('hidden');
     Sound.play('rustle');
-    const t = Trip.start(s, Game.bonuses(), Game.seasonIndex()); Game.save(); Game.emit('inv');      // 先全部收好並存檔，再慢慢播日誌
+    const t = Trip.start(s, Game.bonuses(), Game.seasonIndex()); s.party.forEach(id => Memory.note(s, id, 'adventure')); Game.save(); Game.emit('inv');      // 先全部收好並存檔，再慢慢播日誌
     say(`${s.party.map(id => DOG_BY_ID[id].name).join('、')} 在前面帶路，走進了山林…`); await pause(650);
     say('找到了 ' + tally(t.got)); Sound.play('sparkle'); await wow(s, t.got);
     if (!quick) {

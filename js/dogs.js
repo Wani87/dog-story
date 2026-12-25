@@ -42,7 +42,7 @@ const TRAITS = {
   greedy:   { name: '貪吃', icon: '🍖', desc: '餵食時信賴度 +50%' },
   diligent: { name: '勤奮', icon: '💪', desc: '務農與巡山能力 +15%' },
   keen:     { name: '敏銳', icon: '👁️', desc: '釣魚能力 +20%' },
-  lucky:    { name: '幸運', icon: '🍀', desc: '比賽臨場發揮上限 +15%；野生小狗遇見率 ×1.5' }
+  lucky:    { name: '幸運', icon: '🍀', desc: '比賽臨場發揮上限提高（自己操作 25%、自動 15%）；野生小狗遇見率 ×1.5' }
 };
 const SHINY_CHANCE = 0.05;
 // 隊伍：最多帶 5 隻。能力加成合併方式＝「遞減加總」：

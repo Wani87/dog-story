@@ -68,28 +68,39 @@ const RARITY = [
   { name: '珍稀', color: '#a45ee0', weight: 10, speed: 3.4 },
   { name: '傳說', color: '#f0a020', weight: 2,  speed: 4.6 }
 ];
-const FISH = [            // season：0 春 1 夏 2 秋 3 冬，只在那一季釣得到；沒寫＝全年
-  { id: 'carp_s',   name: '小鯽魚', emoji: '🐟', rarity: 0, price: 20 },
-  { id: 'carp',     name: '鯉魚',   emoji: '🐟', rarity: 0, price: 36 },
-  { id: 'trout',    name: '虹鱒',   emoji: '🐠', rarity: 1, price: 76 },
-  { id: 'eel',      name: '鰻魚',   emoji: '🐍', rarity: 1, price: 96 },
-  { id: 'koi',      name: '錦鯉',   emoji: '🎏', rarity: 2, price: 200 },
-  { id: 'goldking', name: '金色鯉王', emoji: '👑', rarity: 3, price: 520 },
-  { id: 'zacco',    name: '溪哥',       emoji: '🐟', rarity: 0, price: 26 },
-  { id: 'mandarin', name: '桃花鱖',     emoji: '🐠', rarity: 1, price: 84,  season: 0 },
-  { id: 'sakura',   name: '櫻鮭',       emoji: '🐠', rarity: 2, price: 220, season: 0 },
-  { id: 'ayu',      name: '香魚',       emoji: '🐟', rarity: 1, price: 80,  season: 1 },
-  { id: 'firefly',  name: '螢光燈魚',   emoji: '🐡', rarity: 2, price: 210, season: 1 },
-  { id: 'maple',    name: '楓葉鱸',     emoji: '🐠', rarity: 1, price: 88,  season: 2 },
-  { id: 'mooncat',  name: '月光鯰',     emoji: '🐡', rarity: 2, price: 230, season: 2 },
-  { id: 'smelt',    name: '冰晶公魚',   emoji: '🐟', rarity: 1, price: 82,  season: 3 },
-  { id: 'snowchar', name: '雪花鮭鱒',   emoji: '🐠', rarity: 2, price: 220, season: 3 },
-  { id: 'stardragon', name: '星河龍魚', emoji: '🐉', rarity: 3, price: 600 }
+const FISH = [            // season：0 春 1 夏 2 秋 3 冬，只在那一季釣得到；沒寫＝全年。swim：游法（見下面的 SWIM）；fight、pace：三段搏鬥依序用哪三種、快慢
+  { id: 'carp_s',   name: '小鯽魚', emoji: '🐟', rarity: 0, price: 20, swim: 'calm' },
+  { id: 'carp',     name: '鯉魚',   emoji: '🐟', rarity: 0, price: 36, swim: 'calm' },
+  { id: 'trout',    name: '虹鱒',   emoji: '🐠', rarity: 1, price: 76, swim: 'dash' },
+  { id: 'eel',      name: '鰻魚',   emoji: '🐍', rarity: 1, price: 96, swim: 'still' },
+  { id: 'koi',      name: '錦鯉',   emoji: '🎏', rarity: 2, price: 200, swim: 'sway' },
+  { id: 'goldking', name: '金色鯉王', emoji: '👑', rarity: 3, price: 520, swim: 'fight', fight: ['sway', 'dash', 'still'], pace: 1.06 },
+  { id: 'zacco',    name: '溪哥',       emoji: '🐟', rarity: 0, price: 26, swim: 'calm' },
+  { id: 'mandarin', name: '桃花鱖',     emoji: '🐠', rarity: 1, price: 84,  season: 0, swim: 'sway' },
+  { id: 'sakura',   name: '櫻鮭',       emoji: '🐠', rarity: 2, price: 220, season: 0, swim: 'dash' },
+  { id: 'ayu',      name: '香魚',       emoji: '🐟', rarity: 1, price: 80,  season: 1, swim: 'dash' },
+  { id: 'firefly',  name: '螢光燈魚',   emoji: '🐡', rarity: 2, price: 210, season: 1, swim: 'blink' },
+  { id: 'maple',    name: '楓葉鱸',     emoji: '🐠', rarity: 1, price: 88,  season: 2, swim: 'sway' },
+  { id: 'mooncat',  name: '月光鯰',     emoji: '🐡', rarity: 2, price: 230, season: 2, swim: 'still' },
+  { id: 'smelt',    name: '冰晶公魚',   emoji: '🐟', rarity: 1, price: 82,  season: 3, swim: 'blink' },
+  { id: 'snowchar', name: '雪花鮭鱒',   emoji: '🐠', rarity: 2, price: 220, season: 3, swim: 'dash' },
+  { id: 'stardragon', name: '星河龍魚', emoji: '🐉', rarity: 3, price: 600, swim: 'fight', fight: ['blink', 'sway', 'dash'], pace: 0.93 }
 ];
+// 游法：同一個拉竿小遊戲，不同的魚動法不一樣（規則在 minigame.js 的 Fishing.swim）
+// pace：[普通, 稀有, 珍稀, 傳說] 的快慢，1＝表裡的秒數，越大越難。改了任何一個數字都要重跑 dev_tools/fishsim.js，
+//       讓成功率和「改版前同稀有度」差不到 5%。悠哉就是改版前的游法，快慢看 RARITY 的 speed
+const SWIM = {
+  calm:  { name: '悠哉', tip: '慢慢晃來晃去，跟著牠就好' },
+  dash:  { name: '衝刺', tip: '停下來抖一抖，就要衝到另一邊了', pace: [1, 1.01, 1.03, 1], rest: [0.7, 1.3], shake: 0.42, speed: 1.7, far: 0.38 },      // 停多久、抖多久（秒）、衝多快（每秒幾條長度）、至少衝多遠
+  still: { name: '裝死', tip: '動也不動，會突然跳開，別放鬆', pace: [1, 0.97, 1, 1], rest: [1.4, 2.7], warn: 0.7, speed: 1.7, far: 0.3, hops: 3, gap: 0.43, gain: 0.6 },      // warn：釣魚犬提早幾秒叫；一次連跳 1～hops 下、中間停多久；gain：進度長得多慢
+  sway:  { name: '來回', tip: '左右來回很規律，抓到節奏就容易', pace: [1, 0.96, 0.98, 1], turn: 6, wide: 0.4, vary: [0.7, 1] },      // 來回一趟幾秒、離中間多遠、每趟寬度的變化
+  blink: { name: '閃爍', tip: '偶爾會消失一下，猜猜牠往哪裡游', pace: [1, 0.91, 0.98, 1], show: [1.3, 2.4], hide: 0.5 },      // 看得見多久、消失多久
+  fight: { name: '三段搏鬥', tip: '每過三分之一就換一種游法，過了的不會掉回去' }
+};
 const FISHING = {
   BITE_CHANCE: 0.8,      // 拋竿後有魚上鉤的機率
   BOX_BASE: 0.22,        // 綠色判定框寬度（占長條比例）
-  START_PROGRESS: 0.35,
+  START_PROGRESS: 0.35, FIGHT_START: 0.2,      // FIGHT_START：三段搏鬥從第一段中間開始
   GAIN: 0.30, LOSS: 0.22, // 每秒
   TIME_LIMIT: 25,
   SEASON_WEIGHT: 2       // 同一種稀有度裡，當季限定魚被釣到的比重（全年魚是 1）

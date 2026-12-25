@@ -41,6 +41,7 @@ const FishDexUI = (() => {
       const info = el('div', 'dex-info'); info.appendChild(el('b', '', o.n ? f.name : '？？？'));
       const rar = el('span', 'fish-rar', R.name); rar.style.background = R.color; info.firstChild.appendChild(rar); if (f.season !== undefined) info.firstChild.appendChild(el('span', 'fish-season', ['🌸 春', '☀️ 夏', '🍁 秋', '❄️ 冬'][f.season]));
       if (o.n) {
+        const W = SWIM[f.swim]; if (W) info.appendChild(el('div', 'fish-swim', `游法：${W.name}${f.fight ? '（' + f.fight.map(k => SWIM[k].name).join('→') + '）' : ''}`)).title = W.tip;
         info.appendChild(el('div', 'sub', `釣過 ${o.n} 隻　最近一隻 ${cm(o.last)}`));
         const sz = el('div', 'fish-size'); [['最小', o.min], ['最大', o.max]].forEach(([t, v]) => { const c = el('span', t === '最大' ? 'max' : ''); c.append(el('i', '', t), el('b', '', cm(v))); sz.appendChild(c); }); info.appendChild(sz);
       } else info.appendChild(el('div', 'sub', '還沒釣到過'));
@@ -52,7 +53,7 @@ const FishDexUI = (() => {
       card.appendChild(info); grid.appendChild(card);
     });
     box.appendChild(grid);
-    box.appendChild(el('p', 'hint', `同一種魚累計釣到 ${FISH_TITLES.map(t => `${t.n[0]} 隻「${t.name}」`).join('、')}；珍稀魚是 ${FISH_TITLES.map(t => t.n[2]).join('、')} 隻，傳說魚是 ${FISH_TITLES.map(t => t.n[3]).join('、')} 隻。標有季節的魚只在那一季出現。賣掉或餵掉的魚也算數。`));
+    box.appendChild(el('p', 'hint', `同一種魚累計釣到 ${FISH_TITLES.map(t => `${t.n[0]} 隻「${t.name}」`).join('、')}；珍稀魚是 ${FISH_TITLES.map(t => t.n[2]).join('、')} 隻，傳說魚是 ${FISH_TITLES.map(t => t.n[3]).join('、')} 隻。標有季節的魚只在那一季出現。賣掉或餵掉的魚也算數。每種魚的游法不同，釣到一次就會記下來。`));
   }
   return { render };
 })();

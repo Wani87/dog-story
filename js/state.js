@@ -30,6 +30,7 @@ const Game = (() => {
       found: {},                   // 找到過的巡山材料 { 材料id: 1 }，第一次找到會慶祝
       sadDay: null,                // 今天播過的挫折圖 { day, seen: [] }
       req: null,                   // 村民委託，見 requests.js
+      pals: {}, fun: null, story: {},      // 熟伴、趣味演出的次數、村民短篇，見 memories.js
       hunt: null,                  // 小狗尋寶 { next 第幾天開始, spot: { a, x, z } | null }，見 wild.js
       flags: {}
     };
@@ -250,12 +251,13 @@ const Game = (() => {
     state.dogDaily = {};
     state.flags.moodDog = null;                       // 許願噴泉：每天早上讓一隻隨機小狗心情大好
     if (state.deco.fountain && state.dogs.length) state.flags.moodDog = state.dogs[Math.floor(Math.random() * state.dogs.length)].id;
+    { const L = Pals.night(state); if (L.length) state.flags.newPals = L; else delete state.flags.newPals; }      // 常一起隨行的小狗變成熟伴
     Contest.endOfDay(state);
     advanceDay();
     if (Contest.ensure(state)) state.flags.newTheme = true;
     Wild.ensure(state); Wild.hunt(state);            // 新的挖掘點與山產、小狗尋寶
     state.flags.newReq = (Requests.morning(state) || {}).npc || null;      // 新的村民委託（早上的消息會提到）
-    Surprise.morning(state);                         // 小狗送禮、相遇紀念日
+    Surprise.morning(state); Memory.morning(state);  // 小狗送禮、相遇紀念日，第一次的記進回憶
     Farming.help(state);                             // 值日小狗先照顧農田
     save();
     emit('newday');

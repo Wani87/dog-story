@@ -10,7 +10,8 @@ const CONTEST = {
   WIN_TARGET: 10,          // 連勝 10 個月 → 傳奇釣竿
   ABILITY_FLOOR: 0.2,      // 非專長小狗的底子，避免分數為 0
   HONOR_BONUS: 12,         // 榮譽稱號加成（分）
-  RANDOM_PCT: 0.10,        // 臨場發揮：最高 +10%
+  RANDOM_PCT: 0.10,        // 自動比賽的臨場發揮：隨機，最高 +10%（幸運性格 ×1.5）
+  PLAY_PCT: 0.20, PLAY_PCT_LUCKY: 0.25,      // 自己操作：照小遊戲的表現，最高 +20%（幸運性格 +25%）
   OPP_BASE: 20, OPP_PER_STREAK: 4, OPP_PER_MONTH: 0.5,   // 對手強度：隨連勝與月份溫和提升
   OPP_NAMES: ['隔壁村的柴犬', '山下的牧羊犬', '商隊的哈士奇', '鎮上的柯基', '路過的黃金獵犬', '神祕的黑犬'],
   OPP_DOGS: ['shiba_sakura', 'collie_basket', 'husky_scarf', 'corgi_straw', 'retriever_sun', 'bernese_barrel'],      // 對手的圖，順序對應 OPP_NAMES
@@ -47,28 +48,30 @@ const Contest = {
     if (themeId === 'patrol') return b.patrol || 0;
     return d.trust / 100;
   },
-  // 分數 =（能力值 × 信賴度倍率）+ 榮譽稱號加成，再加 0~10% 的臨場發揮
-  score(s, dogId, themeId, rnd = Math.random()) {
+  // 分數 =（能力值 × 信賴度倍率）+ 榮譽稱號加成，再加臨場發揮。
+  // luck：自動比賽是 0～1 的隨機數；play 為 true 時是小遊戲的表現 0～1（js/contestgame.js）
+  score(s, dogId, themeId, luck = Math.random(), play = false) {
     const d = Dogs.owned(s, dogId);
     const raw = this.ability(s, dogId, themeId) + CONTEST.ABILITY_FLOOR;
     const trustMult = 0.5 + d.trust / 100;
     const sub = raw * 100 * trustMult + (d.honor ? CONTEST.HONOR_BONUS : 0);
-    const pct = d.trait === 'lucky' ? CONTEST.RANDOM_PCT * 1.5 : CONTEST.RANDOM_PCT;   // 幸運性格
-    return Math.round(sub * (1 + rnd * pct) * 10) / 10;
+    return Math.round(sub * (1 + luck * this.maxPct(d, play)) * 10) / 10;
   },
+  maxPct: (d, play) => d.trait === 'lucky' ? (play ? CONTEST.PLAY_PCT_LUCKY : CONTEST.RANDOM_PCT * 1.5) : play ? CONTEST.PLAY_PCT : CONTEST.RANDOM_PCT,
+  // 分數的組成：養成（能力 × 信賴度）、稱號。臨場＝總分減掉這兩項
+  parts(s, dogId, themeId) { const d = Dogs.owned(s, dogId); return { grow: Math.round((this.ability(s, dogId, themeId) + CONTEST.ABILITY_FLOOR) * 100 * (0.5 + d.trust / 100) * 10) / 10, title: d.honor ? CONTEST.HONOR_BONUS : 0 }; },
   opponent(s, rnd = Math.random()) {
     const base = CONTEST.OPP_BASE + CONTEST.OPP_PER_STREAK * s.streak + CONTEST.OPP_PER_MONTH * this.absMonth(s);
     const i = Math.floor(Math.random() * CONTEST.OPP_NAMES.length);
     return { name: CONTEST.OPP_NAMES[i], dog: CONTEST.OPP_DOGS[i],
              score: Math.round(base * (0.9 + rnd * 0.2) * 10) / 10 };
   },
-  // 比賽結算（會修改存檔）：回傳結果摘要
-  resolve(s, dogId) {
-    const themeId = s.contest.theme;
-    const player = this.score(s, dogId, themeId), opp = this.opponent(s);
+  // 比賽結算（會修改存檔）：回傳結果摘要。perf：小遊戲的表現 0～1，自動比賽不用給
+  resolve(s, dogId, perf = null) {
+    const themeId = s.contest.theme, d = Dogs.owned(s, dogId);
+    const play = perf !== null, player = play ? this.score(s, dogId, themeId, perf, true) : this.score(s, dogId, themeId), opp = this.opponent(s);
     const win = player >= opp.score;
-    const d = Dogs.owned(s, dogId);
-    const res = { dogId, theme: themeId, player, opp, win, gold: 0, newHonor: false, rod: false, streakBefore: s.streak };
+    const res = { dogId, theme: themeId, player, opp, win, gold: 0, newHonor: false, rod: false, parts: this.parts(s, dogId, themeId), perf, pct: play ? perf * this.maxPct(d, true) : 0, streakBefore: s.streak };
     s.contest.done = true; s.contest.won = win;
     if (win) {
       s.streak++;

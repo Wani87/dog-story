@@ -83,6 +83,7 @@ const DogUI = (() => {
         const on = duty.includes(def.id), n = Dogs.helpPlots(s, def.id), hb = el('button', 'duty' + (on ? ' on' : ''), on ? `✔ 值日中・早上照顧 ${n} 塊田` : `🌾 值日（可照顧 ${n} 塊田）`);
         hb.onclick = () => { const msg = Dogs.toggleHelper(s, def.id); if (msg) { UI.toast(msg); return; } Game.save(); dex(onChange); };
         info.appendChild(hb);
+        const mb = el('button', 'mem', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(def.id, () => dex(onChange)); info.appendChild(mb);
       } else if (def.legend) {
         info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + def.clue : '線索：尚未聽說（去村莊問問 NPC）'));
       }
@@ -94,12 +95,35 @@ const DogUI = (() => {
     show();
   }
 
+  // ---------- 回憶簿：八枚紀念章和熟伴名單（規則在 memories.js）。back＝按返回回到哪裡 ----------
+  function book(id, back) {
+    const s = Game.s, d = Dogs.owned(s, id), def = DOG_BY_ID[id]; if (!d) return;
+    Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
+    const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
+    const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);
+    const L = Memory.list(s, id), grid = el('div', 'bk-grid'), day = v => Game.dateText({ year: v[0], month: v[1], day: v[2] });
+    box.appendChild(el('h4', '', `紀念章　${L.filter(m => m.got).length} / ${L.length}`));
+    L.forEach(m => {
+      const M = MEMORY[m.key], c = el('div', 'bk-badge' + (m.got ? '' : ' locked')); c.appendChild(el('span', 'bk-ico', `[[memory_${m.key}|${M.emoji}]]`));
+      c.appendChild(el('b', '', M.name)); c.appendChild(el('span', 'bk-day', !m.got ? M.hint : m.day ? day(m.day) + (m.key === 'friend' && d.mem.friendOf && DOG_BY_ID[d.mem.friendOf] ? `\n和${DOG_BY_ID[d.mem.friendOf].name}` : '') : '')); grid.appendChild(c);
+    }); box.appendChild(grid);
+    const pals = Pals.of(s, id), best = pals.filter(p => p.n >= PALS.NEED), near = pals.filter(p => p.n < PALS.NEED).slice(0, 3), row = el('div', 'bk-pals');
+    box.appendChild(el('h4', '', `[[icon_friendship|🐾]] 熟伴　${best.length} / ${PALS.MAX}`));
+    best.concat(near).forEach(p => { const o = Dogs.owned(s, p.id), b = el('button', 'bk-pal' + (p.n >= PALS.NEED ? ' on' : '')); b.append(thumb(p.id, 52, 0, o.shiny), el('span', '', DOG_BY_ID[p.id].name), el('small', '', p.n >= PALS.NEED ? '熟伴' : '越來越熟')); b.onclick = () => book(p.id, back); row.appendChild(b); });
+    box.appendChild(pals.length ? row : el('div', 'sub', '常和同一隻狗一起隨行，睡覺後會慢慢變熟。'));
+    if (best.length) box.appendChild(el('div', 'sub', '熟伴都留在莊園時，會更常找對方玩、一起休息。'));
+    open(box); $('panel-box').scrollTop = 0;
+  }
+
+  // 摸摸或玩完之後：信賴滿的演出優先，沒有的話偶爾被舔臉、被追著跑（用的就是這一隻狗）
+  async function playful(id, code, p) { if (await Moments.trust(id)) return; const d = Dogs.owned(Game.s, id); if (d && d.trust >= 40 && Fun.take(Game.s, code, p, 2)) { Sound.play('bark'); await Moments.show(code, { dog: id, quiet: true, sub: DOG_BY_ID[id].name }); } }
+
   // 摸摸（免費）：規則在 Dogs.pet
   function pat(id, then) {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
-    World.dogJump(id, 1.2); Sound.play('bark'); World.pop('💖', p.x, p.z, 1.6, 0.8);
+    World.dogJump(id, 1.2); Sound.play('bark'); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
-    if (!inCare) setTimeout(() => Moments.trust(id), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
+    if (!inCare) setTimeout(() => playful(id, 'react_licked', 0.3), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }
 
   // ---------- 夜間陪伴面板（拖曳版） ----------
@@ -222,7 +246,7 @@ const DogUI = (() => {
         refreshStats();
         if (kind === 'play') await animPlay('🎾'); else await animEat(iconHtml);
         if (!alive) return;
-        await Moments.trust(sel); if (!alive) return;
+        if (kind === 'play') await playful(sel, 'react_chased', 0.35); else await Moments.trust(sel); if (!alive) return;
         Game.spendHours();
         Game.emit('inv');
         busy = false;
@@ -262,7 +286,7 @@ const DogUI = (() => {
           };
           const up = ev => {
             end(ev);
-            if (opts.hand) { if (patted) Moments.trust(sel); if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
+            if (opts.hand) { if (patted) playful(sel, 'react_licked', 0.3); if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
             if (over(ev)) opts.drop(); else if (opts.hint) UI.toast(opts.hint);
           };
           const cancel = ev => end(ev);
@@ -356,6 +380,7 @@ const DogUI = (() => {
         if (Game.isNight()) {
           const cb = el('button', '', '🌙 陪伴牠（拖玩具、餵食）'); cb.onclick = () => finish('care'); row.appendChild(cb);
         }
+        const mb = el('button', '', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(id, render); row.appendChild(mb);
         box.appendChild(row);
         const c = el('button', 'ok', '關閉'); c.onclick = () => finish(null); box.appendChild(c);
         open(box);
@@ -364,5 +389,5 @@ const DogUI = (() => {
     });
   }
 
-  return { encounter, dex, care, yard, pat, close, thumb };
+  return { encounter, dex, book, care, yard, pat, close, thumb };
 })();

@@ -202,6 +202,6 @@ const Art = (() => {
   // 畫布用（場景標籤、浮動特效）：先解碼好，之後可以直接畫；沒有圖回傳 null
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
-  function readyImgs() { return Promise.all([...new Set(Object.values(EMOJI))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
+  function readyImgs(more = []) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
   return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, restOfReacts, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

@@ -63,7 +63,8 @@ const FieldUI = (() => {
 
   // 播種。回傳 { 作物: 幾塊 }，一顆都沒種就是 null
   function sow() {
-    const s = Game.s, got = {}; let n = 0, ending = false, cur = Farming.seeds(s)[0];
+    const s = Game.s, got = {}; let n = 0, ending = false, cur = Farming.seeds(s).includes(s.flags.lastSeed) ? s.flags.lastSeed : Farming.seeds(s)[0];      // 先選上次種的，種子用完或不是當季就換第一種
+   
     const top = el('div', 'fd-top'), title = el('b'), tip = el('div', 'fd-tip'), chips = el('div', 'fd-chips'), bottom = el('div', 'fd-bottom'), row = el('div', 'fd-row'), autoB = el('button', 'main', ''), endB = el('button', '', '');
     top.append(title, tip); row.append(autoB, endB); bottom.append(chips, row);
     const can = i => !ending && !!cur && s.farm[i] && s.farm[i].state === 'empty' && (s.inventory['seed_' + cur] || 0) > 0;
@@ -76,7 +77,7 @@ const FieldUI = (() => {
     };
     return new Promise(res => {
       const put = (i, p) => {
-        if (!Farming.plant(s, i, cur)) return; n++; got[cur] = (got[cur] || 0) + 1;
+        if (!Farming.plant(s, i, cur)) return; n++; s.flags.lastSeed = cur; got[cur] = (got[cur] || 0) + 1;
         World.syncFarm(s.farm, i); const q = World.tilePos(i); World.pop('🌱', q.x, q.z, 0.8, 0.5); Sound.play('plant'); saveSoon(); paint();
         if (!Farming.empty(s).length || !Farming.seeds(s).length) finish(650);
       };

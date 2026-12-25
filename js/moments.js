@@ -23,7 +23,20 @@ const Moments = (() => {
     react_trust_full:        { t: '最好的朋友', name: '最好的朋友', hint: '讓一隻小狗的信賴度到 100', dog: 'leap', big: 1, at: { d: [35, 59, 60] } },
     react_gem:               { t: '塵紅玉…！', name: '塵紅玉', hint: '全遊戲只有一顆，只有極幸運的人才會遇到', big: 1, at: { i: [50, 58, 28] } },
     react_contest_win:       { t: '我們贏了！', name: '冠軍', hint: '贏得一次小狗大賽', dog: 'sit', big: 1, at: { d: [27, 68, 48] } },
-    react_contest_lose:      { t: '你已經很棒了', name: '下次再一起加油', hint: '小狗大賽輸了也沒關係', dog: 'lie', big: 1, at: { d: [34, 72, 54] } }
+    react_contest_lose:      { t: '你已經很棒了', name: '下次再一起加油', hint: '小狗大賽輸了也沒關係', dog: 'lie', big: 1, at: { d: [34, 72, 54] } },
+    // 主角的趣味演出（單格）。own＝只用事件裡的那隻狗，沒有就不放；hx 主角左右移 %、flip 小狗轉向左邊、tip 小狗的鼻尖要碰到哪裡 [x%, y%, 寬 %]。次數限制在 memories.js 的 Fun
+    react_welcome:         { t: '我回來了！', name: '回家了', hint: '巡山回到莊園，有留守的小狗來迎接', dog: 'run', own: 1, at: { hx: -7, flip: 1, d: [80, 74, 43] } },
+    react_licked:          { t: '哈哈，好癢！', name: '滿臉口水', hint: '摸摸信賴度 40 以上的小狗', dog: 'hello', own: 1, at: { hx: -15, flip: 1, tip: [52, 42, 58] } },
+    react_chased:          { t: '等等我呀！', name: '你追我跑', hint: '晚上陪小狗玩球', dog: 'run', own: 1, at: { hx: 9, d: [19, 74, 42] } },
+    react_gift:            { t: '給我的嗎？', name: '早安禮物', hint: '信賴度 80 以上的小狗，早上偶爾會送禮' },
+    react_badgift:         { t: '這是…什麼味道？', name: '奇怪的禮物', hint: '小狗的禮物不一定都是好東西' },
+    react_anniversary:     { t: '謝謝你來到我身邊', name: '一起一年了', hint: '和小狗相遇滿一年', big: 1 },
+    react_sleepy:          { t: '呼…呼…', name: '撐不住了', hint: '忙到很晚才睡' },
+    react_tired:           { t: '腰好痠…', name: '累癱了', hint: '一天之內在田裡忙很多次' },
+    react_harvest_heavy:   { t: '抱、抱不動了！', name: '抱不動了', hint: '一次收成 24 個以上' },
+    react_contest_nervous: { t: '好緊張…', name: '上場之前', hint: '參加小狗大賽' },
+    react_perfect:         { t: '完美！', name: '完美表現', hint: '比賽小遊戲一次都沒失誤' },
+    react_oops:            { t: '哎呀呀！', name: '摔個四腳朝天', hint: '比賽小遊戲表現得一團糟' }
   };
   const LEGEND_FISH = ['react_fish_legend_catch', 'react_fish_legend_lift', 'react_fish_legend_hug'], PATROL_SAD = ['react_patrol_slip', 'react_patrol_bush', 'react_patrol_mud'];
   const $ = id => document.getElementById(id);
@@ -33,7 +46,7 @@ const Moments = (() => {
   let close = null, token = 0;
 
   // 小狗畫布：兩格動作圖輪流播；動作圖還沒下載好之前先用一般三格圖。回傳 { node, stop }
-  function dogNode(id, pose, shade, still, petting = false) {      // still＝不動（相簿）
+  function dogNode(id, pose, shade, still, petting = false, tip = null) {      // still＝不動（相簿）；tip＝鼻尖要對準的位置（畫面上小狗已經轉向左邊）
     const c = document.createElement('canvas'), N = 320, g = c.getContext('2d'); c.width = c.height = N; c.className = 'mm-dog' + (shade ? ' shade' : '');
     const base = { leap: 2 }[pose] || 0, KIND = p => p === 'eat' || p === 'belly' ? 'night' : p === 'run' || p === 'walk' ? 'gait' : 'life'; let im = null, f = 0, dead = false;
     // 安慰時固定在抬頭的趴姿。量右半邊的頭頂，讓手掌落在耳根，腹部貼齊地面。
@@ -50,11 +63,18 @@ const Moments = (() => {
       c.style.width = width + '%';
       c.style.top = (95 - width * (bottom / N - .5)) + '%';
     }
+    // 舔臉：不同犬種的頭高低差很多，量出鼻尖（身體上半部最前面的地方）再對準主角的臉頰。小狗原圖都面向右邊
+    function fitTip() {
+      const px = g.getImageData(0, 0, N, N).data, solid = (x, y) => px[(y * N + x) * 4 + 3] > 128; let top = N, bottom = 0;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x += 2) if (solid(x, y)) { top = Math.min(top, y); bottom = y; break; }
+      if (bottom <= top) return; const low = top + (bottom - top) * 0.62;
+      for (let x = N - 1; x > N / 2; x--) { let n = 0, sum = 0; for (let y = top; y < low; y++) if (solid(x, y)) { n++; sum += y; } if (n >= 7) { const w = tip[2]; c.style.width = w + '%'; c.style.left = tip[0] + w * (x / N - 0.5) + '%'; c.style.top = tip[1] - w * (sum / n / N - 0.5) + '%'; return; } }
+    }
     const draw = () => {
       if (dead) return; g.clearRect(0, 0, N, N);
-      if (im) { const w = im.naturalWidth / 2; g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N); if (petting) fitPet(); return; }
+      if (im) { const w = im.naturalWidth / 2; g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N); if (petting) fitPet(); if (tip) fitTip(); return; }
       if (!Art.dogReady(id)) return;
-      const d = Dogs.owned(Game.s, id), sh = Assets.get(Assets.dogSheetName(id, !!(d && d.shiny && CONFIG.SHINY_ENABLED))), w = sh.source.width / sh.frames; g.drawImage(sh.source, Math.min(base, sh.frames - 1) * w, 0, w, sh.source.height, 0, 0, N, N);
+      const d = Dogs.owned(Game.s, id), sh = Assets.get(Assets.dogSheetName(id, !!(d && d.shiny && CONFIG.SHINY_ENABLED))), w = sh.source.width / sh.frames; g.drawImage(sh.source, Math.min(base, sh.frames - 1) * w, 0, w, sh.source.height, 0, 0, N, N); if (tip) fitTip();
     };
     draw(); if (!Art.dogReady(id)) Art.needDog(id).then(draw);
     if (pose !== 'sit' && pose !== 'leap') Art.needPoses(KIND(pose), id).then(u => { if (!u || !u[pose] || dead) return; const m = new Image(); m.onload = () => { im = m; draw(); }; m.src = u[pose]; }, () => { /* 沒有就維持一般圖 */ });
@@ -66,16 +86,16 @@ const Moments = (() => {
   // 相簿與重播共用圖層，舊存檔的隊長只在犬隻互動時顯示。
   function compose(stage, code, art, dog, item, still) {
     const S = SCENES[code], at = S.at || {};
-    const put = (n, p) => { n.style.left = p[0] + '%'; n.style.top = p[1] + '%'; n.style.width = p[2] + '%'; n.style.transform = `translate(-50%, -50%) rotate(${p[3] || 0}deg)`; stage.appendChild(n); };
+    const put = (n, p) => { n.style.left = p[0] + '%'; n.style.top = p[1] + '%'; n.style.width = p[2] + '%'; n.style.transform = `translate(-50%, -50%) rotate(${p[3] || 0}deg)` + (p[4] ? ' scaleX(-1)' : ''); stage.appendChild(n); };
     const petting = !!art && code === 'react_contest_lose';
-    const D = dog && DOG_BY_ID[dog] ? dogNode(dog, S.dog, S.shade, still || petting, petting) : null;
+    const D = dog && DOG_BY_ID[dog] ? dogNode(dog, S.dog, S.shade, still || petting || !!(art && at.tip), petting, art ? at.tip : null) : null;
     const gold = item === 'fish_goldking';
     const heroY = gold ? at.goldY : at.heroY;
-    const pic = i => { const n = el('div', 'mm-hero'); if (heroY) n.style.transform = 'translateY(' + heroY + '%)'; n.style.backgroundImage = `url("${art.uri}")`; n.style.backgroundSize = art.cells * 100 + '% 100%'; n.style.backgroundPosition = art.cells > 1 ? i * 100 + '% 0' : '0 0'; stage.appendChild(n); };
+    const pic = i => { const n = el('div', 'mm-hero'); if (heroY || at.hx && D) n.style.transform = `translate(${D && at.hx || 0}%, ${heroY || 0}%)`; n.style.backgroundImage = `url("${art.uri}")`; n.style.backgroundSize = art.cells * 100 + '% 100%'; n.style.backgroundPosition = art.cells > 1 ? i * 100 + '% 0' : '0 0'; stage.appendChild(n); };
     const u = item && itemUri(item), I = u ? el('img', 'mm-item') : null; if (I) { I.src = u; I.alt = ''; }
     if (art) {      // 主角 → 小狗或東西 → 蓋在前面的手臂
       pic(0);
-      if (D && at.d) put(D.node, at.d);
+      if (D && (at.d || at.tip)) put(D.node, [...(at.d || at.tip), 0, at.flip].slice(0, 5));
       if (I) put(I, (gold && at.gold) || at.i || [82, 24, 26]);
       if (art.cells > 1) pic(1);
     } else {      // 還沒有主角圖：小狗當主角
@@ -89,7 +109,7 @@ const Moments = (() => {
   async function show(code, o = {}) {
     const S = SCENES[code], s = Game.s; if (!S) return;
     if (close) close();
-    const my = ++token, dog = S.dog ? o.dog || lead(s) : null;
+    const my = ++token, dog = S.dog ? o.dog || (S.own && !o.replay ? null : lead(s)) : null;
     if (!o.replay) record(s, code, dog, o.item);
     const art = await Promise.race([Art.needReact(code), new Promise(r => setTimeout(r, 1500, null))]);      // 圖太慢就先不等，免得卡住流程
     if (my !== token) return;
@@ -150,12 +170,12 @@ const Moments = (() => {
     box.appendChild(el('h4', 'ttl-cat', `小狗回憶　${s.dogs.length} 隻`));
     const list = el('div', 'al-dogs'); box.appendChild(list);
     s.dogs.forEach(d => {
-      const r = el('div', 'al-dog'), full = d.trust >= 100 || d.full !== undefined; r.appendChild(DogUI.thumb(d.id, 56, 0, d.shiny));
+      const r = el('div', 'al-dog'), full = d.trust >= 100 || d.full !== undefined; r.appendChild(DogUI.thumb(d.id, 56, 0, d.shiny)); r.onclick = () => DogUI.book(d.id, () => DogUI.dex()); r.classList.add('tap');
       const t = el('div', 'al-txt'); t.appendChild(el('b', '', Dogs.prefix(d) + DOG_BY_ID[d.id].name)); t.appendChild(el('span', '', '相遇：' + dayText(d.met)));
       t.appendChild(el('span', '', full ? '信賴滿 100：' + dayText(d.full) : `信賴度 ${d.trust} / 100`)); r.appendChild(t); list.appendChild(r);
     });
     if (!s.dogs.length) list.appendChild(el('p', 'hint', '還沒有小狗，白天去田裡、溪邊、山上走走吧。'));
-    box.appendChild(el('p', 'hint', '點看過的照片可以重看。'));
+    box.appendChild(el('p', 'hint', '點看過的照片可以重看，點小狗可以翻牠的回憶簿。'));
   }
-  return { SCENES, PATROL_SAD, show, sad, trust, treasure, legendFish, abort, album, dogNode };
+  return { SCENES, PATROL_SAD, show, sad, trust, treasure, legendFish, abort, album, dogNode, compose };
 })();

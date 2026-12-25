@@ -1232,7 +1232,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   function enterArea(name) {
-    ensureArea(name);
+    ensureArea(name); clearEmotes(); for (const id in dogActors) if (!partyIds.includes(id)) DogLife.end(dogActors[id]);      // 換場：留守小狗的動作與特效都收掉
     const prev = area;
     batchesDirty = batchesDirty || area !== name;
     area = name; showArea();
@@ -1701,6 +1701,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return cm * k * 0.018 * 120 / (shoulderPx * 1.45);
   }
   function syncDogs(s) {
+    clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
     const owned = s.dogs;
@@ -1722,6 +1723,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     setParty(s.party);
   }
   function setParty(ids) {
+    clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     partyIds = ids.filter(id => dogActors[id]);
     partyIds.forEach((id, i) => { dogActors[id].slot = i; dogActors[id].area = area; });
@@ -1744,7 +1746,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   let farmBall = null, farmBowl = null;
   const clods = [], holes = [];
   DogLife.init({
-    steer: (a, g) => steer(a, V3(g.x, 0, g.z)), faceBy, pop, spot: (x, z, r0, r1) => randomFarmSpot(x, z, r0, r1), home: dogHomeSpot, hour: () => displayHour,
+    emote, paws: pawTrack, steer: (a, g) => steer(a, V3(g.x, 0, g.z)), faceBy, pop, spot: (x, z, r0, r1) => randomFarmSpot(x, z, r0, r1), home: dogHomeSpot, hour: () => displayHour,
     hero: () => actors.hero.root.position,
     heroDist: p => Math.hypot(actors.hero.root.position.x - p.x, actors.hero.root.position.z - p.z),
     homeDist: p => Math.hypot(p.x - L.doghouse.x, p.z - L.doghouse.z),
@@ -1788,8 +1790,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return b;
   }
 
+  let stillT = 0;
   function updateWanderers(dt) {
     const hp = actors.hero.root.position, night = nightNow();
+    // 主人在莊園停下來一陣子：附近一隻有空的狗會過來陪
+    if (area !== 'farm' || heroMoving || night || !World.canMove || !World.canMove()) stillT = 0; else if ((stillT += dt) > 12) { DogLife.event('stay'); stillT = -30; }
     for (const id in dogActors) {
       const a = dogActors[id];
       a.replanT = (a.replanT || 0) - dt;
@@ -1797,7 +1802,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       a.area = 'farm';
       const here = area === 'farm';
       const dh = here ? Math.hypot(hp.x - a.root.position.x, hp.z - a.root.position.z) : 99;
-      a.tag.visible = here && dh < 5.5 && a.root.visible;
+      a.tag.visible = here && dh < 5.5 && a.root.visible && !(a.emo && !a.emo.nose);      // 頭頂有特效時先收起名字，不會疊在一起
       if (!here) { a.sprite.position.y = 0; continue; }            // 主角不在莊園時，留守的小狗不用演算
       DogLife.update(a, dt, night);
       updateActor(a, dt);
@@ -1822,6 +1827,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (!on) { H.tier = 0; H.lead = 0; a.act = null; if (!treasure || treasure.a !== area) H.best = H.t = 0; return false; }
     const hp = actors.hero.root.position, p = a.root.position, d = Math.hypot(hp.x - treasure.x, hp.z - treasure.z), keen = a.trait === 'keen';
     let tier = Wild.huntTier(d, keen); if (H.tier === 4 && d < WILD.HUNT.NEAR[3] * 1.8 * (keen ? WILD.HUNT.KEEN : 1)) tier = 4;      // 已經開始挖了，稍微走開一點也繼續挖
+    if (tier > H.tier && tier <= 2) emote(a, tier === 1 ? 'fx_curious' : 'fx_sniff', 2);
     if (tier > H.tier && tier >= 3) { pop('❕', p.x, p.z, 1.9, 0.5); if (typeof Sound !== 'undefined') Sound.play('bark'); }
     if (tier > H.best) { H.best = tier; if (World.onHunt) World.onHunt(tier, a.dogId); }
     H.tier = tier; H.t = tier >= 3 ? 0 : H.t + dt;
@@ -2012,6 +2018,40 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     s.scale.set(size, size, 1); s.renderOrder = 12;
     return s;
   }
+  // ---------- 小狗情緒特效（fx_*，art 的 mb 包）：跟著小狗走，每隻頭上同時只有一個，換場、換隊伍就清掉 ----------
+  const FX = { fx_happy: '🎵', fx_curious: '❔', fx_sweat: '💦', fx_angry: '💢', fx_dizzy: '💫', fx_hungry: '🦴', fx_play: '🎾', fx_friend: '💖', fx_sad: '🌧️', fx_excited: '❕', fx_sniff: '', fx_pawsteps: '' };      // 值＝圖還沒載入時用哪個表情，空的就不顯示
+  const fxTex = {}, emotes = [], tracks = [];
+  function fxTexture(code, flip) {
+    const k = code + (flip ? '<' : ''); if (fxTex[k]) return fxTex[k]; const im = Art.img(code); if (!im) return null;
+    const c = Assets.makeCanvas(128, 128), g = c.getContext('2d'); if (flip) { g.translate(128, 0); g.scale(-1, 1); } g.drawImage(im, 0, 0, 128, 128); return fxTex[k] = Assets.toTexture(c);
+  }
+  function dropEmote(e) { e.a.root.remove(e.s); e.s.material.dispose(); if (e.a.emo === e) e.a.emo = null; const i = emotes.indexOf(e); if (i >= 0) emotes.splice(i, 1); }
+  function clearEmotes() { while (emotes.length) dropEmote(emotes[0]); while (tracks.length) { const t = tracks.pop(); scene.remove(t.s); t.s.material.dispose(); } }
+  // code＝fx_*；sec＝停幾秒。fx_sniff 放在鼻尖前，其餘在頭頂
+  function emote(a, code, sec = 1.7) {
+    if (!a || !a.root.visible || !(code in FX)) return false; const p = a.root.position, nose = code === 'fx_sniff', tex = fxTexture(code, a.facing < 0);
+    if (!tex) { if (FX[code]) pop(FX[code], p.x, p.z, 1.7, 0.5, true); return false; }
+    if (a.emo) dropEmote(a.emo);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })); s.renderOrder = 12; a.root.add(s);
+    const e = { a, s, code, t: 0, sec, nose, k: nose ? 0.42 : 0.62 }; a.emo = e; emotes.push(e); placeEmote(e); return true;
+  }
+  function placeEmote(e) {
+    const { a, s, t, code } = e, inn = Math.min(1, t / 0.18), out = Math.min(1, Math.max(0, (e.sec - t) / 0.3)), side = a.facing || 1; let k = e.k * (inn < 1 ? 0.6 + 0.5 * inn : 1), y = 0, r = 0;
+    if (code === 'fx_curious') r = Math.sin(t * 5) * 0.22; else if (code === 'fx_dizzy') { r = Math.sin(t * 6) * 0.12; y = Math.cos(t * 6) * 0.03; } else if (code === 'fx_angry' || code === 'fx_excited') k *= 1 + Math.sin(t * 13) * 0.08; else if (code === 'fx_sweat') y = -Math.min(0.14, t * 0.12); else y = Math.sin(t * 3.4) * 0.05;
+    s.material.rotation = r; s.material.opacity = Math.min(inn, out); s.scale.set(k, k, 1);
+    // 頭在身體前側：往面向的方向偏一點（畫面右方是 +x、-z）
+    const dx = (e.nose ? 0.36 : 0.16) * a.baseW * side; s.position.set(dx * Math.SQRT1_2, (e.nose ? 0.2 : 0.9) * a.baseH + (e.nose ? 0 : 0.26) + y, -dx * Math.SQRT1_2);
+  }
+  // 跑步時腳下的腳印：留在地上，1 秒淡掉
+  function pawTrack(a) {
+    const tex = tracks.length < 24 && fxTexture('fx_pawsteps', a.facing < 0); if (!tex) return; const p = a.root.position, b = 0.3 * a.baseW * (a.facing || 1);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.7 })); s.center.set(0.5, 0.25); s.scale.set(0.42, 0.42, 1); s.position.set(p.x - b * Math.SQRT1_2, 0.06, p.z + b * Math.SQRT1_2); scene.add(s); tracks.push({ s, t: 0 });
+  }
+  function updateEmotes(dt) {
+    for (let i = emotes.length - 1; i >= 0; i--) { const e = emotes[i]; e.t += dt; if (e.t >= e.sec || !e.a.root.visible) dropEmote(e); else placeEmote(e); }
+    for (let i = tracks.length - 1; i >= 0; i--) { const q = tracks[i]; q.t += dt; q.s.material.opacity = Math.max(0, 0.7 * (1 - q.t)); if (q.t >= 1) { scene.remove(q.s); q.s.material.dispose(); tracks.splice(i, 1); } }
+  }
+  const dogEmote = (id, code, sec) => emote(dogActors[id], code, sec);
   const pops = [];
   const POP_SOUND = { '💖': 'heart', '💧': 'splash', '⛏️': 'dig', '🐛': 'bug', '✨': 'sparkle', '🌱': 'plant' };
   function pop(ch, x, z, y = 1.2, size = 0.8, quiet = false) {
@@ -2161,7 +2201,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     updateManualMove(dt);
     updateActor(actors.hero, dt);
     updateParty(dt);
-    DogLife.frame(dt); updateWanderers(dt);
+    DogLife.frame(dt); updateWanderers(dt); updateEmotes(dt);
     if (area === 'farm') updateLifeFx(dt);
     fadeTrees(dt);
     if (area === 'village') {
@@ -2229,7 +2269,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return { stats, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
-    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, setHeroVisible, step, actors, findPath, areas,
+    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas,
     get farmTiles() { return farmTiles; }, fieldDist,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
     stop() { stopped = true; } };
