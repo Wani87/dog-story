@@ -3,7 +3,7 @@
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const goTo = spot => new Promise(r => World.heroGoTo(spot, r));
   const goToPos = pos => new Promise(r => World.heroGoToPos(pos, r));
-  const syncWild = () => { if (World.syncWild(Game.s.wild)) Game.save(); };      // 挖掘點、山產
+  const syncWild = () => { if (World.syncWild(Game.s.wild, Game.s.hunt && Game.s.hunt.spot)) Game.save(); };      // 挖掘點、山產
   const setArea = a => { UI.setArea(a); syncWild(); Sound.setMode(a === 'village' ? 'village' : Game.isNight() ? 'night' : 'day'); UI.refresh(Game.s); };
   // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
   async function leaveArea() {
@@ -255,7 +255,7 @@
       const o = World.VILLAGE_OFF;
       for (const id in NPCS) {
         const n = NPCS[id];
-        zones.push({ id: 'npc_' + id, d: dist2(p, o.x + n.place[0], o.z + n.place[1] + 2.1) / 2.6, title: `${n.name}`, items: [{ label: `💬 與${n.name}對話`, run: () => visitNpc(id) }] });
+        zones.push({ id: 'npc_' + id, d: dist2(p, o.x + n.place[0], o.z + n.place[1] + 2.1) / 2.6, title: n.name + reqMark(id), items: [{ label: `💬 與${n.name}對話`, run: () => visitNpc(id) }] });
       }
       zones.push({ id: 'stage', d: dist2(p, o.x + VILLAGE_LAYOUT.stage.x, o.z + VILLAGE_LAYOUT.stage.z + 1.8) / 3.8, title: '🏆 比賽舞台', items: [{ label: '🏆 前往比賽舞台', run: stageAction }] });
       zones.push({ id: 'exit', d: dist2(p, World.SPOTS.vexit.x, World.SPOTS.vexit.z) / 2.6, title: '🏡 莊園出口', items: [{ label: '🏡 回莊園', run: backAction }] });
@@ -288,9 +288,12 @@
     const w = Game.s.wild || { items: [] }, first = (o, r) => { const d = dist2(p, o.x, o.z) / r; return d < 1 ? d * 0.1 : 9; };
     w.items.forEach(it => { if (it.a === area && it.x !== undefined) { const f = FORAGE[it.id]; zones.push({ id: `wild_${it.x}_${it.z}`, d: first(it, 1.9), title: `[[forage_${it.id}|${f.emoji}]] ${f.name}`, items: [{ label: '撿起來', run: () => pickWild(it) }] }); } });
     if (w.dig && w.dig.a === area && w.dig.x !== undefined) zones.push({ id: 'dig', d: first(w.dig, 2.4), title: '🐾 泥土有翻動過的痕跡', items: [{ label: '🐾 讓小狗挖挖看', run: digWild }] });
+    if (World.huntReady()) zones.push({ id: 'hunt', d: -1, title: `🐾 ${DOG_BY_ID[Game.s.party[0]].name}在這裡挖個不停！`, items: [{ label: '🐾 一起挖', run: digHunt }] });
     const best = zones.filter(z => z.d < 1).sort((a, b) => a.d - b.d)[0];
     return best || null;
   }
+  // 村民名字後面的委託提示：有事拜託／東西湊齊了
+  function reqMark(id) { const q = Requests.of(Game.s, id); return q ? (Requests.ready(Game.s, q) ? '　📜 可以交件' : '　📜 有事拜託') : ''; }
   let shownZone = null;
   function updatePrompt() {
     const box = document.getElementById('near-prompt');
@@ -341,6 +344,23 @@
       else { Sound.play('lose'); UI.toast(`${name}挖了好久…什麼都沒有。牠看起來還是很開心`, 3000); }
     } finally { syncWild(); Busy.set(false); Game.emit('inv'); }
   }
+  // 小狗尋寶：隊長找到了，一起挖
+  async function digHunt() {
+    const s = Game.s; if (Busy.is() || !s.hunt || !s.hunt.spot) return;
+    Busy.set(true);
+    const p = s.hunt.spot, id = s.party[0], name = DOG_BY_ID[id].name, r = Wild.digHunt(s); Game.save();
+    try {
+      await goToPos(new THREE.Vector3(p.x + 0.9, 0, p.z + 0.5)); World.setHeroPose('farm'); World.dogBounce(1.8);
+      for (let i = 0; i < 4; i++) { World.pop('⛏️', p.x, p.z, 0.7, 0.6); Sound.play('dig'); await wait(420); }
+      World.setHeroPose(null); World.pop('✨', p.x, p.z, 1.1, 0.9);
+      const it = Village.itemInfo(r.key), w = Moments.treasure(s, [r.key]);
+      if (r.key === WILD.GEM.id) { await Moments.show('react_gem', { dog: id, item: r.key, sub: '全遊戲只有一顆的寶物' }); Titles.autoWear(s, 'gem'); }
+      else if (w) await Moments.show('react_patrol_rare', { dog: id, item: r.key, sub: `${name}找到了${it.name}！` }); else Sound.play('win');
+      UI.toast(`🐾 尋寶成功！挖到 [[${it.code}|${it.emoji}]]${r.key === 'treat' ? '高級狗零食' : it.name} × ${r.n}。${WILD.HUNT.EVERY} 天後牠會再聞到新的寶物`, 4200);
+    } finally { syncWild(); Busy.set(false); Game.emit('inv'); }
+  }
+  // 隊長第一次出現更激動的反應時，用一句話說明，之後看動作就好
+  const HUNT_SAY = { 1: n => `🐾 ${n}停下來歪著頭，好像聞到了什麼…`, 2: n => `🐾 ${n}低著頭一直聞，寶物不遠了！`, 3: n => `🐾 ${n}叫了起來！就在附近`, lead: n => `🐾 ${n}跑了一小段，回頭看著你，要你跟上` };
   async function enterForest() {
     if (Busy.is()) return;
     Busy.set(true);
@@ -381,7 +401,13 @@
       const bugs = h.by.reduce((a, x) => a + x[2], 0);
       Q.push([`🌾 早上值日：${h.by.map(([id, n]) => `${DOG_BY_ID[id].name} ${n} 塊`).join('、')}${bugs ? `，抓到 ${bugs} 隻蟲` : ''}。${h.left ? `還有 ${h.left} 塊等你照顧` : '今天的田都照顧好了！'}`, 3800]);
     }
-    if (s.day === 1 && (s.month - 1) % CONFIG.MONTHS_PER_SEASON === 0) { const c = Object.keys(CROPS).find(k => CROPS[k].season === Game.seasonIndex(s)); if (c) Q.push([`🛒 ${CONFIG.SEASONS[CROPS[c].season]}天到了！雜貨商開始賣[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}種子：${CROPS[c].tip}`, 4200]); }
+    const g = Surprise.today(s, 'gift'), an = Surprise.today(s, 'anniv');      // 小驚喜只用文字：演出畫面只留給遇犬、抱犬、信賴滿、比賽勝負
+    if (g && DOG_BY_ID[g.dog]) { const it = g.key && Village.itemInfo(g.key); Q.push([g.key ? `🎁 ${DOG_BY_ID[g.dog].name}叼來一份早安禮物：[[${it.code}|${it.emoji}]]${it.name} ×1` : `🎁 ${DOG_BY_ID[g.dog].name}叼來了${SURPRISE.JOKE[g.joke]}`, 4000]); }
+    if (an) { const L = an.ids.map(id => DOG_BY_ID[id].name); Q.push([`💖 相遇紀念日！${L.slice(0, 3).join('、')}${L.length > 3 ? `等 ${L.length} 隻` : ''}來到這裡滿一年了，今天全能力 +10%`, 4400]); World.dogBounce(2); }
+    if (Surprise.seasonFirst(s)) { const o = Outfits.current(s), si = Game.seasonIndex(s); Q.push([`${['🌸', '☀️', '🍁', '❄️'][si]} ${SURPRISE.SEASON[si]}${Outfits.ensure(s).sel === 'auto' ? `\n換上了「${o.name}」` : ''}`, 4000]); }
+    if (Surprise.seasonFirst(s)) { const c = Object.keys(CROPS).find(k => CROPS[k].season === Game.seasonIndex(s)); if (c) Q.push([`🛒 ${CONFIG.SEASONS[CROPS[c].season]}天到了！雜貨商開始賣[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}種子：${CROPS[c].tip}`, 4200]); }
+    if (s.flags.newReq && NPCS[s.flags.newReq]) Q.push([`📜 ${NPCS[s.flags.newReq].name}有事想拜託你，晚上到村莊看看（「功能」裡的委託可以看內容）`, 3800]);
+    if (s.hunt && s.hunt.spot && s.hunt.day === Wild.dayKey(s)) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
     if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（全能力 +10%）`, 3200]);
     if (dg && Game.hasDog()) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
     clearTimeout(newsTimer);
@@ -465,6 +491,7 @@
     });
     document.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => visitNpc(b.dataset.npc)));
     World.canMove = () => !Busy.is() && !modalOpen();
+    World.onHunt = (k, id) => { if (HUNT_SAY[k] && DOG_BY_ID[id]) UI.toast(HUNT_SAY[k](DOG_BY_ID[id].name), 3000); };
     setInterval(updatePrompt, 120);
     window.addEventListener('keydown', onInteractKey);
     document.getElementById('btn-stage').addEventListener('click', () => stageAction());
@@ -514,6 +541,7 @@
     startEl.addEventListener('click', go);
     window.addEventListener('keydown', e => { if (!startEl.classList.contains('hidden') && (e.code === 'Enter' || e.code === 'Space')) go(); });
     document.getElementById('btn-wardrobe').addEventListener('click', () => { if (!Busy.is()) Outfits.open(); });
+    document.getElementById('btn-req').addEventListener('click', () => { if (!Busy.is()) VillageUI.requests(); });
     document.getElementById('btn-dex').addEventListener('click', () => { if (!Busy.is()) DogUI.dex(() => UI.refresh(Game.s)); });
     document.getElementById('btn-new').addEventListener('click', async () => {
       if (Busy.is()) return;

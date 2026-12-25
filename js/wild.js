@@ -18,6 +18,7 @@ const WILD = {
   DIG_SEEDS: [['tomato', 'corn'], ['pumpkin', 'season'], ['starberry']],      // 種子由普通到稀有；season＝當季限定的那一種
   DIG_SEED_TIER: [50, 30, 20],                      // 種子的普通／稀有／傳說比重
   DIG_AMOUNT: [[1, 3], [1, 2], [1, 1]],             // 各稀有度一次挖到幾個
+  HUNT: { EVERY: 3, NEAR: [20, 10, 4, 1.5], KEEN: 1.5, HELP: 60, LEAD: 7 },      // 小狗尋寶：隔幾天一次、離寶物多近會有反應、「敏銳」隊長的距離倍數、走幾秒還找不到就帶路、一次帶多遠
   COUNT: { farm: [0, 2], forest: [2, 5] },          // 每天每張地圖長幾個山產（最少、最多）
   GEM: { id: 'gem_dustruby', name: '塵紅玉', emoji: '💎', chance: 0.005, title: '幸運之神眷顧' },   // 極稀有、全遊戲只有一顆：每次挖掘先抽 0.5%；挖到後 s.flags.gem 記下，之後不再掉（無法販賣，只能兌換服裝，並得到稱號）
   CLUE_COST: 3                                    // 同一種山產幾份，換一則傳奇小狗消息
@@ -43,6 +44,24 @@ const Wild = {
   },
   // 從清單挑一種種子；'season' 換成當季限定的作物
   seedOf(s, list) { list = [].concat(list); const c = list[Math.floor(Math.random() * list.length)]; return c !== 'season' ? c : Object.keys(CROPS).find(k => CROPS[k].season === this.season(s)) || list[0]; },
+  // ---------- 小狗尋寶：地上沒有標記，跟著隊長的反應找。沒找到就一直留著，找到之後隔 EVERY 天再來 ----------
+  // 每天早上呼叫；時間到了就在莊園或山林藏一個（位置由 World.syncWild 找空地）
+  hunt(s) {
+    const d = Requests.day(s), H = s.hunt && typeof s.hunt === 'object' ? s.hunt : (s.hunt = { next: d + 1, spot: null });
+    if (!H.spot && d >= H.next && s.party.length) { H.spot = { a: Math.random() < 0.5 ? 'forest' : 'farm' }; H.day = this.dayKey(s); }
+    return H.spot;
+  },
+  // 離寶物多近：0 沒反應、1 歪頭張望、2 低頭一直聞、3 警戒、4 開始挖
+  huntTier(dist, keen) { const k = keen ? WILD.HUNT.KEEN : 1; return WILD.HUNT.NEAR.filter(n => dist < n * k).length; },
+  // 挖出寶物：和挖掘點一樣的內容，但不會落空，稀有度高一級（飼料換成零食）
+  digHunt(s) {
+    if (!s.hunt || !s.hunt.spot) return null;
+    s.hunt = { next: Requests.day(s) + WILD.HUNT.EVERY, spot: null };
+    if (!(s.flags && s.flags.gem) && Math.random() < WILD.GEM.chance) { (s.flags = s.flags || {}).gem = 1; s.inventory[WILD.GEM.id] = (s.inventory[WILD.GEM.id] || 0) + 1; return { key: WILD.GEM.id, n: 1, tier: 3 }; }
+    const { none, ...loot } = WILD.DIG_LOOT, kind = this.pick(loot);
+    const tier = kind === 'feed' ? 0 : Math.min(2, 1 + +this.pick(kind === 'seed' ? WILD.DIG_SEED_TIER : WILD.DIG_TIER)), key = kind === 'feed' ? 'treat' : kind === 'seed' ? 'seed_' + this.seedOf(s, WILD.DIG_SEEDS[tier]) : kind + '_' + ['common', 'rare', 'legend'][tier], n = kind === 'feed' ? 1 : this.between(WILD.DIG_AMOUNT[tier]);
+    s.inventory[key] = (s.inventory[key] || 0) + n; return { key, n, tier };
+  },
   // 挖掘；回傳 { key, n, tier }，什麼都沒有時 key 是 null
   dig(s) {
     if (!s.wild.dig) return null;

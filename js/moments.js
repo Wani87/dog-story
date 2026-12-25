@@ -3,25 +3,25 @@
 // 圖：react_<名稱>.png 由 tools/build_react.py 打包成 js/art/react-<名稱>.js，用到才載入；還沒有圖時，改用小狗的動作圖加文字。
 // 新增演出：在 SCENES 加一筆，再到觸發的地方呼叫 show 就好，相簿會自動多一格。
 const Moments = (() => {
-  // big＝停到玩家點一下、有金光；sad＝挫折圖；dog＝旁邊小狗的動作（sit／leap 是一般三格圖，其餘是動作圖）
-  // at：有主角圖時，小狗（d）和東西（i）疊在圖上的位置 [中心 x%, 中心 y%, 寬 %, 旋轉度]。圖到了之後在這裡微調
+  // big＝停到玩家點一下、有金光；sad＝挫折圖；dog＝僅犬隻互動指定動作（sit／leap 是一般三格圖，其餘是動作圖）
+  // at：有主角圖時，小狗（d）和東西（i）疊在圖上的位置 [中心 x%, 中心 y%, 寬 %, 旋轉度]。金色鯉王的皇冠較高，使用獨立位置與人物偏移
   const SCENES = {
-    react_patrol_slip:       { t: '哎呀！', name: '滑了一跤', hint: '巡山時失手', dog: 'roll', sad: 1 },
-    react_patrol_bush:       { t: '噗通！', name: '跌進草叢', hint: '巡山時失手', dog: 'look', sad: 1 },
-    react_patrol_mud:        { t: '滿臉都是泥…', name: '滿臉泥巴', hint: '巡山時失手', dog: 'shake', sad: 1 },
-    react_patrol_rare:       { t: '找到好東西了！', name: '山裡的寶貝', hint: '巡山找到傳說材料，或第一次找到某種材料', dog: 'tail', at: { i: [50, 20, 30] } },
-    react_fish_splash:       { t: '嘩啦！', name: '一臉水花', hint: '釣魚時讓魚跑掉', dog: 'shake', sad: 1 },
-    react_fish_rare:         { t: '大收穫！', name: '開心的一天', hint: '釣到珍稀魚，或第一次釣到某種魚', dog: 'tail', at: { i: [50, 66, 44] } },
-    react_fish_legend_meet:  { t: '這是…！', name: '水面下的光', hint: '傳說中的魚上鉤了', dog: 'alert', big: 1, ask: '點一下，開始拉竿' },
-    react_fish_legend_lift:  { t: '釣到傳說的魚了！', name: '高高舉起', hint: '釣到傳說中的魚', dog: 'tail', big: 1, at: { i: [50, 18, 78] } },
-    react_fish_legend_hug:   { t: '釣到傳說的魚了！', name: '抱緊緊', hint: '釣到傳說中的魚', dog: 'tail', big: 1, at: { i: [50, 62, 76] } },
-    react_fish_legend_catch: { t: '釣到傳說的魚了！', name: '釣上來了', hint: '釣到傳說中的魚', dog: 'tail', big: 1, at: { i: [80, 30, 40, -62] } },
-    react_farm_bug:          { t: '哇！有蟲！', name: '嚇一跳', hint: '在田裡抓到蟲', dog: 'look', sad: 1 },
-    react_farm_bumper:       { t: '大豐收！', name: '大豐收', hint: '收成時偶爾會發生', dog: 'tail' },
+    react_patrol_slip:       { t: '哎呀！', name: '滑了一跤', hint: '巡山時失手', sad: 1 },
+    react_patrol_bush:       { t: '噗通！', name: '跌進草叢', hint: '巡山時失手', sad: 1 },
+    react_patrol_mud:        { t: '滿臉都是泥…', name: '滿臉泥巴', hint: '巡山時失手', sad: 1 },
+    react_patrol_rare:       { t: '找到好東西了！', name: '山裡的寶貝', hint: '巡山找到傳說材料，或第一次找到某種材料', at: { i: [50, 12, 22] } },
+    react_fish_splash:       { t: '嘩啦！', name: '一臉水花', hint: '釣魚時讓魚跑掉', sad: 1 },
+    react_fish_rare:         { t: '大收穫！', name: '開心的一天', hint: '釣到珍稀魚，或第一次釣到某種魚', at: { i: [53, 77, 40] } },
+    react_fish_legend_meet:  { t: '這是…！', name: '水面下的光', hint: '傳說中的魚上鉤了', big: 1, ask: '點一下，開始拉竿' },
+    react_fish_legend_lift:  { t: '釣到傳說的魚了！', name: '高高舉起', hint: '釣到傳說中的魚', big: 1, at: { i: [50, 26, 74], gold: [50, 26, 63], heroY: 10, goldY: 17 } },
+    react_fish_legend_hug:   { t: '釣到傳說的魚了！', name: '抱緊緊', hint: '釣到傳說中的魚', big: 1, at: { i: [50, 62, 69], gold: [47, 68, 50] } },
+    react_fish_legend_catch: { t: '釣到傳說的魚了！', name: '釣上來了', hint: '釣到傳說中的魚', big: 1, at: { i: [79, 33, 37, -62], gold: [81, 30, 32, -53] } },
+    react_farm_bug:          { t: '哇！有蟲！', name: '嚇一跳', hint: '在田裡抓到蟲', sad: 1 },
+    react_farm_bumper:       { t: '大豐收！', name: '大豐收', hint: '收成時偶爾會發生', at: { i: [84, 17, 20] } },
     react_dog_legend_meet:   { t: '這是…！', name: '傳說的身影', hint: '遇到傳說中的小狗', dog: 'sit', big: 1, shade: 1, ask: '點一下，靠近看看', at: { d: [24, 66, 50] } },
-    react_dog_legend_hug:    { t: '從今天起，我們是一家人', name: '一家人', hint: '和傳說中的小狗成為夥伴', dog: 'sit', big: 1, at: { d: [34, 64, 62] } },
-    react_trust_full:        { t: '最好的朋友', name: '最好的朋友', hint: '讓一隻小狗的信賴度到 100', dog: 'leap', big: 1, at: { d: [36, 58, 62] } },
-    react_gem:               { t: '塵紅玉…！', name: '塵紅玉', hint: '全遊戲只有一顆，只有極幸運的人才會遇到', dog: 'dig', big: 1, at: { i: [50, 58, 28] } },
+    react_dog_legend_hug:    { t: '從今天起，我們是一家人', name: '一家人', hint: '和傳說中的小狗成為夥伴', dog: 'sit', big: 1, at: { d: [33, 65, 60] } },
+    react_trust_full:        { t: '最好的朋友', name: '最好的朋友', hint: '讓一隻小狗的信賴度到 100', dog: 'leap', big: 1, at: { d: [35, 59, 60] } },
+    react_gem:               { t: '塵紅玉…！', name: '塵紅玉', hint: '全遊戲只有一顆，只有極幸運的人才會遇到', big: 1, at: { i: [50, 58, 28] } },
     react_contest_win:       { t: '我們贏了！', name: '冠軍', hint: '贏得一次小狗大賽', dog: 'sit', big: 1, at: { d: [27, 68, 48] } },
     react_contest_lose:      { t: '你已經很棒了', name: '下次再一起加油', hint: '小狗大賽輸了也沒關係', dog: 'lie', big: 1, at: { d: [34, 72, 54] } }
   };
@@ -33,12 +33,26 @@ const Moments = (() => {
   let close = null, token = 0;
 
   // 小狗畫布：兩格動作圖輪流播；動作圖還沒下載好之前先用一般三格圖。回傳 { node, stop }
-  function dogNode(id, pose, shade, still) {      // still＝不動（相簿）
+  function dogNode(id, pose, shade, still, petting = false) {      // still＝不動（相簿）
     const c = document.createElement('canvas'), N = 320, g = c.getContext('2d'); c.width = c.height = N; c.className = 'mm-dog' + (shade ? ' shade' : '');
     const base = { leap: 2 }[pose] || 0, KIND = p => p === 'eat' || p === 'belly' ? 'night' : p === 'run' || p === 'walk' ? 'gait' : 'life'; let im = null, f = 0, dead = false;
+    // 安慰時固定在抬頭的趴姿。量右半邊的頭頂，讓手掌落在耳根，腹部貼齊地面。
+    function fitPet() {
+      const pixels = g.getImageData(0, 0, N, N).data;
+      let top = N, bottom = 0;
+      for (let y = 0; y < N; y++) {
+        let solid = 0;
+        for (let x = N / 2; x < N; x++) if (pixels[(y * N + x) * 4 + 3] > 128) solid++;
+        if (solid >= 8) { top = Math.min(top, y); bottom = y; }
+      }
+      if (bottom <= top) return;
+      const width = Math.max(42, Math.min(64, 28 * N / (bottom - top)));
+      c.style.width = width + '%';
+      c.style.top = (95 - width * (bottom / N - .5)) + '%';
+    }
     const draw = () => {
       if (dead) return; g.clearRect(0, 0, N, N);
-      if (im) { const w = im.naturalWidth / 2; g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N); return; }
+      if (im) { const w = im.naturalWidth / 2; g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N); if (petting) fitPet(); return; }
       if (!Art.dogReady(id)) return;
       const d = Dogs.owned(Game.s, id), sh = Assets.get(Assets.dogSheetName(id, !!(d && d.shiny && CONFIG.SHINY_ENABLED))), w = sh.source.width / sh.frames; g.drawImage(sh.source, Math.min(base, sh.frames - 1) * w, 0, w, sh.source.height, 0, 0, N, N);
     };
@@ -49,30 +63,39 @@ const Moments = (() => {
   }
   const itemUri = k => Art.bigIcon(k) || Art.icon((Village.itemInfo(k) || {}).code || k);
 
+  // 相簿與重播共用圖層，舊存檔的隊長只在犬隻互動時顯示。
+  function compose(stage, code, art, dog, item, still) {
+    const S = SCENES[code], at = S.at || {};
+    const put = (n, p) => { n.style.left = p[0] + '%'; n.style.top = p[1] + '%'; n.style.width = p[2] + '%'; n.style.transform = `translate(-50%, -50%) rotate(${p[3] || 0}deg)`; stage.appendChild(n); };
+    const petting = !!art && code === 'react_contest_lose';
+    const D = dog && DOG_BY_ID[dog] ? dogNode(dog, S.dog, S.shade, still || petting, petting) : null;
+    const gold = item === 'fish_goldking';
+    const heroY = gold ? at.goldY : at.heroY;
+    const pic = i => { const n = el('div', 'mm-hero'); if (heroY) n.style.transform = 'translateY(' + heroY + '%)'; n.style.backgroundImage = `url("${art.uri}")`; n.style.backgroundSize = art.cells * 100 + '% 100%'; n.style.backgroundPosition = art.cells > 1 ? i * 100 + '% 0' : '0 0'; stage.appendChild(n); };
+    const u = item && itemUri(item), I = u ? el('img', 'mm-item') : null; if (I) { I.src = u; I.alt = ''; }
+    if (art) {      // 主角 → 小狗或東西 → 蓋在前面的手臂
+      pic(0);
+      if (D && at.d) put(D.node, at.d);
+      if (I) put(I, (gold && at.gold) || at.i || [82, 24, 26]);
+      if (art.cells > 1) pic(1);
+    } else {      // 還沒有主角圖：小狗當主角
+      if (D) put(D.node, I ? [40, 56, 78] : [50, 54, 88]);
+      if (I) put(I, D ? [77, 30, 40] : [50, 50, 60]);
+    }
+    return D;
+  }
+
   // 播一段演出。o：dog 小狗 id（預設隊長）、item 背包代號（魚、材料、寶石）、sub 小字、replay 從相簿重看（不記錄）
   async function show(code, o = {}) {
     const S = SCENES[code], s = Game.s; if (!S) return;
     if (close) close();
-    const my = ++token, dog = o.dog || lead(s);
+    const my = ++token, dog = S.dog ? o.dog || lead(s) : null;
     if (!o.replay) record(s, code, dog, o.item);
     const art = await Promise.race([Art.needReact(code), new Promise(r => setTimeout(r, 1500, null))]);      // 圖太慢就先不等，免得卡住流程
     if (my !== token) return;
-    const ov = $('moment'), stage = $('mm-stage'), at = S.at || {}; stage.innerHTML = '';
+    const ov = $('moment'), stage = $('mm-stage'); stage.innerHTML = '';
     ov.className = (S.big ? 'big' : S.sad ? 'sad' : 'happy') + (art ? ' art' : '');
-    const put = (n, p) => { n.style.left = p[0] + '%'; n.style.top = p[1] + '%'; n.style.width = p[2] + '%'; n.style.transform = `translate(-50%, -50%) rotate(${p[3] || 0}deg)`; stage.appendChild(n); };
-    const D = dog && DOG_BY_ID[dog] ? dogNode(dog, S.dog, S.shade) : null;
-    const pic = i => { const n = el('div', 'mm-hero'); n.style.backgroundImage = `url("${art.uri}")`; n.style.backgroundSize = art.cells * 100 + '% 100%'; n.style.backgroundPosition = art.cells > 1 ? i * 100 + '% 0' : '0 0'; stage.appendChild(n); };
-    const u = o.item && itemUri(o.item), I = u ? el('img', 'mm-item') : null; if (I) { I.src = u; I.alt = ''; }
-    if (art) {      // 主角 → 小狗或東西 → 蓋在前面的手臂
-      pic(0);
-      if (D && at.d) put(D.node, at.d);
-      if (I) put(I, at.i || [82, 24, 26]);
-      if (art.cells > 1) pic(1);
-      if (D && !at.d) put(D.node, [15, 84, 34]);
-    } else {      // 還沒有主角圖：小狗當主角
-      if (D) put(D.node, I ? [40, 56, 78] : [50, 54, 88]);
-      if (I) put(I, [77, 30, 40]);
-    }
+    const D = compose(stage, code, art, dog, o.item, false);
     Art.fill($('mm-title'), S.t); Art.fill($('mm-sub'), o.sub || ''); $('mm-ask').textContent = S.big ? (o.replay ? '點一下關閉' : S.ask || '點一下繼續') : '';
     ov.classList.remove('hidden');
     if (!o.quiet) Sound.play(S.sad ? 'lose' : S.big ? (S.ask ? 'bite' : 'fanfare') : 'win');
@@ -109,7 +132,7 @@ const Moments = (() => {
   // ---------- 相簿 ----------
   function record(s, code, dog, item) { const A = s.album = s.album || {}, a = A[code]; if (a) a.n = (a.n || 1) + 1; else A[code] = { day: today(s), dog: dog || null, item: item || null, n: 1 }; Game.save(); }
   const dayText = d => Array.isArray(d) ? Game.dateText({ year: d[0], month: d[1], day: d[2] }) : '很久以前';
-  const whoText = a => a.item && Village.itemInfo(a.item) ? Village.itemInfo(a.item).name : a.dog && DOG_BY_ID[a.dog] ? DOG_BY_ID[a.dog].name : '';
+  const whoText = (a, scene) => a.item && Village.itemInfo(a.item) ? Village.itemInfo(a.item).name : scene.dog && a.dog && DOG_BY_ID[a.dog] ? DOG_BY_ID[a.dog].name : '';
   function album(box) {
     const s = Game.s, A = s.album || {}, codes = Object.keys(SCENES), n = codes.filter(c => A[c]).length;
     box.appendChild(el('h2', '', `💖 紀念相簿　${n} / ${codes.length}`));
@@ -118,13 +141,11 @@ const Moments = (() => {
     codes.forEach(c => {
       const S = SCENES[c], a = A[c], card = el(a ? 'button' : 'div', 'al-card' + (a ? '' : ' locked')), pic = el('div', 'al-pic'); card.appendChild(pic);
       if (a) {
-        const dog = a.dog && DOG_BY_ID[a.dog] ? a.dog : null, u = a.item && itemUri(a.item);
-        if (dog) pic.appendChild(dogNode(dog, S.dog, false, true).node);
-        if (u) { const i = el('img', 'al-item'); i.src = u; i.alt = ''; pic.appendChild(i); }
-        Art.needReact(c).then(r => { if (!r) return; pic.innerHTML = ''; pic.style.backgroundImage = `url("${r.uri}")`; pic.style.backgroundSize = r.cells * 100 + '% 100%'; pic.classList.add('art'); });
-        card.onclick = () => show(c, { dog: a.dog, item: a.item, sub: `${dayText(a.day)}　${whoText(a)}`, replay: true });
+        const dog = S.dog ? a.dog : null;
+        Art.needReact(c).then(art => compose(pic, c, art, dog, a.item, true));
+        card.onclick = () => show(c, { dog: a.dog, item: a.item, sub: `${dayText(a.day)}　${whoText(a, S)}`, replay: true });
       } else pic.appendChild(el('span', 'al-q', '？'));
-      card.appendChild(el('b', '', a ? S.name : '？？？')); card.appendChild(el('span', '', a ? `${dayText(a.day)}\n${whoText(a)}` : S.hint)); grid.appendChild(card);
+      card.appendChild(el('b', '', a ? S.name : '？？？')); card.appendChild(el('span', '', a ? `${dayText(a.day)}\n${whoText(a, S)}` : S.hint)); grid.appendChild(card);
     });
     box.appendChild(el('h4', 'ttl-cat', `小狗回憶　${s.dogs.length} 隻`));
     const list = el('div', 'al-dogs'); box.appendChild(list);

@@ -219,6 +219,7 @@ const DogLife = (() => {
     const opts = Object.entries(ACTS).map(([k, A]) => {
       if (near && !A.near || a.last === k || a.last2 === k || A.can && !A.can(a)) return null;
       let w = A.w * (A.trait && A.trait.includes(a.trait) ? 2 : 1) * (L.includes(k) ? 2.2 : 1);
+      if ((k === 'zoom' || k === 'tail' || k === 'chase') && Surprise.celebrating(Game.s, a.dogId)) w *= 5;      // 相遇紀念日：特別興奮
       if ((k === 'nap' || k === 'lie' || k === 'sunbathe' || k === 'snooze') && H >= 11 && H < 15) w *= 2;      // 中午比較懶
       if ((k === 'zoom' || k === 'chase' || k === 'stretch') && H < 9) w *= 1.8;                   // 早上比較有精神
       sum += w; return [k, w];
@@ -254,7 +255,14 @@ const DogLife = (() => {
     if (!night && W.hour() < 10 && dutyToday(a.dogId) && a.dutyDay !== Game.s.help.day) { a.dutyDay = Game.s.help.day; start(a, 'duty', duty(a)); return; }
     if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
   }
+  // 隊長尋寶時的反應（隨行的狗由 world.js 控制，這裡只給姿勢）：離寶物越近越激動，見 Wild.huntTier
+  function huntPose(a, tier) {
+    const t = a.t, c = tier === 1 ? tilt(t) : tier === 2 ? { p: 'sniff', f: swap(t, 2.6), alt: { f: WALK, rot: -0.06 * a.facing } } : tier === 3 ? { p: 'alert', f: swap(t, 4), alt: { f: WALK, y: Math.abs(Math.sin(t * 12)) * 0.05 } }
+      : { p: 'dig', f: swap(t, 7), y: Math.abs(Math.sin(t * 11)) * 0.03, alt: { f: WALK, rot: Math.sin(t * 26) * 0.04 } };
+    return resolve(a, c);
+  }
   return {
+    huntPose,
     ACTS, update, end, perform, loves, gait, tex, uris, init(w) { W = w; }, frame(dt) { clock += dt; },
     attend(a) { if (a.job || a.dogId) { start(a, 'attend', attend(a)); } },
     names: () => Object.entries(ACTS).map(([k, A]) => [k, A.name])

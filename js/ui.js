@@ -111,7 +111,8 @@ const UI = (() => {
       const pb = document.querySelector(`[data-action="${k}"]`); pb.classList.toggle('locked', !Game.hasDog());
       Art.fill(pb.querySelector('.lab'), (Game.hasDog() ? '⛰️ ' : '🔒 ') + t + ' ');
     });
-    if (inVillage) document.querySelectorAll('#village-actions [data-npc]').forEach(b => { if (!b.dataset.n) b.dataset.n = b.textContent.trim().split(' ').pop(); Art.fill(b, `[[avatar:${b.dataset.npc}|]] ${b.dataset.n}`); });      // 村民按鈕用頭像
+    { const n = Requests.readyCount(s); Art.fill($('btn-req'), n ? `📜 可交件 ${n}` : '📜 委託'); $('btn-req').classList.toggle('on', n > 0); }      // 東西湊齊才提醒
+    if (inVillage) document.querySelectorAll('#village-actions [data-npc]').forEach(b => { if (!b.dataset.n) b.dataset.n = b.textContent.trim().split(' ').pop(); const q = Requests.of(s, b.dataset.npc); Art.fill(b, `[[avatar:${b.dataset.npc}|]] ${b.dataset.n}${q && Requests.ready(s, q) ? ' 📜' : ''}`); });      // 村民按鈕用頭像
   }
 
   return { setArea(a) { area = a; inVillage = a === 'village'; }, get area() { return area; }, get inVillage() { return inVillage; }, $, toast, showOverlay, fade, refresh, choose, inventoryText, inventoryHtml };

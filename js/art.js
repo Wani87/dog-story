@@ -88,10 +88,10 @@ const Art = (() => {
   const reactP = {};
   function needReact(code) {
     if (!M || !M.react) return Promise.resolve(null);
-    if ('fish' in M.react) script('react-fish').catch(() => { /* 沒有大張的魚就用一般圖示 */ });
+    const fish = code.startsWith('react_fish_legend_') && 'fish' in M.react ? script('react-fish').catch(() => null) : null;
     if (!M.react[code]) return Promise.resolve(null);
     if (!reactP[code]) reactP[code] = script('react-' + code.slice(6)).then(n => { const [uri, cells] = ART_LOADED[n].react, m = new Image(); m.src = uri; return m.decode().catch(() => null).then(() => ({ uri, cells })); }).catch(e => { console.warn(e); delete reactP[code]; return null; });
-    return reactP[code];
+    return fish ? Promise.all([reactP[code], fish]).then(([art]) => art) : reactP[code];
   }
   const bigIcon = k => { const d = ART_LOADED['react-fish']; return d && d.big[k] || null; };
   // 開場之後在背景慢慢抓，要播的時候才不用等
@@ -166,7 +166,7 @@ const Art = (() => {
     '🪙': 'icon_gold', '🏆': 'trophy', '🥇': 'trophy', '🎾': 'prop_ball', '🎣': 'rod_1', '🦴': 'treat', '🍖': 'game', '⛏️': 'hoe_1', '⛲': 'deco_fountain',
     '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💗': 'fx_heart', '💕': 'fx_heart', '🧸': 'icon_toy', '💤': 'fx_sleep', '❕': 'fx_alert',
     '🧑‍🌾': 'icon_farm', '🌾': 'icon_harvest', '⛰️': 'icon_patrol', '🏘️': 'icon_village', '🏡': 'icon_home', '🏠': 'icon_home', '🌲': 'icon_forest', '🐶': 'icon_dog', '🌙': 'icon_sleep', '🔒': 'icon_lock',
-    '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue',
+    '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue', '📜': 'town_notice_board', '🎁': 'treat',
     '🌸': 'season_spring', '☀️': 'season_summer', '🍁': 'season_autumn', '❄️': 'season_winter',
     '⭐': 'icon_legend', '👑': 'icon_honor', '💪': 'trait_diligent', '👁️': 'trait_keen', '🍀': 'trait_lucky',
     '🆘': 'icon_unstick', '💾': 'icon_save', '📝': 'icon_data', '🗺️': 'icon_map', '🎵': 'icon_music', '🔇': 'icon_music_off', '🔊': 'icon_sfx', '🔈': 'icon_sfx_off', '🖥️': 'icon_quality', '🎒': 'icon_bag', '🐾': 'icon_dex', '⛶': 'icon_full'

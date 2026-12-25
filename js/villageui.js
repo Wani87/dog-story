@@ -171,15 +171,44 @@ const VillageUI = (() => {
     }
   }
 
+  // ---------- 村民委託 ----------
+  // 「功能」裡的清單：內容、進度、回禮、剩幾天；小狗尋寶也列在這裡
+  function requests() {
+    const s = Game.s, R = Requests.ensure(s), box = el('div', 'v-box wide req'), head = el('div', 'bag-top');
+    head.appendChild(el('h2', '', '📜 村民委託')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉委託'); x.onclick = close; head.appendChild(x); box.appendChild(head);
+    if (!R.list.length) box.appendChild(el('div', 'sub', '現在沒有委託。村民有事會在早上告訴你。'));
+    R.list.forEach(q => {
+      const ok = Requests.ready(s, q), row = el('div', 'req-card' + (ok ? ' can' : '')), t = el('div', 'req-t'); row.appendChild(portrait(q.npc));
+      t.append(el('b', '', NPCS[q.npc].name), el('div', '', Requests.ask(q)), el('div', 'req-need', (ok ? '✔ ' : '') + Requests.need(s, q)), el('div', 'req-gift', '回禮：' + Requests.reward(q)));
+      row.append(t, el('span', 'req-left', Requests.left(s, q) > 1 ? `還有 ${Requests.left(s, q)} 天` : '今天為止')); box.appendChild(row);
+    });
+    box.appendChild(el('p', 'hint', '晚上到村莊找村民說話就能交件，不花時間。可以不接，過期也沒關係。' + (R.done ? `目前完成了 ${R.done} 件。` : '')));
+    const h = s.hunt && s.hunt.spot, n = s.hunt ? s.hunt.next - Requests.day(s) : 0;
+    box.appendChild(el('h4', '', '🐾 小狗尋寶'));
+    box.appendChild(el('div', 'sub', !s.party.length ? '有小狗之後，牠會帶你找寶物。' : h ? `${DOG_BY_ID[s.party[0]].name}聞到${h.a === 'forest' ? '山林' : '莊園'}裡有寶物。帶牠走走看：歪頭、低頭聞、叫出聲，越激動就越近。不急，找到之前都會在。` : n > 0 ? `再過 ${n} 天，牠會聞到新的寶物。` : '明天早上，牠會聞到新的寶物。'));
+    open(box);
+  }
+  async function deliver(id, q) {
+    const s = Game.s, r = Requests.deliver(s, q); if (!r) return; refreshHud(); Sound.play(r.dog ? 'heart' : 'win');
+    const box = el('div', 'v-box'), head = el('div', 'v-head'); head.appendChild(portrait(id)); head.appendChild(el('b', '', NPCS[id].name)); box.appendChild(head);
+    box.appendChild(el('div', 'v-bubble', REQ_DEFS[id].thanks + (r.clue ? `\n「${DOG_BY_ID[r.clue].clue}」` : '')));
+    let D = null; if (r.dog) { const w = el('div', 'req-dog'); D = Moments.dogNode(r.dog, 'tail'); w.appendChild(D.node); box.appendChild(w); }      // 帶來的小狗開心地轉圈
+    box.appendChild(el('div', 'v-clue', r.clue ? '📖 新線索已記錄到「🐾 圖鑑」！' : '收到 ' + (r.gold ? `🪙${r.gold}` : `${Requests.itemText(r.gift[0])} ×${r.gift[1]}`)));
+    await ask(box, [{ label: '不客氣！', value: 'ok' }]); if (D) D.stop(); UI.refresh(s);
+  }
+
   // ---------- NPC 選單 ----------
   // 回傳 true 表示面板裡已經花了時間。聊天免費；交易/強化進入時花 1 小時。
   async function npc(id) {
     for (;;) {
       const box = el('div', 'v-box');
       const head = el('div', 'v-head'); head.appendChild(portrait(id)); head.appendChild(el('b', '', NPCS[id].name)); box.appendChild(head);
-      box.appendChild(el('div', 'v-bubble', NPCS[id].greet || (NPCS[id].shop ? '想買點什麼，還是賣點什麼呢？' : NPCS[id].smith ? '要升級工具嗎？' : '有什麼事嗎？')));
+      const q = Requests.of(Game.s, id), qok = q && Requests.ready(Game.s, q);
+      box.appendChild(el('div', 'v-bubble', q ? Requests.ask(q) : NPCS[id].greet || (NPCS[id].shop ? '想買點什麼，還是賣點什麼呢？' : NPCS[id].smith ? '要升級工具嗎？' : '有什麼事嗎？')));
       const isShop = !!NPCS[id].shop, isSmith = !!NPCS[id].smith;
+      if (q) box.appendChild(el('div', 'req-line', `📜 ${Requests.need(Game.s, q)}　回禮：${Requests.reward(q)}　${Requests.left(Game.s, q) > 1 ? `還有 ${Requests.left(Game.s, q)} 天` : '今天為止'}`));
       const opts = [{ label: Village.chatLeft(Game.s, id) ? `💬 聊天（免費，今天還有 ${Village.chatLeft(Game.s, id)} 次）` : '💬 今天聊夠了，明天再來', value: 'chat', disabled: !Village.chatLeft(Game.s, id) }];
+      if (q) opts.unshift({ label: qok ? (q.key ? `📜 交給${NPCS[id].name}` : `📜 讓${NPCS[id].name}看看小狗`) : '📜 還沒湊齊', value: 'req', disabled: !qok, cls: 'main' });
       opts.push({ label: '📖 用山產換傳奇小狗消息', value: 'clue' });
       if (isShop) opts.push({ label: '🛒 交易（-1 小時）', value: 'trade', disabled: !Game.canSpend() });
       if (isSmith) opts.push({ label: '🔨 強化工具（-1 小時）', value: 'smith', disabled: !Game.canSpend() });
@@ -187,6 +216,7 @@ const VillageUI = (() => {
       const v = await ask(box, opts);
       if (v === 'back') { close(); return; }
       if (v === 'chat') await chat(id);
+      if (v === 'req') await deliver(id, q);
       if (v === 'clue') await clueTrade(id);
       if (v === 'trade' || v === 'smith') {
         Game.spendHours();
@@ -197,5 +227,5 @@ const VillageUI = (() => {
     }
   }
 
-  return { npc, close };
+  return { npc, requests, close };
 })();

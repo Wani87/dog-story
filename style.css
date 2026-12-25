@@ -337,7 +337,7 @@ body.touch .wd-card button { min-height: 42px; }
 /* 結果演出與紀念相簿（moments.js） */
 #moment { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; background: rgba(20,14,8,.35); cursor: pointer; animation: mm-in .16s ease-out; } @keyframes mm-in { from { opacity: 0; } }
 #mm-box { position: relative; width: min(330px, 74vw, 62vh); text-align: center; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.65); animation: mm-pop .32s cubic-bezier(.2,1.5,.45,1); } @keyframes mm-pop { from { transform: scale(.6); } }
-#mm-stage { position: relative; width: 100%; aspect-ratio: 1; } #mm-stage > * { position: absolute; } .mm-hero { inset: 0; background-repeat: no-repeat; } .mm-dog { height: auto; } .mm-item { height: auto; filter: drop-shadow(0 0 10px rgba(255,236,160,.95)); }
+#mm-stage { position: relative; width: 100%; aspect-ratio: 1; } #mm-stage > *, .al-pic > .mm-hero, .al-pic > .mm-dog, .al-pic > .mm-item { position: absolute; } .mm-hero { inset: 0; background-repeat: no-repeat; } .mm-dog { height: auto; } .mm-item { height: auto; filter: drop-shadow(0 0 10px rgba(255,236,160,.95)); }
 #moment:not(.art) #mm-stage { background: radial-gradient(circle, rgba(255,248,226,.96) 0 52%, rgba(255,248,226,0) 70%); }
 #moment.sad:not(.art) #mm-stage { background: radial-gradient(circle, rgba(222,230,236,.95) 0 52%, rgba(222,230,236,0) 70%); }
 .mm-dog.shade { filter: brightness(0) opacity(.8) drop-shadow(0 0 12px #ffe79a); }
@@ -389,3 +389,9 @@ body.fielding #hud, body.fielding #actions, body.fielding #near-prompt, body.fie
 .v-note { display: block; opacity: .75; font-size: 12px; }
 @media (orientation: landscape) and (max-height: 520px) { .fd-top { padding: 3px 14px; flex-direction: row; gap: 14px; } .fd-tip { font-size: 12px; } .fd-bottom { flex-direction: row; gap: 10px; bottom: max(8px, env(safe-area-inset-bottom)); } .fd-bottom button { min-height: 42px; padding: 6px 14px; font-size: 15px; } .fd-chips { flex-wrap: nowrap; justify-content: flex-start; gap: 5px; max-width: 62vw; overflow-x: auto; padding: 4px; pointer-events: auto; touch-action: pan-x; } .fd-bottom button { white-space: nowrap; flex: none; } .fd-bottom button.fd-seed:disabled { display: none; } .fd-combo { top: 18%; } .act-bar { height: 50px; } #log-opts .act-btn { min-height: 54px; } }
 body.touch .v-box.wide { width: min(520px, calc(94vw - 30px)); }      /* 手機：右邊的按鈕不要貼到邊 */
+
+/* 村民委託（villageui.js 的 requests） */
+.req-card { display: flex; align-items: flex-start; gap: 10px; background: #fff; border-radius: 12px; padding: 10px 12px; margin: 8px 0; position: relative; line-height: 1.5; } .req-card.can { background: #e4f4d6; }
+.req-card .npc-face { width: 52px; height: 52px; flex: none; } .req-t { flex: 1; min-width: 0; font-size: 14px; } .req-t b { font-size: 15px; } .req-need { font-weight: 700; color: #7a5232; margin-top: 3px; } .req-card.can .req-need { color: #3c7a2a; } .req-gift { color: #6a553a; }
+.req-left { position: absolute; top: 10px; right: 12px; font-size: 12px; color: #8a7352; } .req-line { background: #f6ebcf; border-radius: 10px; padding: 6px 10px; font-size: 13px; color: #6a553a; margin: 6px 0; } .req-dog { text-align: center; } .req-dog canvas { position: static; width: 150px; height: 150px; }
+#btn-req.on { background: #cfe8bb; } .v-row button.main { background: #ffb84d; }

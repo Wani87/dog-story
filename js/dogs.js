@@ -24,7 +24,8 @@ const DOGS = [
 const DOG_BY_ID = Object.fromEntries(DOGS.map(d => [d.id, d]));
 const TRIGGER_NAMES = { farm: '務農', fish: '釣魚', patrol: '巡山' };
 const DOG_RULES = {
-  BASE_CHANCE: 0.01,       // 基礎遇見率
+  BASE_CHANCE: 0.01,       // 基礎遇見率（每隻一般犬）
+  WILD_CAP: 0.01,          // 同一季、同一種工作的一般犬加起來最多這麼高：狗變多也不會幾天就收集完
   LEGEND_BASE: 0.005,      // 傳奇犬沒有情報時的基礎遇見率
   HINT_CHANCE: 0.20,       // 有情報且季節/動作符合時
   STARTER: 'shiba_sakura', // 第一天務農必遇見
@@ -51,7 +52,7 @@ const PARTY = { MAX: 5, WEIGHTS: [1, 0.5, 0.3, 0.2, 0.1] };
 // 值日小狗：每天早上先幫忙照顧一部分農田。每隻顧「務農能力 × PER」塊（四捨五入，最少 1 塊），留守的多顧 HOME 塊
 const HELP = { SLOTS: 3, PER: 6, HOME: 1 };
 // 遇狗有跡可循（只管一般犬，務農／釣魚／巡山各記各的）：連續 STEPS[0] 次沒遇到看見腳印、STEPS[1] 次聽到叫聲、SURE 次一定遇到
-const TRAIL = { STEPS: [20, 30], BONUS: [0.03, 0.10], SURE: 40,
+const TRAIL = { STEPS: [30, 45], BONUS: [0.03, 0.10], SURE: 60,      // 91 隻時的數值：第 30 天約 12 隻、一年約 75 隻，用 dev_tools/pace.js 估
   TEXT: ['🐾 地上有新的小腳印…好像有誰來過', '🐾 草叢裡傳來小小的叫聲…牠就在附近！'], SHORT: ['🐾 有新腳印', '🐾 草叢有叫聲'] };
 
 const Dogs = {
@@ -67,7 +68,7 @@ const Dogs = {
   // 小狗目前的實際能力（信賴度每 +10 → 能力 +10%；榮譽稱號 +20%，Step 5 使用）
   stats(s, id) {
     const d = this.owned(s, id), base = DOG_BY_ID[id].stats;
-    const m = (1 + Math.floor(d.trust / 10) * 0.1) * (d.honor ? 1.2 : 1) * (s.flags && s.flags.moodDog === id ? 1.1 : 1);
+    const m = (1 + Math.floor(d.trust / 10) * 0.1) * (d.honor ? 1.2 : 1) * (s.flags && s.flags.moodDog === id ? 1.1 : 1) * (Surprise.celebrating(s, id) ? SURPRISE.ANNIV : 1);
     const dil = d.trait === 'diligent' ? 1.15 : 1, keen = d.trait === 'keen' ? 1.2 : 1;
     return { farm: (base.farm || 0) * m * dil, fishRarity: (base.fishRarity || 0) * m * keen,
              fishBox: (base.fishBox || 0) * m * keen, patrol: (base.patrol || 0) * m * dil };
@@ -152,8 +153,9 @@ const Dogs = {
       return DOG_BY_ID[DOG_RULES.STARTER];
     }
     const pool = DOGS.filter(d => !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx);
+    const wild = pool.filter(d => !d.legend).length, base = Math.min(DOG_RULES.BASE_CHANCE, DOG_RULES.WILD_CAP / Math.max(1, wild));
     for (const d of pool) {
-      let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : DOG_RULES.BASE_CHANCE;
+      let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : base;
       if (d.legend && action === 'fish' && s.flags.legendRod) p *= CONTEST.RODS.LEGEND_DOG_MULT;   // 傳奇釣竿
       if (s.party.some(pid => (this.owned(s, pid) || {}).trait === 'lucky')) p *= 1.5;                                                   // 幸運性格
       if (Math.random() < p * mult) { if (!d.legend && s.trail) s.trail[action] = 0; return d; }

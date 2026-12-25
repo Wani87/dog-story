@@ -29,6 +29,8 @@ const Game = (() => {
       album: {},                   // 紀念相簿 { 演出代號: { day: [年,月,日], dog, item, n 次數 } }，見 moments.js
       found: {},                   // 找到過的巡山材料 { 材料id: 1 }，第一次找到會慶祝
       sadDay: null,                // 今天播過的挫折圖 { day, seen: [] }
+      req: null,                   // 村民委託，見 requests.js
+      hunt: null,                  // 小狗尋寶 { next 第幾天開始, spot: { a, x, z } | null }，見 wild.js
       flags: {}
     };
   }
@@ -108,7 +110,8 @@ const Game = (() => {
     if (!data.found && state.dogs.length) { state.found = {}; for (const k in MATERIALS) state.found[k] = 1; state.metSince = [state.year, state.month, state.day]; }      // 更新前的存檔：材料當作都找過；以前沒有記相遇日期，之後的紀念日從這天算
     if (!state.album || typeof state.album !== 'object') state.album = {};
     if (state.flags.tripOpen) { delete state.flags.tripOpen; if (state.hour < C.DAY_END) state.hour += C.ACTION_HOURS; }      // 巡山途中關掉遊戲：東西留著，那 1 小時照扣（不能靠重開重抽）
-    Wild.ensure(state);
+    Wild.ensure(state); Wild.hunt(state);
+    { const old = !state.req; Requests.ensure(state); if (old && state.dogs.length) Requests.add(state); }      // 更新前的存檔：馬上有第一件委託
     Outfits.ensure(state);
   }
   // 回傳 'ok'（讀到了）、'none'（本來就沒有存檔，開新遊戲）、'failed'（有存檔但讀不出來，進入還原流程）
@@ -250,7 +253,9 @@ const Game = (() => {
     Contest.endOfDay(state);
     advanceDay();
     if (Contest.ensure(state)) state.flags.newTheme = true;
-    Wild.ensure(state);                              // 新的挖掘點與山產
+    Wild.ensure(state); Wild.hunt(state);            // 新的挖掘點與山產、小狗尋寶
+    state.flags.newReq = (Requests.morning(state) || {}).npc || null;      // 新的村民委託（早上的消息會提到）
+    Surprise.morning(state);                         // 小狗送禮、相遇紀念日
     Farming.help(state);                             // 值日小狗先照顧農田
     save();
     emit('newday');

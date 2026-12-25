@@ -1264,15 +1264,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   const wildOk = (name, x, z, canReach) => roomFor(name, x, z, 0.8) && canReach(x, z) && Object.values(SPOTS).every(p => Math.hypot(p.x - x, p.z - z) > 3.6) && (name !== 'farm' || fieldDist(x, z) > 2.2);
   const wildGroups = {}, twinkles = {};
   // 依 wild 的內容重畫目前地圖；還沒有位置（或位置被新東西佔住）的先找一塊空地。有排新位置時回傳 true
-  function syncWild(w) {
+  // spot＝小狗尋寶的位置：只找空地、不畫任何記號，離入口遠一點
+  function syncWild(w, spot) {
+    treasure = spot || null;
     const name = area; if (!w || !areas[name] || name === 'village') return false;
-    const all = [...w.items, ...(w.dig ? [w.dig] : [])].filter(o => o.a === name), b = areas[name].bounds; let moved = false, canReach = null;
+    const all = [...w.items, ...(w.dig ? [w.dig] : []), ...(spot ? [spot] : [])].filter(o => o.a === name), b = areas[name].bounds; let moved = false, canReach = null;
     all.forEach(o => {
       if (o.x !== undefined && roomFor(name, o.x, o.z, 0.3) && (name !== 'farm' || fieldDist(o.x, o.z) > 0.8)) return;
       canReach = canReach || reachable(name); delete o.x; delete o.z;
       for (let i = 0; i < 900; i++) {
         const x = b[0] + 2 + Math.random() * (b[1] - b[0] - 4), z = b[2] + 2 + Math.random() * (b[3] - b[2] - 4);
         if (!wildOk(name, x, z, canReach) || (i < 700 && hiddenBehind(name, x, z)) || all.some(p => p !== o && p.x !== undefined && Math.hypot(p.x - x, p.z - z) < 3)) continue;
+        if (o === spot && i < 600 && Math.hypot(x - actors.hero.root.position.x, z - actors.hero.root.position.z) < 16) continue;
         o.x = +x.toFixed(2); o.z = +z.toFixed(2); break;
       }
       moved = true;
@@ -1598,6 +1601,62 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 衣帽與耳尖不算肩高。傳說犬依外形配對，來源和配對見 DOG_SIZE.md。
   // [犬種肩高 cm, 走路圖肩高 px, 放大倍率]：照真實比例小型犬在手機上太小，所以另外調整，分成小（身高 100～113）、中（122～128）、大（140 以上）三級，見 DOG_SIZE.md；沒寫倍率就是 1
   const dogMeasurements = {
+    papillon_daisy: [24, 47, 1.672], // 小雛菊蝴蝶犬
+    cocker_cherry: [40, 42, 1.124], // 櫻桃可卡犬
+    westie_lily: [27, 46, 1.542], // 鈴蘭西高地
+    sheltie_lavender: [37, 50, 1.347], // 薰衣草喜樂蒂
+    chow_peach: [50, 51, 1.194], // 蜜桃松獅
+    schnauzer_tulip: [33, 43, 1.235], // 鬱金香雪納瑞
+    chihuahua_flower: [20, 46, 1.806], // 花仙子吉娃娃
+    shiba_rain: [38, 48, 1.363], // 春雨柴犬
+    collie_apple: [52, 46, 1.087], // 青蘋果邊牧
+    oldenglish_cotton: [58, 50, 1.085], // 棉花糖古牧
+    labrador_sprout: [58, 47, 1.07], // 綠芽拉布拉多
+    bichon_rabbit: [27, 47, 1.495], // 白兔比熊
+    dalmatian_wave: [54, 46, 1.049], // 海浪大麥町
+    labrador_rescue: [58, 48, 1.138], // 救生員拉布拉多
+    bullterrier_dive: [54, 49, 1.134], // 潛水員牛頭梗
+    italiangreyhound_lemon: [35, 49, 1.526], // 檸檬義大利靈緹
+    basset_hawaii: [34, 40, 1.062], // 夏威夷巴吉度
+    boston_soda: [40, 47, 1.204], // 蘇打冰波士頓
+    chihuahua_pineapple: [20, 44, 1.979], // 鳳梨短毛吉娃娃
+    samoyed_sailor: [55, 50, 1.089], // 水手薩摩耶
+    husky_ice: [55, 48, 1.058], // 冰棒哈士奇
+    aussie_surf: [52, 49, 1.232], // 衝浪澳牧
+    poodle_mango: [25, 42, 1.647], // 芒果雪酪貴賓
+    dachshund_shell: [21.6, 40, 1.965], // 貝殼長毛臘腸
+    kai_chestnut: [47, 50, 1.303], // 栗子土佐風甲斐犬
+    bulldog_pumpkin: [38, 49, 1.403], // 南瓜英鬥
+    roughcollie_wheat: [61, 49, 1.117], // 麥穗蘇格蘭牧羊犬
+    scottie_mushroom: [25, 45, 1.632], // 蘑菇斯科特
+    cocker_caramel: [37, 48, 1.449], // 焦糖可卡犬
+    akita_ginkgo: [64, 49, 1.076], // 銀杏秋田犬
+    saintbernard_maple: [73, 53, 1.076], // 楓糖聖伯納
+    doberman_forest: [66, 50, 1.105], // 森林獵手杜賓
+    cardigan_yam: [29, 42, 1.405], // 烤地瓜柯基
+    rottweiler_coffee: [62, 53, 1.155], // 咖啡豆羅威納
+    beagle_harvest: [36.5, 47, 1.456], // 豐收米格魯
+    pomeranian_squirrel: [23, 49, 1.983], // 松鼠博美
+    malamute_aurora: [61, 52, 1.032], // 極光阿拉斯加
+    pyrenees_snow: [72, 47, 0.945], // 雪山大白熊
+    newfoundland_hearth: [69, 51, 1.131], // 壁爐紐芬蘭
+    bichon_snowman: [27, 46, 1.511], // 雪人比熊
+    retriever_reindeer: [56, 50, 1.109], // 馴鹿黃金獵犬
+    saintbernard_santa: [73, 50, 1.018], // 聖誕老人聖伯納
+    gsd_cedar: [61, 49, 0.991], // 雪松德牧
+    poodle_cocoa: [52, 47, 1.06], // 熱可可貴賓
+    frenchie_penguin: [31, 45, 1.233], // 企鵝法鬥
+    japanesespitz_ice: [34, 50, 1.347], // 雪精靈日本狐狸犬
+    shihtzu_gingerbread: [25, 49, 1.575], // 薑餅西施犬
+    yorkie_newyear: [20, 46, 2], // 跨年約克夏
+    spirit_sakura: [64, 48, 0.982], // 櫻吹雪神犬（參照原型犬種）
+    spirit_butterfly: [24, 47, 1.748], // 蝶夢精靈犬（參照原型犬種）
+    spirit_ocean: [69, 50, 0.963], // 深海龍宮犬（參照原型犬種）
+    spirit_sun: [50, 49, 1.184], // 太陽獅王犬（參照原型犬種）
+    spirit_maple: [61, 47, 1.012], // 楓林守護犬（參照原型犬種）
+    spirit_pumpkin: [25, 46, 1.691], // 幽夜南瓜犬（參照原型犬種）
+    spirit_frost: [72, 53, 1.112], // 冰霜巨狼犬（參照原型犬種）
+    spirit_galaxy: [37, 49, 1.469], // 銀河星塵犬（參照原型犬種）
     shiba_sakura: [38, 58, 1.42], // 櫻花柴犬
     corgi_straw: [27.5, 50, 1.46], // 草帽柯基
     poodle_wreath: [31.5, 52, 1.38], // 花環貴賓
@@ -1755,6 +1814,37 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     return V3(cx, 0, cz);
   }
+  // ---------- 小狗尋寶：隊長依照主角離寶物多近做反應 ----------
+  let treasure = null;                 // { a, x, z }，由 syncWild 設定
+  const sniffing = { tier: 0, best: 0, t: 0, lead: 0, cool: 0 };      // t＝走了幾秒還沒靠近；lead＝正在帶路
+  function huntLeader(a, dt) {         // 回傳 true＝這一格由尋寶控制，不用跟著主角
+    const H = sniffing, on = treasure && treasure.a === area && treasure.x !== undefined && World.canMove && World.canMove();
+    if (!on) { H.tier = 0; H.lead = 0; a.act = null; if (!treasure || treasure.a !== area) H.best = H.t = 0; return false; }
+    const hp = actors.hero.root.position, p = a.root.position, d = Math.hypot(hp.x - treasure.x, hp.z - treasure.z), keen = a.trait === 'keen';
+    let tier = Wild.huntTier(d, keen); if (H.tier === 4 && d < WILD.HUNT.NEAR[3] * 1.8 * (keen ? WILD.HUNT.KEEN : 1)) tier = 4;      // 已經開始挖了，稍微走開一點也繼續挖
+    if (tier > H.tier && tier >= 3) { pop('❕', p.x, p.z, 1.9, 0.5); if (typeof Sound !== 'undefined') Sound.play('bark'); }
+    if (tier > H.best) { H.best = tier; if (World.onHunt) World.onHunt(tier, a.dogId); }
+    H.tier = tier; H.t = tier >= 3 ? 0 : H.t + dt;
+    const calm = () => { a.target = null; a.path = null; };
+    if (tier === 4) {
+      H.lead = 0; const far = Math.hypot(p.x - treasure.x, p.z - treasure.z);
+      if (far > 0.45 && !a.target) { a.speed = 5; steer(a, V3(treasure.x, 0, treasure.z)); }
+      if (far <= 0.45 || !a.target) { calm(); a.act = DogLife.huntPose(a, 4); if ((H.cool -= dt) < 0) { H.cool = 1.1; pop('✨', p.x, p.z, 1.2, 0.4); } } else a.act = null;
+      return true;
+    }
+    if (H.t > WILD.HUNT.HELP && !H.lead) {      // 走很久還沒靠近：往寶物的方向跑一小段，再回頭看你
+      H.t = WILD.HUNT.HELP - 25; const k = Math.min(1, WILD.HUNT.LEAD / Math.max(d, 0.1)); H.lead = 6; a.act = null; a.speed = 6;
+      const pts = findPath(area, p, V3(treasure.x, 0, treasure.z)); let left = Math.max(WILD.HUNT.LEAD, d * k), at = p.clone(), L = [];
+      for (const q of pts) { const s = Math.hypot(q.x - at.x, q.z - at.z); if (s >= left) { L.push(at.clone().lerp(q, left / s)); break; } L.push(q); left -= s; at = q.clone(); }
+      a.target = L[0] || null; a.path = L.slice(1); if (typeof Sound !== 'undefined') Sound.play('bark'); pop('❕', p.x, p.z, 1.9, 0.5); if (World.onHunt) World.onHunt('lead', a.dogId);
+    }
+    if (H.lead > 0) { H.lead -= dt; if (!a.target) { faceBy(a, hp.x - p.x, hp.z - p.z); a.act = DogLife.huntPose(a, 3); } if (H.lead <= 0 || Math.hypot(hp.x - p.x, hp.z - p.z) > 14) { H.lead = 0; a.act = null; } return true; }
+    if (!tier || heroMoving || Math.hypot(hp.x - p.x, hp.z - p.z) > 3.4 || (a.target && a.speed > 3)) { a.act = null; return false; }      // 跟著走的時候照平常
+    calm(); if (tier === 3) faceBy(a, treasure.x - p.x, treasure.z - p.z);
+    a.act = DogLife.huntPose(a, tier); return true;
+  }
+  const huntReady = () => sniffing.tier === 4;
+
   function updateParty(dt) {
     const hp = actors.hero.root.position;
     heroMoving = hp.distanceToSquared(lastHero) > 0.000004;
@@ -1763,6 +1853,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     list.forEach((a, i) => {
       a.area = area; a.isDog = true;
       if (a.tag) a.tag.visible = false;
+      if (i === 0 && partyIds.length && huntLeader(a, dt)) { updateActor(a, dt); return; }
       const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z, d = Math.hypot(dx, dz);
       const ring = 1.0 + 0.3 * i;
       if (d > 3.4 || (heroMoving && d > ring + 0.5)) {
@@ -2137,8 +2228,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
   return { stats, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
-    canMove: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
-    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, pop, setHeroVisible, step, actors, findPath, areas,
+    canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
+    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, setHeroVisible, step, actors, findPath, areas,
     get farmTiles() { return farmTiles; }, fieldDist,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
     stop() { stopped = true; } };
