@@ -119,7 +119,10 @@ const Moments = (() => {
     const S = SCENES[code], s = Game.s; if (!S) return;
     if (close) close();
     const my = ++token, dog = S.dog ? o.dog || (S.own && !o.replay ? null : lead(s)) : null;
-    if (!o.replay) { shown++; record(s, code, dog, o.item); }
+    if (!o.replay) {
+      if (S.big) s.flags.majorMoment = Wild.dayKey(s);
+      shown++; record(s, code, dog, o.item);
+    }
     const art = await Promise.race([Art.needReact(code), new Promise(r => setTimeout(r, 1500, null))]);      // 圖太慢就先不等，免得卡住流程
     if (my !== token) return;
     const ov = $('moment'), stage = $('mm-stage'); stage.innerHTML = '';

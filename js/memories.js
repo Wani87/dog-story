@@ -31,15 +31,56 @@ const Memory = {
   morning(s) { const g = Surprise.today(s, 'gift'), a = Surprise.today(s, 'anniv'); if (g) this.note(s, g.dog, 'gift'); if (a) a.ids.forEach(id => this.note(s, id, 'anniversary')); }
 };
 
-// 熟伴：每天睡覺時，隨行隊伍裡的每一對有 CHANCE 的機率熟一點；NEED 點變成熟伴，每隻最多 MAX 位。只影響牠們在莊園找誰玩
-const PALS = { NEED: 4, CHANCE: 0.6, MAX: 3, KEEP: 240 };
+// 熟伴永久保留，預設只展示前三位。
+const PALS = { NEED: 4, CHANCE: 0.6, SHOW: 3, KEEP: 240 };
 const Pals = {
   key: (a, b) => a < b ? a + '+' + b : b + '+' + a,
   all(s) { if (!s.pals || typeof s.pals !== 'object' || Array.isArray(s.pals)) s.pals = {}; return s.pals; },
   points(s, a, b) { return (s.pals && s.pals[this.key(a, b)]) || 0; },
   isPal(s, a, b) { return this.points(s, a, b) >= PALS.NEED; },
-  // 熟伴與正在變熟的：[{ id, n }]，點數多的在前（打開回憶簿時才算）
-  of(s, id) { return Object.entries(this.all(s)).map(([k, n]) => { const p = k.split('+'), o = p[0] === id ? p[1] : p[1] === id ? p[0] : null; return o && DOG_BY_ID[o] && Dogs.owned(s, o) ? { id: o, n } : null; }).filter(Boolean).sort((x, y) => y.n - x.n); },
+  rank(d,id) { return id===d?.pinPal ? 5 : d?.recentPals?.includes(id) ? 4-d.recentPals.indexOf(id) : 0; },
+  of(s,id) {
+    const d=Dogs.owned(s,id);
+    return s.dogs.filter(o=>o.id!==id).map(o=>({id:o.id,n:this.points(s,id,o.id)}))
+      .filter(p=>p.n>0).sort((a,b)=>b.n-a.n || this.rank(d,b.id)-this.rank(d,a.id));
+  },
+  partner(s,d) {
+    const peers=s.party.filter(id=>id!==d.id && this.isPal(s,d.id,id));
+    return peers.includes(d.pinPal) ? d.pinPal : peers[0];
+  },
+  restore(s) {
+    for(const d of s.dogs){
+      const valid=id=>typeof id==='string' && id!==d.id && Dogs.owned(s,id) && this.isPal(s,d.id,id);
+      if(!valid(d.pinPal)) delete d.pinPal;
+      if(Array.isArray(d.recentPals)) d.recentPals=[...new Set(d.recentPals.filter(valid))].slice(0,3);
+      else delete d.recentPals;
+      if(d.teamDays && typeof d.teamDays==='object' && !Array.isArray(d.teamDays)){
+        d.teamDays=Object.fromEntries(Object.entries(d.teamDays).filter(([id,v])=>valid(id)&&Array.isArray(v)&&[3,4].includes(v.length)&&v.every(Number.isSafeInteger)));
+      }else delete d.teamDays;
+    }
+  },
+  tales: [
+    '一隻忙著抓蟲，另一隻沿著田埂，找出還需要照顧的作物。',
+    '牠們各守一頭，把明天和後天會熟的作物都看了一遍。',
+    '魚差點溜走。牠們一隻守著釣線，一隻盯住魚影。',
+    '第一聲提醒剛過，另一對耳朵又聽見了水裡的轉向。',
+    '背包一滑，兩隻小狗一起護住了珍貴的山產。',
+    '一隻認出岔路，另一隻探了探前方，回頭告訴你該怎麼走。'
+  ],
+  cooperate(s,skill) {
+    if(!skill?.pal) return;
+    const a=skill.dog.id,b=skill.pal;
+    const peer=Dogs.owned(s,b);
+    const previous=skill.dog.fieldPair?.with===b ? skill.dog.fieldPair.day : peer.fieldPair?.with===a ? peer.fieldPair.day : null;
+    const story={farm:0,fish:2,patrol:4}[skill.job]+Number(skill.second);
+    const first=skill.dog.teamDays?.[b] || peer.teamDays?.[a] || previous || [s.year,s.month,s.day,story];
+    for(const [id,other] of [[a,b],[b,a]]){
+      const d=Dogs.owned(s,id);
+      d.recentPals=[other,...(d.recentPals||[]).filter(x=>x!==other)].slice(0,3);
+      const dates=d.teamDays ||= {};
+      dates[other] ||= first;
+    }
+  },
   count(s, id) { return this.of(s, id).filter(x => x.n >= PALS.NEED).length; },
   // 一天結束：回傳今天剛變成熟伴的 [[a, b]]
   night(s) {
@@ -47,9 +88,10 @@ const Pals = {
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const k = this.key(L[i], L[j]), n = P[k] || 0; if (n >= PALS.NEED || Math.random() >= PALS.CHANCE) continue;
       if (n + 1 < PALS.NEED) P[k] = n + 1;
-      else if (this.count(s, L[i]) < PALS.MAX && this.count(s, L[j]) < PALS.MAX) { P[k] = PALS.NEED; fresh.push([L[i], L[j]]); Memory.note(s, L[i], 'friend', { friendOf: L[j] }); Memory.note(s, L[j], 'friend', { friendOf: L[i] }); }
+      else { P[k] = PALS.NEED; fresh.push([L[i], L[j]]); Memory.note(s, L[i], 'friend', { friendOf: L[j] }); Memory.note(s, L[j], 'friend', { friendOf: L[i] }); }
     }
-    const ks = Object.keys(P); if (ks.length > PALS.KEEP) ks.filter(k => P[k] < PALS.NEED).sort((a, b) => P[a] - P[b]).slice(0, ks.length - PALS.KEEP).forEach(k => { delete P[k]; });      // 換過很多隊伍：不熟的先忘掉，存檔不會越來越大
+    const ks=Object.keys(P).filter(k=>P[k]<PALS.NEED);
+    if(ks.length>PALS.KEEP) ks.sort((a,b)=>P[a]-P[b]).slice(0,ks.length-PALS.KEEP).forEach(k=>delete P[k]);
     return fresh;
   }
 };

@@ -59,6 +59,7 @@
 
   // 每個行動：precheck() 回傳錯誤訊息字串（或 null）表示能不能做；run() 是演出＋結果，回傳 true 表示消耗 1 小時
   async function cast(secret = false) {
+    const skill = secret ? null : WorkSkill.pick(Game.s,'fish');
     const bonus = Game.bonuses();
     const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
     const lv = Game.s.tools.rod - 1;
@@ -72,7 +73,9 @@
     const fish = Fishing.rollFish(bonus.fishRarity, 1, Game.seasonIndex(), secret);
     const legend = fish.rarity === 3, key = 'fish_' + fish.id;
     if (legend) await Moments.show('react_fish_legend_meet');      // 點一下才開始拉竿，不會措手不及
-    const ok = await FishGame.play(Fishing.params(fish, bonus, Fishing.guide(Game.s)));
+    const params=Fishing.params(fish,bonus,Fishing.guide(Game.s),skill);
+    const ok = await FishGame.play(params);
+    if (params.assisted) Pals.cooperate(Game.s,skill);
     if (ok) {
       const rec = FishLog.record(Game.s, fish);
       const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.addItem(key, count); Sound.play('win');
@@ -113,7 +116,8 @@
         if (!all.length) { UI.toast('還沒有播種的作物，先去播種吧'); return false; }
         if (all.every(i => s.farm[i].farmed) && !await UI.choose('今天的作物都照顧好了，還要在田裡多待一會兒嗎？', [{ label: '🐾 找找看有沒有小狗 -1h', value: true }])) return false;
         const cap = TOOLS.hoe.cap[s.tools.hoe - 1];
-        const list = Farming.tendTargets(s, cap);
+        const skill = FieldSkill.info(s);
+        const list = Farming.tendTargets(s, cap, skill);
         if (await travelTo('farm') === false) return false;
         if (!await goTo('farm')) return false;
         World.dogBounce(2.2);
@@ -130,6 +134,7 @@
         }
         World.setHeroPose(null); await goTo('farm', false);          // 走出田地（避免站在田裡被擋住）
         const bugged = list.filter(i => s.farm[i].bug).length;
+        if (list.some(i => !s.farm[i].farmed)) FieldSkill.note(s, skill);
         Farming.tend(s, list); Game.save(); sync(); Sound.play('sparkle');
         if (bugged) await Moments.sad(['react_farm_bug'], { quiet: true, sub: `抓掉 ${bugged} 處蟲害` });
         const left = all.length - list.length;
@@ -198,6 +203,8 @@
     World.setHeroPose(null);
     sync();
     if (spent) {
+      // 新遇見的小狗沒有參與這次工作。巡山在第一段存檔時已記錄。
+      if (MEET[key] === 'farm' || key === 'fish') Game.s.party.forEach(id => Dogs.together(Game.s, id));
       Game.spendHours();
       if (MEET[key] && (key === MEET[key] || Game.s.dogs.length)) met = await checkEncounter(MEET[key], encounterMult);
       if (MEET[key] === 'farm') { const d = Requests.day(Game.s); if (work.day !== d) work = { day: d, n: 0 }; if (++work.n >= 4 && Fun.take(Game.s, 'react_tired', 0.5, 2)) { Game.save(); await Moments.show('react_tired', { quiet: true, sub: '休息一下再繼續吧' }); } }
@@ -288,7 +295,7 @@
 
   // ---------- WASD 走動 + 靠近提示 ----------
   const MODALS = ['moment', 'start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'field-overlay', 'fn-sheet'];
-  const modalOpen = () => Walk.paused || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const modalOpen = () => Walk.paused || !!document.getElementById('twig-story') || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
   const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山冒險', patrolquick: '⛰️ 快速巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
   const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
   // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
@@ -347,15 +354,91 @@
   // 村民名字後面的委託提示：有事拜託／東西湊齊了
   function reqMark(id) { const q = Requests.of(Game.s, id); return q ? (Requests.ready(Game.s, q) ? '　📜 可以交件' : '　📜 有事拜託') : ''; }
   let shownZone = null;
+  let fieldMarks = [];
+  function positionMarks() {
+    if (!fieldMarks.length) return;
+    const { pts } = World.fieldPoints(0.65);
+    for (const [i, node] of fieldMarks) {
+      if (!pts[i]) continue;
+      node.style.left = pts[i].x + 'px';
+      node.style.top = pts[i].y + 'px';
+    }
+  }
+  function showWorkSkill(box, skill) {
+    const s = Game.s;
+    const section = document.createElement('div');
+    section.className = 'field-skill';
+    const line = document.createElement('div');
+    line.textContent = DOG_BY_ID[skill.dog.id].name + ' · ' + skill.name;
+    section.appendChild(line);
+    if (skill.stage >= 2) {
+      const button = document.createElement('button');
+      button.textContent = '換成'+skill.spec.names[+!skill.second];
+      button.onclick = () => {
+        if (Busy.is() || modalOpen() || !WorkSkill.toggle(Game.s,skill.dog.id)) return;
+        Game.save(); shownZone = null; updatePrompt();
+      };
+      line.appendChild(button);
+    }
+    const say = text => {
+      const p = document.createElement('div'); p.textContent = text; section.appendChild(p);
+    };
+    if (skill.job !== 'farm') {
+      if(skill.pal) say(DOG_BY_ID[skill.pal].name+' · '+(skill.job==='fish' ? (skill.second?'再預告一次轉向':'救援時提醒魚的位置') : (skill.second?'辨認岔路操作':'用普通材料保護稀有木礦')));
+      else say(skill.spec.hints[+skill.second]);
+      box.appendChild(section);
+      return;
+    }
+    const result = FieldSkill.preview(s, skill);
+    const partner = skill.pal ? DOG_BY_ID[skill.pal].name : '';
+    const planted = Farming.sown(s);
+    if (!planted.length) {
+      say('播種後就能一起照顧作物');
+    } else if (skill.scout) {
+      const pair = k => result.before[k].length + ' → ' + result.after[k].length + ' 株';
+      say((partner ? partner + '一起看田' : '看苗預估') + '（不務農 → 務農一次）');
+      say('明早 ' + pair('first') + (skill.pal ? '　後天 ' + pair('second') : '') + ' 新成熟');
+      say((result.marks.length ? '圈內可提早成熟。' : '') + '預估未計新蟲害和促長。');
+    } else if (planted.every(i => s.farm[i].farmed)) {
+      say('今天已經照顧好了');
+    } else {
+      say(partner ? partner + '幫忙分頭檢查' : '優先抓蟲，再照顧能提早成熟的作物');
+      if (result.marks.length) {
+        const i = result.urgent;
+        say('下次先顧圈起的' + CROPS[s.farm[i].crop].name + '（' +
+          ['有蟲','可提早成熟','還沒照顧'][FieldSkill.priority(s,i)] + '）');
+      }
+    }
+    box.appendChild(section);
+    fieldMarks = result.marks.map(i => {
+      const node = document.createElement('div'); node.className = 'field-skill-mark';
+      document.body.appendChild(node); return [i,node];
+    });
+    positionMarks();
+  }
   function updatePrompt() {
     const box = document.getElementById('near-prompt');
     const z = (Busy.is() || modalOpen()) ? null : currentZone();
     const key = z ? z.id + '|' + z.title + '|' + World.area + '|' + Game.s.hour + '|' + Game.s.dogs.length + '|' + Game.s.farm.map(t => t.state).join('') + '|' + (Home.owned(Game.s) ? 1 : 0) : '';
-    if (key === shownZone) return;
-    shownZone = key;
+    const job = {field:'farm',stream:'fish',trail:'patrol'}[z?.id];
+    const skill = job ? WorkSkill.pick(Game.s,job) : null;
+    const promptKey = skill?.active ? key + [skill.dog.id,skill.name, skill.stage, skill.pal, Game.s.tools.hoe,
+      Game.s.helpers, Game.s.farm.map(t => [t.crop,t.growth,+!!t.bug,+!!t.farmed])].join('|') : key;
+    if (promptKey === shownZone) { positionMarks(); return; }
+    shownZone = promptKey;
+    fieldMarks.forEach(([,node]) => node.remove());
+    fieldMarks = [];
     if (!z) { box.classList.add('hidden'); box.innerHTML = ''; World.currentItems = []; return; }
     box.innerHTML = '';
     const t = document.createElement('div'); t.className = 'np-title'; Art.fill(t, z.title); box.appendChild(t);
+    if (skill?.active) showWorkSkill(box, skill);
+    if(job){
+      const s=Game.s;
+      const party=s.party.filter(id=>DOG_BY_ID[id].trigger===job);
+      const favored=s.workPrefs?.[job];
+      party.sort((a,b)=>Number(b===favored)-Number(a===favored));
+      for(const id of party) if(TwigStory.invite(box,WorkSkill.info(s,id))) break;
+    }
     const row = document.createElement('div'); row.className = 'np-row'; box.appendChild(row);
     z.items.forEach((it, i) => {
       const b = document.createElement('button');

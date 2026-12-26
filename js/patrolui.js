@@ -23,6 +23,14 @@ const PatrolUI = (() => {
         b.appendChild(el('span', 'lo-p', o.follow ? `不採集・遇到小狗的機會 ${o.follow} 倍` : `${ACT.NAME[o.act]}・${ActGame.level(o.p)}・${o.n} 件${o.rare ? '・較稀有' : ''}`));
         b.onclick = e => { e.stopPropagation(); answer && answer(o); }; box.appendChild(b);
       });
+      if (!t.stage && t.fork) {
+        const fork = el('button','route','認路 · 改走「'+t.fork.title+'」');
+        const hint=t.skill.pal ? '穩妥走法 · '+ACT.NAME[Trip.options(s,t,t.fork).find(o=>o.key==='safe').act] : '免費一次';
+        fork.appendChild(el('span','lo-p',hint));
+        if(t.skill.pal) { Pals.cooperate(s,t.skill); Game.save(); }
+        fork.onclick=e=>{ e.stopPropagation(); if (answer) answer({reroute:true}); };
+        box.appendChild(fork);
+      }
       const h = el('button', 'home', '🏡 見好就收，回家'); h.onclick = e => { e.stopPropagation(); answer && answer(null); }; box.appendChild(h);
       box.scrollTop = 0; $('log-lines').scrollTop = $('log-lines').scrollHeight;
     });
@@ -38,22 +46,35 @@ const PatrolUI = (() => {
     const s = Game.s, ov = $('log-overlay'); dead = false;
     $('log-lines').innerHTML = ''; $('log-opts').innerHTML = ''; $('log-bag').textContent = ''; ov.classList.remove('hidden');
     Sound.play('rustle');
-    const t = Trip.start(s, Game.bonuses(), Game.seasonIndex()); s.party.forEach(id => Memory.note(s, id, 'adventure')); Game.save(); Game.emit('inv');      // 先全部收好並存檔，再慢慢播日誌
-    say(`${s.party.map(id => DOG_BY_ID[id].name).join('、')} 在前面帶路，走進了山林…`); await pause(650);
+    const t = Trip.start(s, Game.bonuses(), Game.seasonIndex(), quick ? null : WorkSkill.pick(s,'patrol'));
+    let preview = t.skill?.second ? Trip.nextEvent(s,t) : null;
+    s.party.forEach(id => { Memory.note(s, id, 'adventure'); Dogs.together(s, id); });
+    Game.save(); Game.emit('inv');      // 先全部收好並存檔，再慢慢播日誌
+    say(`${s.party.map(id => DOG_BY_ID[id].name).join('、')} 在前面帶路，走進了山林…`);
+    if (preview) say(DOG_BY_ID[t.skill.dog.id].name+'認得這條路，前方是「'+preview.title+'」。','lg-ok');
+    await pause(650);
     say('找到了 ' + tally(t.got)); Sound.play('sparkle'); await wow(s, t.got);
     if (!quick) {
       bag(t); await pause(450);
       while (!t.over && !dead) {
-        const ev = Trip.nextEvent(s, t); Game.save();
+        const ev = preview || Trip.nextEvent(s, t); preview=null; Game.save();
         say(`${t.stage ? '山頂' : '深林'}・${ev.title}`, 'lg-h'); say(ev.text);
         const o = await ask(s, t, ev); if (!o) { say('今天就到這裡，回家囉。'); break; }
+        if (o.reroute) { preview=Trip.takeFork(s,t); continue; }
         Sound.play('rustle'); say('▸ ' + o.t, 'lg-me');
         let win; if (o.follow) await pause(500); else { win = await ActGame.play($('log-opts'), { kind: o.act, p: o.p, key: o.key, dog: o.dog || s.party[0] }); if (win === null || dead) break; }      // 小動作決定成不成功
-        const r = Trip.resolve(s, t, ev, o, win); Game.save(); Game.emit('inv');
+        const r = Trip.resolve(s, t, ev, o, win);
+        if(r.protectedItem) Pals.cooperate(s,t.skill);
+        Game.save(); Game.emit('inv');
         say(r.text, r.ok ? 'lg-ok' : 'lg-no');
         if (r.items.length) { say('得到 ' + tally(r.items)); Sound.play(r.items.some(k => k === 'seed_starberry' || MATERIALS[k] && MATERIALS[k].tier) ? 'win' : 'sparkle'); }
         else if (r.follow) Sound.play('bark');
-        if (!r.ok) { say(r.lost ? `慌忙之中掉了 ${label(r.lost)}，其他的都還在。` : '還好東西都還在。'); bag(t); await pause(350); if (dead || !await Moments.sad(Moments.PATROL_SAD, { dog: o.dog })) Sound.play('lose'); }
+        if (!r.ok) {
+          if (r.protectedItem) say(DOG_BY_ID[t.skill.pal].name+'護住了'+label(r.protectedItem)+'，掉了'+label(r.lost)+'。','lg-ok');
+          else if (r.caught) say(DOG_BY_ID[t.skill.dog.id].name+'接住了'+label(r.caught)+'！','lg-ok');
+          else say(r.lost ? `慌忙之中掉了 ${label(r.lost)}，其他的都還在。` : '還好東西都還在。');
+          bag(t); await pause(350); if (dead || !await Moments.sad(Moments.PATROL_SAD, { dog: o.dog })) Sound.play('lose');
+        }
         bag(t); if (r.items.length) await wow(s, r.items); await pause(t.over ? 1500 : 900);
       }
     }

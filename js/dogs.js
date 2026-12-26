@@ -150,7 +150,33 @@ const WORK = {
 };
 const WORK_CAP = {"farm":0.35,"saveSeed":0.2,"pest":0.45,"grow":0.18,"repeat":0.28,"fishBox":0.08,"fishRarity":0.3,"slow":0.15,"line":0.2,"extraFish":0.15,"patrol":0.4,"grade":0.35,"lead":0.1,"guard":0.35,"star":0.05};
 const WORK_NAME = {"farm":"加收","saveSeed":"省種","pest":"防蟲","grow":"促長","repeat":"續收","fishBox":"框寬","fishRarity":"尋魚","slow":"緩游","line":"穩線","extraFish":"加魚","patrol":"拾取","grade":"鑑材","lead":"領路","guard":"護包","star":"尋星"};
+// 一起長大的日子。相處日和信賴只增不減，階段由兩者推算，不另存解鎖旗標。
+const DOG_GROWTH = [
+  { name: '初次相遇', trust: 0, days: 0 },
+  { name: '漸漸熟悉', trust: 15, days: 3 },
+  { name: '有了默契', trust: 40, days: 8 },
+  { name: '心意相通', trust: 65, days: 14 },
+  { name: '最好的朋友', trust: 100, days: 24 }
+];
 const Dogs = {
+  restoreDays(d) {
+    if (!Number.isSafeInteger(d.togetherDays) || d.togetherDays < 0) d.togetherDays = 0;
+    if (!d.togetherDays || typeof d.togetherLast !== 'string' || !/^\d+-\d+-\d+$/.test(d.togetherLast)) delete d.togetherLast;
+  },
+  growth(d) {
+    const days = d.togetherDays || 0;
+    let stage = 0;
+    for (const [i, step] of DOG_GROWTH.entries()) {
+      if (days >= step.days || d.trust >= step.trust) stage = i;
+    }
+    return { days, stage, name: DOG_GROWTH[stage].name, next: DOG_GROWTH[stage + 1] };
+  },
+  together(s, id) {
+    const d = this.owned(s, id), today = `${s.year}-${s.month}-${s.day}`;
+    if (!d || d.togetherLast === today) return;
+    d.togetherDays = (d.togetherDays || 0) + 1;
+    d.togetherLast = today;
+  },
   rollExtras() {
     const keys = Object.keys(TRAITS);
     return { trait: keys[Math.floor(Math.random() * keys.length)], shiny: !!CONFIG.SHINY_ENABLED && Math.random() < SHINY_CHANCE };
@@ -213,6 +239,7 @@ const Dogs = {
     if (this.owned(s, id)) return null;
     const x = extras || this.rollExtras();
     const d = { id, trust: 0, honor: false, trait: x.trait, shiny: !!x.shiny, met: [s.year, s.month, s.day] };      // met＝相遇的日子（相簿）
+    d.togetherDays = 0;
     s.dogs.push(d);
     if (!Array.isArray(s.party)) s.party = [];
     if (s.party.length < PARTY.MAX) s.party.push(id);     // 新夥伴自動加入隊伍（滿 5 隻則留在家）
@@ -276,6 +303,7 @@ const Dogs = {
   remainingToday(s, id) { return Math.max(0, DOG_RULES.DAILY_CAP + (s.deco && s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0) - (s.dogDaily[id] || 0)); },
   // 摸摸：只有晚上可以，不花時間；每隻每晚第一次才加信賴度。回傳要顯示的文字
   pet(s, id) {
+    this.together(s, id); // 即使信賴已滿，摸摸仍算相處。
     const d = this.owned(s, id), name = DOG_BY_ID[id].name, day = `${s.year}-${s.month}-${s.day}`, m = s.flags.petted = s.flags.petted || {};
     if (d.trust >= 100) return `🤚 摸摸 ${name}～ 牠對你的信賴已滿！`;
     if (m[id] === day) return `🤚 摸摸 ${name}～ 牠很開心（信賴度每晚只加一次）`;

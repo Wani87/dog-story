@@ -97,11 +97,11 @@ const TRIP_EVENTS = [
 const Trip = {
   dayKey: s => `${s.year}-${s.month}-${s.day}`,
   // 出發：第一段的收穫已經放進背包。got＝這趟拿到的東西，一件一格（失手時從裡面掉一件）
-  start(s, bonus, season) {
+  start(s, bonus, season, skill = null) {
     const got = []; let g = Patrol.run(bonus, season);
     for (const k in g) { s.inventory[k] = (s.inventory[k] || 0) + g[k]; for (let i = 0; i < g[k]; i++) got.push(k); }
     s.flags.tripOpen = true;                  // 途中關掉遊戲時，讀檔會補扣這 1 小時
-    return { got, first: g, bonus, power: bonus.lead || 0, season, stage: 0, mult: 1, used: [], over: false };
+    return { got, first: g, bonus, skill, power: bonus.lead || 0, season, stage: 0, mult: 1, used: [], over: false };
   },
   // 下一段會遇到的事件；同一天遇過的先不再出現，全部遇過才重來
   nextEvent(s, t) {
@@ -109,8 +109,26 @@ const Trip = {
     const all = TRIP_EVENTS.filter(e => (e.season === undefined || e.season === t.season) && (!e.peak || t.stage === 1) && !t.used.includes(e.id) && (!e.track || Dogs.wildPool(s, 'patrol', t.season).length));
     let pool = all.filter(e => !s.trip.seen.includes(e.id)); if (!pool.length) { s.trip.seen = []; pool = all; }
     const w = e => e.track && Dogs.trailStep(s, 'patrol', t.season) >= 0 ? 4 : 1;      // 已經有線索時，更容易看到腳印
-    let r = Math.random() * pool.reduce((a, e) => a + w(e), 0); const ev = pool.find(e => (r -= w(e)) <= 0) || pool[0];
+    const draw = choices => {
+      let r = Math.random() * choices.reduce((a,e)=>a+w(e),0);
+      return choices.find(e => (r -= w(e)) <= 0) || choices[0];
+    };
+    const ev = draw(pool);
+    if (t.skill?.second && !t.stage && !t.used.length) {
+      const other = (pool.length>1 ? pool : all).filter(e=>e!==ev);
+      if (other.length) t.fork = draw(other);
+    }
     t.used.push(ev.id); s.trip.seen.push(ev.id); return ev;
+  },
+  takeFork(s,t) {
+    if (!t.fork || t.stage || t.over || t.used.length!==1) return null;
+    const ev=t.fork;
+    delete t.fork;
+    // 只記下實際選擇的事件，保留原有的今日紀錄。
+    s.trip.seen.pop();
+    if (!s.trip.seen.includes(ev.id)) s.trip.seen.push(ev.id);
+    t.used[0]=ev.id;
+    return ev;
   },
   // 隊伍裡最適合這個事件的小狗；沒有就是 null
   dogFor(s, need) {
@@ -146,8 +164,18 @@ const Trip = {
       items.forEach(k => { s.inventory[k] = (s.inventory[k] || 0) + 1; t.got.push(k); });
       t.stage++; t.over = t.stage >= 2; return { ok: true, text: line('ok'), items };
     }
-    let lost = null;
-    if (t.got.length > 1 && Math.random() >= (t.bonus.guard || 0)) { lost = t.got.splice(Math.floor(Math.random() * t.got.length), 1)[0]; s.inventory[lost]--; if (!s.inventory[lost]) delete s.inventory[lost]; }
-    t.over = true; return { ok: false, text: line('no'), items: [], lost };
+    let lost = null, caught = null, protectedItem=null;
+    if (t.got.length > 1 && Math.random() >= (t.bonus.guard || 0)) {
+      const i = Math.floor(Math.random() * t.got.length), item=t.got[i];
+      if (t.skill && !t.skill.second && ['wood_common','ore_common'].includes(item)) caught=item;
+      else {
+        const reserve = t.skill?.pal && !t.skill.second && /^(wood|ore)_(rare|legend)$/.test(item)
+          ? t.got.findIndex(k=>k==='wood_common'||k==='ore_common') : -1;
+        if(reserve>=0) protectedItem=item;
+        lost = t.got.splice(reserve>=0 ? reserve : i,1)[0];
+        if (--s.inventory[lost] <= 0) delete s.inventory[lost];
+      }
+    }
+    t.over = true; return { ok: false, text: line('no'), items: [], lost, caught, protectedItem };
   }
 };

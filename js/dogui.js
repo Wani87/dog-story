@@ -119,17 +119,79 @@ const DogUI = (() => {
     Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
     const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
     const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);
+    const { days, name, next } = Dogs.growth(d);
+    box.appendChild(el('h4', '', `${name}　相處 ${days} 天`));
+    box.appendChild(el('div', 'sub', '一起工作、值日照顧農田或互動，每天算一次。' +
+      (next ? `信賴達 ${next.trust} 或相處滿 ${next.days} 天，就會「${next.name}」。` : '以後一起度過的日子也會記在這裡。')));
     const L = Memory.list(s, id), grid = el('div', 'bk-grid'), day = v => Game.dateText({ year: v[0], month: v[1], day: v[2] });
+    {
+      const skill = WorkSkill.info(s,id), {job,spec} = skill;
+      box.appendChild(el('h4', '', spec.label+'本領' + (skill.stage ? ' · ' + skill.name : '')));
+      const hint = !skill.stage ? '信賴 15 或相處 3 天，學會'+spec.names[0]+'。' :
+        skill.stage === 1 ? spec.hints[0]+'信賴 40 或相處 8 天可換成'+spec.names[1]+'。' :
+        spec.names.map((name,i)=>name+' · '+spec.hints[i]).join(' ');
+      box.appendChild(el('div', 'sub', hint));
+      if (skill.scout) box.appendChild(el('div', 'sub', '只計每天新成熟的株數。熟伴在場時，後天的預估沿用目前值日安排，假設明天不再手動照顧或採收。'));
+      if (skill.stage >= 2) {
+        const swap = el('button', 'ok', '換成'+spec.names[+!skill.second]);
+        swap.onclick = () => { if (WorkSkill.toggle(s,id)) { Game.save(); book(id, back); } };
+        box.appendChild(swap);
+      }
+      if (skill.stage) {
+        const pin = el('button','ok',s.workPrefs?.[job]===id ? '恢復自動選犬' : '優先讓牠負責'+spec.label);
+        pin.onclick=()=>{WorkSkill.prefer(s,id); Game.save(); book(id,back);};
+        box.appendChild(pin);
+        const current = WorkSkill.pick(s,job);
+        box.appendChild(el('div','sub', (current ? '目前由'+DOG_BY_ID[current.dog.id].name+'負責。' : '帶牠隨行才能使用本領。') +
+          (job==='fish' ? '限一般釣點。' : job==='patrol' ? '快速巡山不使用本領。' : '')));
+      }
+      if (skill.stage && skill.active) box.appendChild(el('div', 'sub',
+        skill.stage < 3 ? '信賴 65 或相處 14 天就能和熟伴合作。' :
+        skill.pal ? '合作夥伴 · ' + DOG_BY_ID[skill.pal].name : '帶一位熟伴隨行就能合作。'));
+    }
+    TwigStory.shelf(box,d);
+    if (d.fieldPair) box.appendChild(el('div', 'sub', day(d.fieldPair.day) + '，第一次和' + DOG_BY_ID[d.fieldPair.with].name + '一起照顧農田。'));
     box.appendChild(el('h4', '', `紀念章　${L.filter(m => m.got).length} / ${L.length}`));
     L.forEach(m => {
       const M = MEMORY[m.key], c = el('div', 'bk-badge' + (m.got ? '' : ' locked')); c.appendChild(el('span', 'bk-ico', `[[memory_${m.key}|${M.emoji}]]`));
       c.appendChild(el('b', '', M.name)); c.appendChild(el('span', 'bk-day', !m.got ? M.hint : m.day ? day(m.day) + (m.key === 'friend' && d.mem.friendOf && DOG_BY_ID[d.mem.friendOf] ? `\n和${DOG_BY_ID[d.mem.friendOf].name}` : '') : '')); grid.appendChild(c);
     }); box.appendChild(grid);
     const pals = Pals.of(s, id), best = pals.filter(p => p.n >= PALS.NEED), near = pals.filter(p => p.n < PALS.NEED).slice(0, 3), row = el('div', 'bk-pals');
-    box.appendChild(el('h4', '', `[[icon_friendship|🐾]] 熟伴　${best.length} / ${PALS.MAX}`));
-    best.concat(near).forEach(p => { const o = Dogs.owned(s, p.id), b = el('button', 'bk-pal' + (p.n >= PALS.NEED ? ' on' : '')); b.append(thumb(p.id, 52, 0, o.shiny), el('span', '', DOG_BY_ID[p.id].name), el('small', '', p.n >= PALS.NEED ? '熟伴' : '越來越熟')); b.onclick = () => book(p.id, back); row.appendChild(b); });
+    box.appendChild(el('h4', '', `[[icon_friendship|🐾]] 熟伴　${best.length} 位`));
+    let expanded=false;
+    function renderPals(){
+      row.replaceChildren();
+      for(const p of (expanded ? best : best.slice(0,PALS.SHOW)).concat(near)){
+        const o=Dogs.owned(s,p.id), known=p.n>=PALS.NEED, pin=d.pinPal===p.id;
+        const cell=el('div','pal-cell'), b=el('button','bk-pal'+(known?' on':''));
+        const date=d.teamDays?.[p.id] || (d.fieldPair?.with===p.id && d.fieldPair.day);
+        b.append(thumb(p.id,52,0,o.shiny),el('span','',DOG_BY_ID[p.id].name),el('small','',date ? '首次合作\n'+day(date) : known?'熟伴':'越來越熟'));
+        b.onclick=()=>book(p.id,back); cell.append(b);
+        if(date && Pals.tales[date[3]]){
+          const details=el('details','pal-tale');
+          details.append(el('summary','','合作回憶'),el('div','',Pals.tales[date[3]]));
+          cell.append(details);
+        }
+        if(known){
+          const star=el('button','pin-pal',pin?'取消置頂':'置頂');
+          star.setAttribute('aria-pressed',String(pin));
+          star.onclick=()=>{
+            if(pin) delete d.pinPal; else d.pinPal=p.id;
+            Game.save(); book(id,back);
+            $('panel-box').scrollTop=$('panel-box').scrollHeight;
+          };
+          cell.append(star);
+        }
+        row.append(cell);
+      }
+      if(best.length>PALS.SHOW){
+        const more=el('button','more-pals',expanded?'收起':'查看全部熟伴');
+        more.onclick=()=>{expanded=!expanded;renderPals();};row.append(more);
+      }
+    }
+    renderPals();
     box.appendChild(pals.length ? row : el('div', 'sub', '常和同一隻狗一起隨行，睡覺後會慢慢變熟。'));
-    if (best.length) box.appendChild(el('div', 'sub', '熟伴都留在莊園時，會更常找對方玩、一起休息。'));
+    if (best.length) box.appendChild(el('div','sub','可置頂一位熟伴。一起隨行時優先合作，留在莊園時也會優先找牠玩。'));
     open(box); $('panel-box').scrollTop = 0;
   }
 
@@ -290,6 +352,7 @@ const DogUI = (() => {
         if (kind === 'feed') { s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key]; }
         const before = Math.floor(d.trust / 10);
         const g = Dogs.gainTrust(s, sel, gain, ignore);
+        Dogs.together(s, sel);
         Game.save();
         const p = World.dogPos(sel);
         World.dogJump(sel, 1.6); Sound.play('bark');

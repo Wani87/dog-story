@@ -1,4 +1,105 @@
 // 務農邏輯（純資料，不碰畫面，方便測試）
+// 本領只改工作流程，不參與 Dogs.partyStats 或大賽計分。
+const WorkSkill = {
+  jobs: {
+    farm: {label:'田間', names:['細心巡田','看苗'], key:'fieldSkill', second:'scout',
+      hints:['優先抓蟲，再顧能提早成熟的作物。','比較務農一次與不務農的收成預估。']},
+    fish: {label:'釣魚', names:['穩住','聽水'], key:'workSkill', second:'listen',
+      hints:['每竿首次流失進度時保護 0.6 秒，魚和時間照常走。','每竿提示一次轉向。若魚隨機游動，則提示當下方向。']},
+    patrol: {label:'巡山', names:['接住','認路'], key:'workSkill', second:'route',
+      hints:['完整巡山失手時，救回原本會掉的普通木材或礦石。','完整巡山可預覽深林事件，改走一次岔路。']}
+  },
+  restore(s) {
+    const prefs = {};
+    for (const job of Object.keys(this.jobs)) {
+      const id = s.workPrefs?.[job];
+      if (typeof id==='string' && Dogs.owned(s,id) && DOG_BY_ID[id].trigger===job) prefs[job]=id;
+    }
+    if (Object.keys(prefs).length) s.workPrefs=prefs; else delete s.workPrefs;
+    for (const d of s.dogs) {
+      const spec = this.jobs[DOG_BY_ID[d.id].trigger];
+      for (const k of ['fieldSkill','workSkill']) if (k!==spec.key || d[k]!==spec.second) delete d[k];
+    }
+  },
+  info(s,id) {
+    const dog = Dogs.owned(s,id);
+    if (!dog || !DOG_BY_ID[id]) return null;
+    const job = DOG_BY_ID[id].trigger, spec = this.jobs[job];
+    const {stage} = Dogs.growth(dog);
+    const active = stage >= 1 && s.party.includes(id);
+    const second = stage >= 2 && dog[spec.key] === spec.second;
+    const pal = active && stage>=3 && Pals.partner(s,dog);
+    return {dog,job,spec,stage,active,second,scout:job==='farm' && second,pal,name:spec.names[+second]};
+  },
+  pick(s,job) {
+    const choices = (s.party || []).filter(id=>DOG_BY_ID[id]?.trigger===job).map(id=>this.info(s,id)).filter(x=>x?.active);
+    return choices.find(x=>x.dog.id===s.workPrefs?.[job]) || choices.find(x=>x.pal) || choices[0] || null;
+  },
+  toggle(s,id) {
+    const x=this.info(s,id);
+    if (!x || x.stage<2) return false;
+    if (x.second) delete x.dog[x.spec.key]; else x.dog[x.spec.key]=x.spec.second;
+    return true;
+  },
+  prefer(s,id) {
+    const x=this.info(s,id);
+    if (!x || x.stage<1) return;
+    const prefs=s.workPrefs ||= {};
+    if (prefs[x.job]===id) delete prefs[x.job]; else prefs[x.job]=id;
+  }
+};
+const FieldSkill = {
+  id: 'shiba_sakura',
+  restore(d) {
+    const m = d.fieldPair;
+    if (!m || typeof m.with !== 'string' || !Object.hasOwn(DOG_BY_ID,m.with) || m.with === d.id ||
+        !Array.isArray(m.day) || m.day.length !== 3 || !m.day.every(n => Number.isSafeInteger(n) && n > 0)) delete d.fieldPair;
+  },
+  info(s) {
+    return WorkSkill.pick(s,'farm') || WorkSkill.info(s,this.id);
+  },
+  toggle(s) {
+    return WorkSkill.toggle(s,this.info(s)?.dog.id);
+  },
+  note(s, skill) {
+    Pals.cooperate(s,skill);
+    if (!skill?.pal) return;
+    for (const [id, other] of [[skill.dog.id, skill.pal], [skill.pal, skill.dog.id]]) {
+      const d = Dogs.owned(s, id);
+      if (d && !d.fieldPair) d.fieldPair = { with: other, day: [s.year, s.month, s.day] };
+    }
+  },
+  // 只更動副本，明早沿用當前值日配置，不抽蟲害和促長，不預先收割。
+  predict(s, list, second) {
+    const copy = { ...s, farm: s.farm.map(t => ({ ...t })) };
+    Farming.tend(copy, list);
+    Farming.nightly(copy, true);
+    const first = Farming.sown(s).filter(i => copy.farm[i].state === 'ready');
+    if (!second) return { first };
+    Farming.help(copy, true);
+    const remaining = Farming.sown(copy);
+    Farming.nightly(copy, true);
+    return { first, second: remaining.filter(i => copy.farm[i].state === 'ready') };
+  },
+  priority(s, i) {
+    const t = s.farm[i];
+    if (t.bug) return 0;
+    const boost = Farming.boost(s, i), factor = TOOLS.hoe.growth[s.tools.hoe - 1];
+    const ripe = growth => t.growth + (growth + boost) * factor >= Farming.need(t.crop);
+    return !ripe(FARM.NORMAL_GROWTH) && ripe(FARM.FARMED_GROWTH) ? 1 : 2;
+  },
+  preview(s, skill) {
+    const list = Farming.tendTargets(s, TOOLS.hoe.cap[s.tools.hoe - 1], skill);
+    if (!skill.scout) {
+      const rest = Farming.sown(s).filter(i => !s.farm[i].farmed && !list.includes(i));
+      const urgent = skill.pal ? rest.sort((a,b) => this.priority(s,a) - this.priority(s,b))[0] : undefined;
+      return { list, urgent, marks: Number.isInteger(urgent) ? [urgent] : [] };
+    }
+    const before = this.predict(s, [], skill.pal), after = this.predict(s, list, skill.pal);
+    return { list, before, after, marks: after.first.filter(i => !before.first.includes(i)) };
+  }
+};
+
 const Farming = {
   indices(s, st) { return s.farm.map((t, i) => t.state === st ? i : -1).filter(i => i >= 0); },
   empty(s) { return this.indices(s, 'empty'); },
@@ -32,9 +133,13 @@ const Farming = {
   },
   // 務農（耕田→澆水→捉蟲）：清除蟲害並標記今天已照顧
   // 本次務農實際處理的田：受農具等級限制，優先處理還沒照顧過的
-  tendTargets(s, cap) {
+  tendTargets(s, cap, skill = FieldSkill.info(s)) {
     const all = this.sown(s);
-    return all.filter(i => !s.farm[i].farmed).concat(all.filter(i => s.farm[i].farmed)).slice(0, cap);
+    const todo = all.filter(i => !s.farm[i].farmed);
+    if (skill?.active && !skill.scout && todo.length > cap) {
+      todo.sort((a,b) => FieldSkill.priority(s,a) - FieldSkill.priority(s,b));
+    }
+    return todo.concat(all.filter(i => s.farm[i].farmed)).slice(0, cap);
   },
   tend(s, list) {
     list.forEach(i => { s.farm[i].bug = false; s.farm[i].farmed = true; });
@@ -42,10 +147,11 @@ const Farming = {
   },
   // 值日小狗的早晨：各自照顧幾塊田（澆水＋捉蟲，等於玩家務農一次），有蟲害的先顧。睡覺換日後呼叫一次
   // 結果留在 s.help = { day, by: [[小狗id, 塊數, 捉到幾隻蟲]], left: 還沒照顧的塊數 }，給早上的提示和田邊的動作用
-  help(s) {
+  help(s, preview = false) {
     const todo = this.sown(s).filter(i => !s.farm[i].farmed).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
     for (const id of Dogs.helpers(s)) {
       const list = todo.splice(0, Dogs.helpPlots(s, id)); if (!list.length) break;
+      if (!preview) Dogs.together(s, id);
       const bugs = list.filter(i => s.farm[i].bug).length; this.tend(s, list); by.push([id, list.length, bugs]);
     }
     s.help = { day: `${s.year}-${s.month}-${s.day}`, by, left: todo.length };
@@ -80,14 +186,14 @@ const Farming = {
     return { tended: n(FARM.FARMED_GROWTH), idle: n(FARM.NORMAL_GROWTH) };
   },
   // 睡覺時結算成長
-  nightly(s) {
+  nightly(s, preview = false) {
     const bonus = Dogs.partyStats(s);
     const near = s.farm.map((t, i) => t.state === 'sown' ? this.boost(s, i) : 0);
     s.farm.forEach((t, i) => {
       if (t.state === 'ready' && this.growing(s, i)) t.fat = (t.fat || 0) + 1;
       if (t.state !== 'sown') return;
-      if (!t.farmed && !t.bug && !CROPS[t.crop].noBug && Math.random() < FARM.BUG_CHANCE * (1 - bonus.pest)) t.bug = true;
-      const early = !t.cut && !t.firstNight && !t.growth && !t.bug && Math.random() < bonus.grow;
+      if (!preview && !t.farmed && !t.bug && !CROPS[t.crop].noBug && Math.random() < FARM.BUG_CHANCE * (1 - bonus.pest)) t.bug = true;
+      const early = !preview && !t.cut && !t.firstNight && !t.growth && !t.bug && Math.random() < bonus.grow;
       t.firstNight = true;
       if (!t.bug) t.growth += (early ? 2 : 1) * ((t.farmed ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
       t.farmed = false;

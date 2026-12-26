@@ -843,12 +843,46 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 農田：木框、圍籬、標籤、稻草人和碰撞都依階數（FIELD.steps）重建；田塊與作物只增加、不移動
   let fenceMat = null;      // 農田、牧草地的柵欄共用
   const field = { level: -1, own: null, rect: null, cx: F.x, cz: F.z, hx: 0, hz: 0, crow: null };
+  // 東側田埂不隨擴建移位。木枝接在農田場景上，不建立碰撞區或占用田格。
+  function buildTwigs(group, east) {
+    const root = new THREE.Group();
+    root.name = 'shiba-twigs';
+    root.userData.keep = true; // 初次建圖時尚未解鎖，保留後續會顯示的木枝與配件。
+    root.position.set(east + 0.18, 0, F.z - 1.35);
+    group.add(root);
+    const wood = mat(0x955328), red = mat(0xe6493e);
+    function part(geo, material, x, y, z, lean) {
+      const mesh = new THREE.Mesh(geo,material);
+      mesh.position.set(x,y,z); mesh.rotation.z = lean;
+      root.add(mesh); return mesh;
+    }
+    part(new THREE.CylinderGeometry(.052,.08,1.22,7),wood,0,.59,0,-.12);
+    part(new THREE.CylinderGeometry(.026,.055,.4,6),wood,-.07,.91,0,.58);
+    const short = part(new THREE.CylinderGeometry(.05,.074,.83,7),wood,0,.4,.45,.16);
+    const stone = part(new THREE.DodecahedronGeometry(.24),mat(0xfff4df),.12,.105,.1,0);
+    stone.scale.set(1,.6,.88);
+    const knot = part(new THREE.SphereGeometry(.115,8,6),red,.035,.87,0,0);
+    const ribbon = part(new THREE.BoxGeometry(.48,.15,.065),red,.27,.815,0,-.25);
+    field.twigs = {root,short,stone,knot,ribbon};
+    syncTwigs();
+  }
+  function syncTwigs() {
+    const parts = field.twigs;
+    if (!parts) return;
+    const dog = Game.s && Dogs.owned(Game.s,TwigStory.id);
+    const story = dog && TwigStory.status(dog);
+    parts.root.visible = !!story && (story.done > 0 || story.stage >= 4);
+    parts.short.visible = story?.done === 3;
+    parts.stone.visible = story?.decor === 1;
+    parts.knot.visible = parts.ribbon.visible = story?.decor === 0;
+  }
   const plotPos = ([c, r]) => [F.x + (c - (F.cols - 1) / 2) * F.tile, F.z + (r - (F.rows - 1) / 2) * F.tile];
   function buildField(A, level) {
     if (level === field.level) return;
     const T = F.tile, [cols, rows] = FIELD.steps[level], w = cols * T + 0.5, d = rows * T + 0.5, east = F.x + fieldHalf.x, north = F.z - fieldHalf.z, cx = east - w / 2, cz = north + d / 2;
     if (field.own) { field.own.parent.remove(field.own); field.own.traverse(o => { if (o.geometry && !o.isSprite && o.geometry !== shadowPlane) o.geometry.dispose(); }); }
     const g = field.own = new THREE.Group(); g.userData.field = true;
+    buildTwigs(g,east);
     const first = field.level < 0; Object.assign(field, { level, cx, cz, hx: w / 2, hz: d / 2 });
     const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), mat(0x9a6b3f)));
     frame.position.set(cx, 0.09, cz); g.add(frame); tiled(frame, 'farm_bed_frame', 3, 0xb4dcff);
@@ -2196,6 +2230,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     });
   }
   function syncFarm(farm, only) {              // only：只更新這一塊（滑動收成、播種時）
+    if (only == null) syncTwigs();
     if (areas.farm) buildField(areas.farm, FIELD.level(farm.length));      // 擴建、讀檔、重新開始時換成對應大小
     for (let i = farm.length; i < cropSprites.length; i++) {
       cropSprites[i].visible = false;
@@ -2641,7 +2676,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
-    get farmTiles() { return farmTiles; }, fieldDist,
+    get farmTiles() { return farmTiles; }, fieldDist, syncTwigs,
     setHouse,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
     stop() { stopped = true; } };

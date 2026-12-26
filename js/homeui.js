@@ -343,7 +343,7 @@ const HomeUI = (() => {
     stay, pose, say, walk, slide, claim, release, cell, lane, ball, mid, others, eat: it => eatAt(it), beside: (a, it) => nearest(it), free: usable, nameOf: it => HOME_ITEMS[it.kind].name, hero: () => S.hero,
     emo: (code, sec = 1.7) => { cur.emo = { code, sec, t: cur.t }; }, faceTo: (a, it) => { const [x, y] = mid(it); turn(a, x - a.x, y - a.y); }, facePoint: (a, x, y) => turn(a, x - a.x, y - a.y),
     bedFor: a => { const L = usable('sleep', a), own = L.find(i => i.id === a.bed); return own || L.filter(i => !S.dogs.some(d => d.bed === i.id)).sort((p, q) => Math.hypot(p.x + 1 - a.x, p.y + 1 - a.y) - Math.hypot(q.x + 1 - a.x, q.y + 1 - a.y))[0] || null; },      // 自己的優先，不睡別隻的
-    buddy: a => { const L = others(a).filter(d => !d.moving && !d.meal && !d.rest && !(S.ball && S.ball.by === d)), P = L.filter(d => S.real.pals(a.id, d.id)); return P[0] || L[Math.floor(a.t / 20) % L.length] || null; }, pals: (a, b) => S.real.pals(a.id, b.id), night: () => S.real.night()
+    buddy: a => { const L = others(a).filter(d => !d.moving && !d.meal && !d.rest && !(S.ball && S.ball.by === d)), P = L.filter(d => S.real.pals(a.id, d.id)); const d=Dogs.owned(Game.s,a.id); P.sort((x,y)=>Pals.rank(d,y.id)-Pals.rank(d,x.id)); return P[0] || L[Math.floor(a.t / 20) % L.length] || null; }, pals: (a, b) => S.real.pals(a.id, b.id), night: () => S.real.night()
   });
   // 依入住名單更新房間裡的小狗：留下的照舊，新來的從門口走進來，搬走的清掉預約
   function sync(first = false) {

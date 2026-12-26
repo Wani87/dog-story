@@ -149,6 +149,11 @@ const Game = (() => {
     { const p = state.flags.pendingDog; delete state.flags.pendingDog; if (p && p.id && !Dogs.owned(state, p.id)) Dogs.addDog(state, p.id, p.extras); }      // 登場畫面還沒看完就關掉遊戲的小狗
     sortStrays();
     Dogs.fixParty(state);
+    state.dogs.forEach(d => Dogs.restoreDays(d)); // 舊檔從零開始，不從相遇日期推測。
+    state.dogs.forEach(d => FieldSkill.restore(d));
+    WorkSkill.restore(state);
+    Pals.restore(state);
+    state.dogs.forEach(d => TwigStory.restore(d));
     if (state.helpers && !Array.isArray(state.helpers)) state.helpers = null;
     if (!state.trail || typeof state.trail !== 'object') state.trail = {};
     if (!data.found && state.dogs.length) { state.found = {}; for (const k in MATERIALS) state.found[k] = 1; state.metSince = [state.year, state.month, state.day]; }      // 更新前的存檔：材料當作都找過；以前沒有記相遇日期，之後的紀念日從這天算

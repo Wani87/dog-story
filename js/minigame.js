@@ -10,8 +10,8 @@ const Fishing = {
     return pool[pool.length - 1];
   },
   // 小遊戲參數：判定框寬度與魚速。guide＝隊伍裡會提醒的釣魚犬 id（沒有就是 null）
-  params(fish, bonus, guide = null) {
-    return { fish, boxWidth: Math.min(0.35, FISHING.BOX_BASE + (bonus.fishBox || 0)),
+  params(fish, bonus, guide = null, skill = null) {
+    return { fish, skill, boxWidth: Math.min(0.35, FISHING.BOX_BASE + (bonus.fishBox || 0)),
              slow: (bonus.slow || 0) * (fish.rarity === 3 ? .5 : 1), line: bonus.line || 0, speed: RARITY[fish.rarity].speed, swim: fish.swim || 'calm', stages: fish.fight || null, guide };
   },
   // 隊伍裡最會釣魚的小狗；沒有會釣魚的就是 null
@@ -29,6 +29,20 @@ const Fishing = {
   },
   // 現在是哪一種游法：三段搏鬥照進度換（比賽照時間換），其他魚從頭到尾一種
   styleOf(st) { return st.p.stages ? st.p.stages[st.stage] : st.p.swim || 'calm'; },
+  // 聽水只用一次。衝刺與裝死提早決定原本的目的地，到起跳時沿用，不重抽。
+  destination(st, id) {
+    const x = id === 'dash' ? .5 + (st.fish < .5 ? 1 : -1) * st.rnd() * .44 : .06 + st.rnd() * .88;
+    const far = SWIM[id].far;
+    const to = Math.abs(x-st.fish)<far ? st.fish+(st.fish<.5?far:-far) : x;
+    return Math.max(.04,Math.min(.96,to));
+  },
+  signal(st, direction, seconds, trend = false) {
+    if (!direction) return;
+    if (st.listened) st.p.assisted=true;
+    st.listened = true; st.lastDirection=Math.sign(direction);
+    st.notice = (trend ? '聽水 · 正往' : '聽水 · 即將往') + (direction<0 ? '左 ←' : '右 →');
+    st.noticeUntil = st.time + seconds;
+  },
   // 魚怎麼動。會改 st.fish、st.target（往哪邊）、st.cue（'shake' 抖一抖）、st.hidden（消失中）、st.warned（釣魚犬這一刻叫了）
   swim(st, dt) {
     const id = this.styleOf(st), W = SWIM[id], r = st.rnd, k = st.p.stages && !st.p.timed ? st.p.fish.pace || 1 : W.pace ? W.pace[st.p.fish.rarity] : 1, among = a => (a[0] + r() * (a[1] - a[0]));
@@ -38,28 +52,37 @@ const Fishing = {
       if (id === 'sway') { const x = Math.max(-1, Math.min(1, (st.fish - 0.5) / W.wide)); st.m.a = Math.asin(x); if (r() < 0.5) st.m.a = Math.PI - st.m.a; st.m.w = 1; }
     }
     const m = st.m;
+    const listen = !st.p.timed && st.p.skill?.second && (!st.listened || (st.p.skill.pal && !st.p.assisted && st.time>=st.noticeUntil));
+    const rate = k * (1-(st.p.slow || 0));
     if (id === 'calm' || id === 'blink') {      // 隨機亂游（改版前的游法）；閃爍只是多了消失
       const f = id === 'blink' ? k : 1;
       st.retarget -= dt * f;
       if (st.retarget <= 0) { st.target = r(); st.retarget = 0.5 + r() * 0.9; }
       st.fish += (st.target - st.fish) * Math.min(1, dt * f * (st.p.stages ? RARITY[1].speed : st.p.speed));
       if (id === 'blink') { m.t -= dt; if (m.t <= 0) { st.hidden = !st.hidden; m.t = st.hidden ? W.hide : among(W.show); } }
+      if (listen && !st.hidden && Math.sign(st.target-st.fish)!==st.lastDirection) this.signal(st,st.target-st.fish,Math.min(.8,st.retarget/rate),true);
     } else if (id === 'sway') {
       const s0 = Math.sin(m.a) > 0; m.a += dt * k * Math.PI * 2 / W.turn; if (Math.sin(m.a) > 0 !== s0) m.w = among(W.vary);      // 每次游過中間，這一趟的寬度略有不同
       const x = 0.5 + Math.sin(m.a) * W.wide * m.w, d = x - st.fish, max = dt * 3;      // 換游法時慢慢接上，不跳
       st.fish += Math.max(-max, Math.min(max, d)); st.target = Math.cos(m.a) > 0 ? 1 : 0;
+      const untilTurn = ((Math.PI/2 - m.a) % Math.PI + Math.PI) % Math.PI * W.turn / (2*Math.PI*rate);
+      if (listen && untilTurn <= .8 && (st.target ? -1 : 1)!==st.lastDirection) this.signal(st,st.target ? -1 : 1,untilTurn);
     } else {      // 衝刺、裝死：停 →（衝刺會抖）→ 一口氣移到別處
       if (m.at === 'go') {
         const d = st.target - st.fish, v = W.speed * k * dt; if (Math.abs(d) <= v) { st.fish = st.target; m.at = 'rest'; if (m.hops > 0) { m.hops--; m.t = W.gap; } else { m.t = among(W.rest); m.told = false; m.hops = 0; } } else st.fish += Math.sign(d) * v;
       } else {
         m.t -= dt * k;
+        if (listen && m.planned==null && m.t <= .8*rate) {
+          m.planned = this.destination(st,id);
+          if(Math.sign(m.planned-st.fish)!==st.lastDirection) this.signal(st,m.planned-st.fish,m.t/rate);
+        }
         const lead = id === 'dash' ? W.shake : W.warn;
         if (m.t <= lead && !m.told) { m.told = true; if (st.p.guide) st.warned = true; if (id === 'dash') st.cue = 'shake'; }
         if (m.t <= 0) {
-          let x = st.fish; if (id === 'dash') { const room = 0.5 - 0.06; x = st.fish < 0.5 ? 0.5 + r() * room : 0.5 - r() * room; } else x = 0.06 + r() * 0.88;
-          if (Math.abs(x - st.fish) < W.far) x = st.fish + (st.fish < 0.5 ? 1 : -1) * W.far;
+          const x = m.planned ?? this.destination(st,id);
+          delete m.planned;
           if (id === 'still' && !m.hopping) m.hops = Math.floor(r() * W.hops);
-          st.target = Math.max(0.04, Math.min(0.96, x)); st.cue = null; m.at = 'go'; m.hopping = m.hops > 0;
+          st.target = x; st.cue = null; m.at = 'go'; m.hopping = m.hops > 0;
         }
       }
     }
@@ -80,7 +103,20 @@ const Fishing = {
       if (st.time >= p.timed) st.result = 'end';
       return st;
     }
-    st.progress += (inside && !input.idle ? FISHING.GAIN * (SWIM[st.style].gain || 1) : -FISHING.LOSS * (input.idle ? 1 : 1 - (p.line || 0))) * dt;
+    if (inside && !input.idle) st.progress += FISHING.GAIN * (SWIM[st.style].gain || 1) * dt;
+    else {
+      const floor = p.stages ? st.stage / p.stages.length : 0;
+      if (p.skill && !p.skill.second && !st.guardUntil && st.progress > floor) {
+        st.guardUntil = st.time - dt + .6;
+        st.notice = '穩住！暫停流失'; st.noticeUntil = st.guardUntil;
+      }
+      const lossTime = st.guardUntil ? Math.max(0,Math.min(dt,st.time-st.guardUntil)) : dt;
+      st.progress -= FISHING.LOSS * (input.idle ? 1 : 1 - (p.line || 0)) * lossTime;
+    }
+    if (p.skill?.pal && st.guardUntil>st.time && !st.hidden) {
+      p.assisted=true;
+      st.notice=inside?'穩住 · 已在框內':st.fish<st.box?'穩住 · ← 魚在左側':'穩住 · 魚在右側 →';
+    }
     if (p.stages) {      // 過了的段落不會掉回去
       const n = p.stages.length; while (st.stage < n - 1 && st.progress >= (st.stage + 1) / n) st.stage++;
       if (st.stage) st.progress = Math.max(st.progress, st.stage / n);
@@ -154,6 +190,7 @@ const FishGame = (() => {
         if (timed) t = st.on ? `還有 ${Math.ceil(timed - st.time)} 秒　讓魚留在框裡越久越高分` : '移動木框就開始';
         else if (P.stages) t = `三段搏鬥　第 ${st.stage + 1} 段${known ? '：' + W.name : ''}　還有 ${Math.max(0, Math.ceil(FISHING.TIME_LIMIT - st.time))} 秒`;
         else t = known ? `${W.name}：${W.tip}` : '第一次遇到，看看牠怎麼游';
+        if (!timed && !st.hidden && st.time < st.noticeUntil) t = DOG_BY_ID[P.assisted ? P.skill.pal : P.skill.dog.id].name + ' · ' + st.notice;
         if (t !== said) tip.textContent = said = t;
       };
       let barkT = 0; const bark = () => { Sound.play('bark'); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
