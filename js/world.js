@@ -18,6 +18,8 @@ const World = (() => {
   const CAM_DIST = 30;
   let viewSize = 19;
   let area = 'farm';          // farm | forest | village
+  let elderTree = null;       // 千年巨木：主角走到後面時變半透明
+  let shoalMat = null;        // 森林岸邊的淺水，顏色跟著季節
   let shadowDirty = true; const shadowFocus = V3(0, 0, 0);
   const focus = V3(0, 0, 0);  // 鏡頭看的位置（跟著主角平滑移動）
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -179,12 +181,12 @@ const World = (() => {
       if (!m.tints[i]) m.tints[i] = autoTint(m.codes[i], m.target[i]).map(v => v * m.k);
       m.mat.map = t; m.mat.color.setRGB(...m.tints[i]); m.mat.needsUpdate = true;
     });
-    seasonSprites.forEach(o => { o.sp.material.map = Assets.get(o.codes[i]).texture; o.sp.material.needsUpdate = true; });
+    seasonSprites.forEach(o => { const sh = Assets.get(o.codes[i]); if (!sh) return; o.sp.material.map = sh.texture; o.sp.material.needsUpdate = true; });      // 巨木的冬季圖在 f3 包，載好會再呼叫一次
     wintersOff.forEach(sp => { sp.visible = i !== 3; });
     decals.forEach(d => { if (d.only !== undefined) d.m.visible = d.only === i; else if (d.noWinter) d.m.visible = i !== 3; });
   }
   // 場景小物：有圖才放。r＝碰撞半徑（0＝可以走過去）；位置已被佔用就不放（例如套用了自訂佈局）
-  const NO_WINTER = ['deco_flowers', 'river_iris', 'river_lilypad', 'deco_mushroom', 'deco_grass_tall', 'farm_sunflower_row', 'farm_lavender_row', 'farm_duck', 'farm_chicks', 'farm_lamb', 'farm_dog_pool', 'farm_watering_can', 'farm_clothesline'].filter(c => !Art.have(c + '_winter'));
+  const NO_WINTER = ['forest_bluebell', 'forest_mushroom_big', 'deco_flowers', 'river_iris', 'river_lilypad', 'deco_mushroom', 'deco_grass_tall', 'farm_sunflower_row', 'farm_lavender_row', 'farm_duck', 'farm_chicks', 'farm_lamb', 'farm_dog_pool', 'farm_watering_can', 'farm_clothesline'].filter(c => !Art.have(c + '_winter'));
   function prop(name, code, x, z, width, r = 0, mirror = false, force = false) {
     const A = areas[name], four = code === 'town_tree' ? S4('town_tree_') : null;
     if (four ? !four.every(c => Assets.get(c)) : !Assets.get(code)) return null;
@@ -527,7 +529,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   let winterOn = false;
   function applyWinter(on) {
     winterOn = on;
-    winterArt.forEach(w => { const sh = on && Assets.get(w.code + '_winter'), t = sh ? (w.mirror ? mirrorTex(sh.texture) : sh.texture) : w.base; if (w.m.map !== t) { w.m.map = t; w.m.needsUpdate = true; } });
+    winterArt.forEach(w => { const sh = on && Assets.get(w.code + '_winter'), t = sh ? w.tile ? tileTex(w.code + '_winter') : (w.mirror ? mirrorTex(sh.texture) : sh.texture) : w.base; if (w.m.map !== t) { w.m.map = t; w.m.needsUpdate = true; } });
     const ha = World._houseArt; if (ha) { const pick = (c, d) => { const sh = on && Assets.get(c); return sh ? (ha.mirror ? mirrorTex(sh.texture) : sh.texture) : d; }; ha.dayNow = pick((ha.code || 'farm_house') + '_winter', ha.day); ha.nightNow = pick((ha.code || 'farm_house') + '_night_winter', ha.night); }
   }
   // 住宅升級後，牧場上的小屋換成新外觀。圖另外打包，住進去才載入；還沒有圖就維持原本的小屋。只換圖和大小，碰撞、門口、玩家排的佈局都不動
@@ -662,7 +664,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   function artSprite(code, x, z, width, parent, mirror) {
     const sh = Assets.get(code); if (!sh) return null;
-    const own = mobileFarmArt.test(code) || /^(farm_house|farm_doghouse|forest_dock|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
+    const own = mobileFarmArt.test(code) || /^(farm_house|farm_doghouse|forest_dock|forest_elder|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
     const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), litGroup(code), isGlow(code));
     if (FARM_ART[code] && (own || !spriteMats[key])) slant(material);
     if (!own) spriteMats[key] = material;
@@ -673,14 +675,14 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const k = 1.4;                       // 同角色：沿攝影機方向推前，避免被地面切到
     sp.position.set(x + k, 0.95 * k, z + k);
     // 場景物件預設投影。低矮擺設的圖也包含俯視可見的頂面，縮短投影以貼近底座。
-    if (code !== 'waterfall_splash' && code !== 'waterfall_mist') {
+    if (code !== 'waterfall_splash' && code !== 'waterfall_mist' && !/^forest_(vines|bridge|step_stone)/.test(code)) {
       let heightScale = 1;
       if (/^(forest_dock|river_lilypad|river_boat|village_stage)/.test(code)) heightScale = 0.38;
       else if (/^farm_(duck|dog_pool)/.test(code)) heightScale = 0.3;
       else if (/^(deco_rock|deco_log|deco_grass|deco_flowers|river_stones|river_driftwood|town_flowerbed|farm_dog_bowl|farm_(gazebo|barn|water_trough|pond_bench|firewood|hay_bale|apple_crates|picnic_set|lavender_row|sunflower_row|dog_tunnel|hay_cart|wheelbarrow))/.test(code)) heightScale = 0.65;
       // 房屋和攤位的基座有透視深度，讓影子起點落在屋簷下。
       const inset = /^(house_|farm_house|farm_doghouse|deco_cabin|stall_)/.test(code) ? 0.12 : 0.035;
-      if (/^(deco_(rock|grass|log|flowers|bush|stump|mushroom)|river_(bush|fern|reeds|stones)|town_tree)/.test(code)) {
+      if (/^(deco_(rock|grass|log|flowers|bush|stump|mushroom)|river_(bush|fern|reeds|stones)|town_tree|forest_elder|forest_bluebell)/.test(code)) {
         sp.userData.staticShadow = heightScale;
       } else addSunShadow(sp, { heightScale, inset });
     }
@@ -981,116 +983,138 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
   }
+  // 地形和擺設的位置在 js/forest_map.js。高地走不上去，主角永遠在 y＝0；高處的東西只是把立牌往上移
   function buildForestArea() {
-    const o = FO, w2 = L.forest.w / 2, A = newArea('forest', [o.x - w2, o.x + w2, o.z - 20.5, o.z + 25]);
-    const CZ = o.z - 21.2, CH = 6.4;                                     // 岩壁正面的位置與高度
-    shadowInk.uniforms.cliffEdge.value = CZ;
+    const o = FO, M = FOREST_MAP, w2 = L.forest.w / 2, A = newArea('forest', [o.x - w2, o.x + w2, o.z - 20.5, o.z + 25]);
+    const CZ = o.z - 21.2, CH = M.low.h, UZ = o.z - 31, UH = CH + M.high.h;      // 下層、上層瀑布的岩壁位置與高度
+    shadowInk.uniforms.cliffEdge.value = 1e6;                                     // 崖邊的東西改成個別不畫影子（staticShadow＝0）
     forestGrassMat = mat(0x3f8a47);
     bigGround(o.x, o.z, forestGrassMat, GRASS4, GRASS_TINT, 0.94);
+    const W = pts => pts.map(([x, z]) => V3(o.x + x, 0, o.z + z)), curveOf = pts => new THREE.CatmullRomCurve3(W(pts), false, 'centripetal');
 
-    // ---- 北邊岩壁：有起伏的石牆，上面是長滿樹的高地（往兩側與後方一直延伸，看不到盡頭）----
-    const crest = x => 0.55 + clamp((Math.abs(x) - 2.8) / 3, 0, 1) * (0.45 * noise(x * 0.48, 19) + 0.22 * noise(x * 1.18, 7));
-    const cg = new THREE.PlaneGeometry(200, CH, 104, 7), cp = cg.attributes.position, cuv = cg.attributes.uv;
-    for (let i = 0; i < cp.count; i++) {
-      const x = cp.getX(i), y = cp.getY(i) + CH / 2, bulge = 0.75 * noise(x * 0.33, y * 0.5) + 0.35 * noise(x * 0.9 + 9, y * 0.9), slope = (1 - y / CH) * 0.9, calm = clamp(Math.abs(x) / 4 - 0.7, 0, 1);
-      const crown = clamp((y / CH - 0.69) / 0.31, 0, 1);
-      cp.setZ(i, THREE.MathUtils.lerp((bulge + slope) * calm, crest(x), crown)); cuv.setXY(i, x / 7, y / 7);
+    // ---- 岩壁與高地：岩壁沿著曲線走，有起伏；高地從崖邊一直鋪到畫面外 ----
+    const plateauMat = mat(0x3f8a47); let plateauReady = false;
+    const cliffMat = mat(0x8b8f8a); cliffMat.vertexColors = true; { const moss = tileTex('forest_cliff_moss'), t = moss || tileTex('forest_cliff'); if (t) { cliffMat.map = t; if (moss) cliffMat.color.setRGB(2.05, 1.85, 1.68); else cliffMat.color.setRGB(1.3, 1.24, 1.16); } if (moss && Art.have('forest_cliff_moss_winter')) winterArt.push({ m: cliffMat, code: 'forest_cliff_moss', tile: true, base: moss }); }
+    function terrace({ pts, h }, y0, seed) {
+      const curve = curveOf(pts), n = Math.ceil(curve.getLength() / 0.8), P = curve.getSpacedPoints(n), NY = 8, pos = [], uv = [], col = [], idx = [], crest = []; let arc = 0;
+      P.forEach((p, i) => {
+        const a = P[Math.max(0, i - 1)], b = P[Math.min(n, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l, rx = p.x - o.x;
+        if (i) arc += p.distanceTo(P[i - 1]);
+        const calm = clamp(Math.abs(rx) / 4 - 0.7, 0, 1), edge = 0.55 + clamp((Math.abs(rx) - 2.8) / 3, 0, 1) * (0.5 * noise(arc * 0.45, 19 + seed) + 0.25 * noise(arc * 1.15, 7 + seed));
+        for (let k = 0; k <= NY; k++) {
+          const v = k / NY, y = v * h, bulge = 0.95 * noise(arc * 0.3 + seed, y * 0.5) + 0.4 * noise(arc * 0.85 + 9, y * 0.9 + seed), crown = clamp((v - 0.69) / 0.31, 0, 1), off = THREE.MathUtils.lerp((bulge + (1 - v) * 1.1) * calm, edge, crown);
+          pos.push(p.x + nx * off, y0 + y, p.z + nz * off); uv.push(arc / 7, y / 7 + seed * 0.13); const c = 0.62 + 0.38 * Math.min(1, v * 1.7) + 0.07 * noise(arc * 0.5, y * 0.7 + 3); col.push(c, c, c * (0.97 + v * 0.03));
+          if (i && k) { const q = (i - 1) * (NY + 1) + k - 1, r = q + NY + 1; idx.push(q, r, q + 1, q + 1, r, r + 1); }
+        }
+        crest.push([p.x + nx * edge, p.z + nz * edge, p.x, p.z]);
+      });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, cliffMat); cliffMat.side = THREE.DoubleSide; m.receiveShadow = true; scene.add(m);
+      // 高地
+      const gp = [], gc = [], gi = [], back = o.z - 110, NZ = 30;
+      crest.forEach(([x, z], i) => { for (let k = 0; k <= NZ; k++) { const q = (k / NZ) ** 1.7, zz = z + (back - z) * q, v = (0.97 + 0.05 * noise(x * 0.085, zz * 0.085)) * (k ? 1 : 1.1); gp.push(x, y0 + h, zz); gc.push(v, v, v); if (i && k) { const a = (i - 1) * (NZ + 1) + k - 1, b = a + NZ + 1; gi.push(a, b, a + 1, a + 1, b, b + 1); } } });
+      const pg = new THREE.BufferGeometry(), up = new Float32Array(gp.length); for (let i = 1; i < up.length; i += 3) up[i] = 1;
+      pg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); pg.setAttribute('normal', new THREE.BufferAttribute(up, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3)); pg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gp.length / 3 * 2), 2)); pg.setIndex(gi);
+      plateauMat.vertexColors = true; plateauMat.side = THREE.DoubleSide; const pm = new THREE.Mesh(pg, plateauMat); pm.receiveShadow = true; scene.add(pm);
+      if (!seasonal(pm, GRASS4, 7, GRASS_TINT, y0 ? 1.04 : 0.98)) tiled(pm, GRASS4[0], 7, 0xc8c8c8); if (!plateauReady) { breakTiling(plateauMat); plateauReady = true; }
+      // 某個 x 的崖邊在哪裡（z 比它小就是在岩壁裡或高地上）
+      const at = x => { let i = P.findIndex(p => p.x >= x); if (i < 1) i = i ? n : 1; const a = P[i - 1], b = P[i]; return a.z + (b.z - a.z) * clamp((x - a.x) / (b.x - a.x || 1), 0, 1); };
+      return { P, crest, at, y: y0 + h };
     }
-    cg.computeVertexNormals();
-    const cliff = new THREE.Mesh(cg, mat(0x8b8f8a)); cliff.position.set(o.x, CH / 2, CZ); cliff.receiveShadow = true; scene.add(cliff);
-    { const t = tileTex('forest_cliff'); if (t) { cliff.material.map = t; cliff.material.color.set(0xd6d0c8); } }
-    // 草皮前緣與岩壁共用相同分段與座標，水道中央保留原來的翻水位置。
-    const plateau = bigGround(o.x, CZ - 100, mat(0x3f8a47), GRASS4, GRASS_TINT, 0.94, CH, 200);
-    const plateauPos = plateau.geometry.attributes.position;
-    for (let i = plateauPos.count - 105; i < plateauPos.count; i++) {
-      plateauPos.setZ(i, CZ + crest(plateauPos.getX(i) - o.x));
-    }
-    plateauPos.needsUpdate = true;
-    worldUV(plateau, 7);
-    const RC = rng(61);
-    for (let x = -52; x <= 52; x += 1.05) {                               // 崖頂邊緣的灌木與草，遮住生硬的稜線
-      if (Math.abs(x) < 3.2) continue;
-      const q = RC(), px = o.x + x + (RC() - 0.5), pz = CZ - 0.1 - RC() * 0.7, sp = q < 0.45 ? artSprite('river_bush', px, pz, 1.3 + RC() * 0.9, null, q < 0.2) : q < 0.85 ? artSprite('deco_grass_tuft', px, pz, 0.8 + RC() * 0.4, null, q < 0.6) : artSprite('deco_rock', px, pz, 0.8 + RC() * 0.6);
-      if (sp) sp.position.y += CH;
-    }
-    for (let x = -52; x <= 52; x += 3) for (let z = 0; z < 4; z++) {      // 高地上的樹
-      const px = o.x + x + (RC() - 0.5) * 2, pz = CZ - 3 - z * 3 - RC() * 1.6; if (Math.abs(px - o.x) < 3.6) continue;
-      makeTree(A, px, pz, 1 + RC() * 0.45, 0, false, { solid: false, y: CH });
-    }
-    for (let x = -50; x <= 50; x += 2.1) {                               // 岩壁腳下的落石與灌木
-      if (Math.abs(x) < 7.5) continue;
-      const q = RC(), px = o.x + x + (RC() - 0.5) * 1.4, pz = CZ + 1.3 + RC() * 0.6;
-      if (q < 0.55) artSprite(['deco_rock', 'deco_rock_b', 'deco_rock_c'][Math.floor(q * 100) % 3], px, pz, 1.1 + RC() * 1.5, null, q < 0.3) || artSprite('deco_rock', px, pz, 1.4); else if (q < 0.85) artSprite('river_bush', px, pz, 1.4 + RC() * 0.7, null, q < 0.7); else artSprite('river_fern', px, pz, 1.4);
+    const low = terrace(M.low, 0, 0), high = terrace(M.high, CH, 5), near = (T, x, z, d) => T.P.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d);
+    const behind = (x, z, d = 1.6) => z < low.at(x) || near(low, x, z, d);
+    { const p = low.P.filter(q => Math.abs(q.x - o.x) < w2 + 6).map(q => [q.x, q.z]); p.push([o.x + w2 + 6, o.z - 60], [o.x - w2 - 6, o.z - 60]); A.polys.push({ sp: { visible: true, userData: {} }, p, b: [o.x - w2 - 7, o.x + w2 + 7, o.z - 61, o.z + 10] }); }
+    low.P.forEach(p => { if (Math.abs(p.x - o.x) < w2 + 2) A.circles.push({ x: p.x, z: p.z, r: 1.5 }); });
+    const RC = rng(61), raise = (sp, y, flat) => { if (sp) { sp.position.y += y; if (flat) sp.userData.staticShadow = 0; } return sp; };
+    [low, high].forEach((T, ti) => {
+      T.crest.forEach(([x, z, px, pz], i) => {                          // 崖頂邊緣的灌木與草，遮住生硬的稜線
+        if (Math.abs(x - o.x) < 3.6 || Math.abs(x - o.x) > 62 || i % 2) return;
+        const q = RC(), bx = x + (px - x) * 1.4, bz = z + (pz - z) * 1.4;
+        raise(q < 0.4 ? artSprite('river_bush', bx, bz, 1.2 + RC() * 0.9, null, q < 0.2) : q < 0.72 ? artSprite('deco_grass_tuft', bx, bz, 0.8 + RC() * 0.4, null, q < 0.6) : q < 0.86 ? artSprite('river_fern', bx, bz, 1.2 + RC() * 0.4) : artSprite('deco_rock', bx, bz, 0.9 + RC() * 0.8), T.y, true);
+      });
+      T.P.forEach((p, i) => {                                            // 岩壁腳下的落石、蕨類
+        if (Math.abs(p.x - o.x) < (ti ? 4.2 : 7.5) || Math.abs(p.x - o.x) > 56 || i % 2) return;
+        const a = T.P[i - 1] || p, b = T.P[i + 1] || p, l = Math.hypot(b.x - a.x, b.z - a.z) || 1, d = 1.4 + RC() * 0.7, x = p.x - (b.z - a.z) / l * d, z = p.z + (b.x - a.x) / l * d, q = RC(), y = ti ? CH : 0;
+        if (q < 0.5) raise(artSprite(['deco_rock', 'deco_rock_b', 'deco_rock_c'][Math.floor(q * 100) % 3], x, z, 1.1 + RC() * 1.5, null, q < 0.25), y); else if (q < 0.75) raise(artSprite('river_bush', x, z, 1.4 + RC() * 0.7, null, q < 0.62), y); else raise(artSprite('river_fern', x, z, 1.5), y);
+      });
+    });
+    const treeId = (list, r) => { const id = list[Math.floor(r * list.length)]; return TREE_KINDS.some(k => k.id === id && kindOK(k)) ? id : ''; };
+    for (let x = -60; x <= 60; x += 2.5) {                               // 高地上的樹：下層留出崖邊，上層是密林
+      for (let k = 0; k < 4; k++) {
+        const px = o.x + x + (RC() - 0.5) * 2, pz = low.at(px) - 3 - k * 2.5 - RC() * 1.5, q = RC(); if (Math.abs(px - o.x) < 4.4 || pz < high.at(px) + 2.6 || q < 0.22) continue;
+        makeTree(A, px, pz, 0.85 + RC() * 0.35, 0, false, { solid: false, y: CH, id: treeId(['pine', 'pine', 'birch', 'young'], RC()) });
+      }
+      for (let k = 0; k < 4; k++) {
+        const px = o.x + x + (RC() - 0.5) * 2, pz = high.at(px) - 2.8 - k * 2.8 - RC() * 1.6; if (Math.abs(px - o.x) < 3.8) continue;
+        makeTree(A, px, pz, 1 + RC() * 0.45, 0, false, { solid: false, y: UH, id: treeId(['pine', 'pine', 'pine', 'oak'], RC()) });
+      }
     }
 
-    // ---- 水：瀑布潭與溪流（曲線、邊緣不規則，流出畫面外）----
-    const pool = { x: o.x, z: o.z - 15.9, rx: 6.6, rz: 4.5 };
-    const course = [[3.5, -15], [8.5, -14], [13, -9.5], [14.5, -3], [12.6, 4], [14.8, 11], [17.4, 18], [16.8, 26], [19, 36], [18, 52]].map(([x, z]) => V3(o.x + x, 0, o.z + z));
-    const pts = new THREE.CatmullRomCurve3(course, false, 'centripetal').getSpacedPoints(70);
-    const bankMat = mat(0xe3d3a4), waterMat = () => { const m = new THREE.MeshLambertMaterial({ color: 0x4aa8e0 }); waterMats.push(m); return m; };
-    const bk1 = ribbon(course, 3.0, bankMat, { y: 0.02, feather: 0.5, jit: 0.3, order: -7 }), bk2 = blob(pool.x, pool.z, pool.rx + 1.5, pool.rz + 1.4, bankMat, { y: 0.02, feather: 0.16, jit: 0.16, order: -7 });
-    tiled(bk1, 'river_bank', 4, 0xc4c2be); tiled(bk2, 'river_bank', 4, 0xc4c2be);
-    const wm = waterMat(); wm.emissive.setRGB(0.012, 0.05, 0.075); const st = ribbon(course, 1.75, wm, { y: 0.045, feather: 0.22, jit: 0.16, order: -6 }), water = blob(pool.x, pool.z, pool.rx, pool.rz, wm, { y: 0.045, feather: 0.05, jit: 0.1, order: -6 });
-    if (tileTex(WATER_SEASON[0])) { worldUV(st, 5); worldUV(water, 5); wm.userData.tiled = true; }
-    // 空氣牆：水面邊緣有不規則起伏，碰撞比畫面略大一圈，人物踏不進水裡（碼頭用 frees 挖開，釣魚不受影響）
-    A.ells.push({ x: pool.x, z: pool.z, rx: pool.rx + 0.5, rz: pool.rz + 0.4 });
-    pts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: 2.15 }));
+    // ---- 地面明暗：樹林底下暗、空地亮 ----
+    const floorMats = {}, floor = (e, k, a, i) => { const key = k.toFixed(2), m = floorMats[key] || (floorMats[key] = mat(0x3f8a47)), b = blob(o.x + e.x, o.z + e.z, e.rx * 1.3, e.rz * 1.3, m, { y: 0.008, feather: 0.6, jit: 0.3, order: -10, a, seed: i * 3 }); if (!seasonal(b, GRASS4, 7, GRASS_TINT, k)) b.visible = false; };
+    M.groves.forEach((g, i) => floor(g, g.shade, 0.9, i)); M.glades.forEach((g, i) => floor(g, g.k, 0.85, i + 20));
+
+    // ---- 水：瀑布潭、溪流、小池塘、細溪。岸邊有一圈淺水 ----
+    const pool = { x: o.x + M.pool.x, z: o.z + M.pool.z, rx: M.pool.rx, rz: M.pool.rz }, pond = { x: o.x + M.pond.x, z: o.z + M.pond.z, rx: M.pond.rx, rz: M.pond.rz };
+    const course = W(M.river.pts), brook = W(M.brook.pts), pts = curveOf(M.river.pts).getSpacedPoints(80), bpts = curveOf(M.brook.pts).getSpacedPoints(26);
+    const bankMat = mat(0xe3d3a4), wm = new THREE.MeshLambertMaterial({ color: 0x4aa8e0 }), shoal = shoalMat = new THREE.MeshLambertMaterial({ color: 0x67b9cf }); waterMats.push(wm); wm.emissive.setRGB(0.012, 0.05, 0.075);
+    const flows = [];
+    [[course, M.river.w], [brook, M.brook.w]].forEach(([c, w]) => {
+      tiled(ribbon(c, w + (w > 1 ? 1.25 : 0.55), bankMat, { y: 0.02, feather: 0.5, jit: 0.3, order: -8 }), 'river_bank', 4, 0xc4c2be);
+      ribbon(c, w + 0.12, shoal, { y: 0.034, feather: 0.2, jit: 0.16, order: -7 }); flows.push(ribbon(c, w, wm, { y: 0.045, feather: w > 1 ? 0.75 : 0.35, jit: 0.16, order: -6 }));
+    });
+    [[pool, 2], [pond, 5]].forEach(([e, seed]) => {
+      tiled(blob(e.x, e.z, e.rx + 1.3, e.rz + 1.2, bankMat, { y: 0.02, feather: 0.16, jit: 0.16, order: -8, seed }), 'river_bank', 4, 0xc4c2be);
+      blob(e.x, e.z, e.rx + 0.1, e.rz + 0.1, shoal, { y: 0.034, feather: 0.05, jit: 0.12, order: -7, seed }); flows.push(blob(e.x, e.z, e.rx, e.rz, wm, { y: 0.045, feather: 0.16, jit: 0.12, order: -6, seed }));
+    });
+    if (tileTex(WATER_SEASON[0])) { flows.forEach(f => worldUV(f, 5)); wm.userData.tiled = true; }
+    // 空氣牆：水面邊緣有不規則起伏，碰撞比畫面略大一圈，人物踏不進水裡（碼頭、橋、踏石用 frees 挖開，釣魚不受影響）
+    A.ells.push({ x: pool.x, z: pool.z, rx: pool.rx + 0.5, rz: pool.rz + 0.4 }, { x: pond.x, z: pond.z, rx: pond.rx + 0.4, rz: pond.rz + 0.4 });
+    pts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: M.river.w + 0.4 })); bpts.forEach(p => A.circles.push({ x: p.x, z: p.z, r: M.brook.w + 0.25 }));
     A.rects.push({ x: o.x, z: CZ + 1.6, hx: 6.4, hz: 1.6 });       // 瀑布水幕與崖底：整段擋住
-    A.streamPts = pts;
-    const nearStream = (x, z, d = 4.2) => pts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d);
+    const nearStream = (x, z, d = 4.2) => pts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < d * d) || bpts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (d - 1) ** 2);
+    const wet = (x, z, d) => nearStream(x, z, d + M.river.w) || [pool, pond].some(e => ((x - e.x) / (e.rx + d)) ** 2 + ((z - e.z) / (e.rz + d)) ** 2 < 1);
 
-    // ---- 瀑布：從高地的小溪流下來，兩層水幕以不同速度往下流 ----
-    const topW = ribbon([V3(o.x + 2, 0, CZ - 30), V3(o.x - 1.5, 0, CZ - 18), V3(o.x + 0.8, 0, CZ - 8), V3(o.x, 0, CZ - 0.6)], 2.5, wm, { y: CH + 0.03, feather: 0.4, jit: 0.12, order: -4, fade: false });
-    if (wm.userData.tiled) worldUV(topW, 5);
-    // 水流剖面：平的上游 → 圓弧翻過崖邊 → 往下落。水幕和「上游溪水」用同一個剖面疊在一起，溪水往下漸漸淡出，落差處就沒有接縫
-    const prof = [];      // [z, y, 平段進度, 圓弧進度, 落下進度, 累積長度]
-    for (let k = 0; k <= 9; k++) prof.push([CZ - 1.8 + k * 0.27, CH + 0.035, k / 9, 0, 0]);          // 平段要蓋過崖頂草地的邊緣（CZ＋0.55）才能往下彎
-    for (let k = 1; k <= 6; k++) { const a = k / 6 * Math.PI / 2; prof.push([CZ + 0.63 + Math.sin(a) * 0.4, CH + 0.035 - (1 - Math.cos(a)) * 0.5, 1, k / 6, 0]); }
-    for (let k = 1; k <= 14; k++) { const q = k / 14; prof.push([CZ + 1.03 + Math.sin(q * Math.PI / 2) * 0.45, (CH - 0.465) * (1 - q) + 0.05, 1, 1, q]); }
-    prof.forEach((p, k) => { p.push(k ? prof[k - 1][5] + Math.hypot(p[0] - prof[k - 1][0], p[1] - prof[k - 1][1]) : 0); });
-    function fallSheet(material, w0, w1, lift, order, alpha, uv, seed) {
-      const NX = 16, pos = [], al = [], idx = [], uvs = [];
-      prof.forEach((p, k) => { for (let i = 0; i <= NX; i++) {
-        const u = i / NX, x = (u - 0.5) * (w0 + (w1 - w0) * p[4]), edge = 0.15 + 0.08 * noise(p[5] * 0.9 + seed, i < NX / 2 ? 3 : 8);
-        pos.push(o.x + x, p[1] + lift * 0.6, p[0] + lift); uvs.push(...uv(u, o.x + x, p)); al.push(alpha(p) * clamp(Math.min(u, 1 - u) / edge, 0, 1));
-        if (i && k) { const a = (k - 1) * (NX + 1) + i - 1, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-      } });
-      const m = softMesh(pos, al, idx, material, order); m.geometry.attributes.uv.array.set(uvs); m.receiveShadow = false; return m;
+    // ---- 瀑布：兩層，水幕以不同速度往下流 ----
+    // z0：崖面；y0：落到哪個高度；H：落差；wd：上緣寬
+    function waterfall(z0, y0, H, wd, seed) {
+      const top = y0 + H, prof = [];      // [z, y, 平段進度, 圓弧進度, 落下進度, 累積長度]。平的上游 → 圓弧翻過崖邊 → 往下落
+      for (let k = 0; k <= 9; k++) prof.push([z0 - 1.8 + k * 0.27, top + 0.035, k / 9, 0, 0]);          // 平段要蓋過崖頂草地的邊緣（z0＋0.55）才能往下彎
+      for (let k = 1; k <= 6; k++) { const a = k / 6 * Math.PI / 2; prof.push([z0 + 0.63 + Math.sin(a) * 0.4, top + 0.035 - (1 - Math.cos(a)) * 0.5, 1, k / 6, 0]); }
+      for (let k = 1; k <= 14; k++) { const q = k / 14; prof.push([z0 + 1.03 + Math.sin(q * Math.PI / 2) * 0.45, y0 + (H - 0.465) * (1 - q) + 0.05, 1, 1, q]); }
+      prof.forEach((p, k) => { p.push(k ? prof[k - 1][5] + Math.hypot(p[0] - prof[k - 1][0], p[1] - prof[k - 1][1]) : 0); });
+      function sheet(material, w0, w1, lift, order, alpha, uv, sd) {
+        const NX = 16, pos = [], al = [], idx = [], uvs = [];
+        prof.forEach((p, k) => { for (let i = 0; i <= NX; i++) {
+          const u = i / NX, x = (u - 0.5) * (w0 + (w1 - w0) * p[4]), edge = 0.15 + 0.08 * noise(p[5] * 0.9 + sd, i < NX / 2 ? 3 : 8);
+          pos.push(o.x + x, p[1] + lift * 0.6, p[0] + lift); uvs.push(...uv(u, o.x + x, p)); al.push(alpha(p) * clamp(Math.min(u, 1 - u) / edge, 0, 1));
+          if (i && k) { const a = (k - 1) * (NX + 1) + i - 1, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+        } });
+        const m = softMesh(pos, al, idx, material, order); m.geometry.attributes.uv.array.set(uvs); m.receiveShadow = false; return m;
+      }
+      [[0, wd, wd + 1, true, 0.42, 1], [0.08, wd - 0.5, wd + 0.5, false, 0.85, 0.9]].forEach(([lift, w0, w1, soft, v, op], li) => {
+        const art = soft && Assets.get('waterfall_water'), strips = !soft && Assets.get('waterfall_foam'), t = art ? tileTex('waterfall_water').clone() : strips ? tileTex('waterfall_foam').clone() : waterfallTexture(31 + li, soft); if (art || strips) t.needsUpdate = true; if (!soft && Assets.get('waterfall_water')) op = strips ? 0.8 : 0.35;      // 有水幕圖時，上層白條淡一點
+        fallTex.push([t, v]);
+        const m = sheet(new THREE.MeshBasicMaterial({ map: t }), w0, w1, lift, -3 + li, p => clamp((1 - p[4]) / 0.12, 0, 1) * op * (soft ? p[3] : p[4] > 0 ? clamp(p[4] * 4, 0, 1) : 0), (u, x, p) => [u * 1.15 * wd / 5.3 + seed, 0.95 - p[5] / 6.7], li * 9 + seed);
+        m.material.color = TINTS.scene.c;
+      });
+      sheet(wm, wd - 0.3, wd + 0.7, 0.1, -1, p => p[2] < 1 ? clamp(p[2] * 2, 0, 1) : p[3] < 1 ? 1 : (q => q * q * (3 - 2 * q))(clamp(1 - p[4] / 0.42, 0, 1)), (u, x, p) => [x / 5, -(z0 - 1.8 + p[5]) / 5], 4 + seed);
     }
-    [[0, 5.3, 6.3, true, 0.42, 1], [0.08, 4.8, 5.8, false, 0.85, 0.9]].forEach(([lift, w0, w1, soft, v, op], li) => {
-      const art = soft && Assets.get('waterfall_water'), strips = !soft && Assets.get('waterfall_foam'), t = art ? tileTex('waterfall_water').clone() : strips ? tileTex('waterfall_foam').clone() : waterfallTexture(31 + li, soft); if (art || strips) t.needsUpdate = true; if (!soft && Assets.get('waterfall_water')) op = strips ? 0.8 : 0.35;      // 有水幕圖時，上層白條淡一點
-      fallTex.push([t, v]);
-      const m = fallSheet(new THREE.MeshBasicMaterial({ map: t }), w0, w1, lift, -3 + li, p => clamp((1 - p[4]) / 0.12, 0, 1) * op * (soft ? p[3] : p[4] > 0 ? clamp(p[4] * 4, 0, 1) : 0), (u, x, p) => [u * 1.15, 0.95 - p[5] / 6.7], li * 9);
-      m.material.color = TINTS.scene.c;
-    });
-    fallSheet(wm, 5.0, 6.0, 0.1, -1, p => p[2] < 1 ? clamp(p[2] * 2, 0, 1) : p[3] < 1 ? 1 : (q => q * q * (3 - 2 * q))(clamp(1 - p[4] / 0.42, 0, 1)), (u, x, p) => [x / 5, -(CZ - 1.8 + p[5]) / 5], 4);
+    const topWater = (p, w, y) => { const m = ribbon(W(p), w, wm, { y: y + 0.03, feather: 0.4, jit: 0.12, order: -4, fade: false }); if (wm.userData.tiled) worldUV(m, 5); };
+    topWater([[0, -29.6], [-1.6, -27.4], [0.9, -24.6], [0, -21.8]], 2.4, CH); topWater([[6, -70], [2, -56], [-2, -45], [0.8, -37], [0, -31.6]], 1.9, UH);
+    waterfall(CZ, 0, CH, 5.3, 0); waterfall(UZ, CH, M.high.h, 3.9, 3);
     // 落水處的白沫與水霧
-    if (Assets.get('waterfall_mist')) [[-1.75, 1.5, 3.6, 0], [0.15, 1.65, 4.0, 1], [1.95, 1.55, 3.6, 0]].forEach(([dx, dz, w, m], i) => {
-      const s = artSprite('waterfall_mist', o.x + dx, CZ + dz, w, null, !!m); s.material = s.material.clone(); s.material.depthWrite = false; s.material.alphaTest = 0; mists.push({ s, t: i * 2.1, y: s.position.y - 0.12, k: 1.5 });
-    });
-    else {
-    const foam = Assets.makeCanvas(128, 128), fg = foam.getContext('2d'), RF = rng(9);
-    for (let i = 0; i < 46; i++) { const a = RF() * 6.28, r = Math.sqrt(RF()) * 44, s = 7 + RF() * 13, x = 64 + Math.cos(a) * r, y = 64 + Math.sin(a) * r, gr = fg.createRadialGradient(x, y, 0, x, y, s); gr.addColorStop(0, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); fg.fillStyle = gr; fg.fillRect(0, 0, 128, 128); }
-    const foamTex = Assets.toTexture(foam);
-    for (let i = 0; i < (Assets.get('waterfall_splash') ? 5 : 9); i++) {
-      const few = !!Assets.get('waterfall_splash'), row = few ? 0 : i % 3, ms = new THREE.Sprite(new THREE.SpriteMaterial({ map: foamTex, transparent: true, depthWrite: false })), s = few ? 1.3 + (i % 3) * 0.2 : 2.1 + (i % 4) * 0.35;
-      ms.scale.set(s, s * 0.72, 1); ms.position.set(o.x + (few ? (i - 2) * 1.15 : (i - 4) * 0.68), 0.35 + row * 0.12, CZ + (few ? 1.35 : 1.7) + row * 0.5); scene.add(ms);
-      mists.push({ s: ms, t: i * 1.7, y: few ? 0.22 : 0.4 + row * 0.12, k: few ? 0.45 : 1 });
-    }
-    }
+    const mist = (dx, z, y, w, k) => { const s = artSprite('waterfall_mist', o.x + dx, z, w, null, k % 2 > 0); if (!s) return; s.position.y += y; s.material = s.material.clone(); s.material.depthWrite = false; s.material.alphaTest = 0; mists.push({ s, t: k * 2.1, y: s.position.y - 0.12, k: 1.5 }); };
+    if (Assets.get('waterfall_mist')) { [[-1.75, 1.5, 3.6], [0.15, 1.65, 4], [1.95, 1.55, 3.6]].forEach(([dx, dz, w], i) => mist(dx, CZ + dz, 0, w, i)); [[-1, 1.5, 2.6], [1.1, 1.5, 2.6]].forEach(([dx, dz, w], i) => mist(dx, UZ + dz, CH, w, i + 3)); }
     // 瀑布兩側與腳下的岩石
-    const RL = artSprite('waterfall_rock_left', o.x - 3.9, CZ + 1.3, 6.9), RR = artSprite('waterfall_rock_right', o.x + 4.2, CZ + 1.3, 6.9);
-    if (RL && RR) {
-      artSprite('waterfall_rock_mid', o.x - 1.7, CZ + 2.7, 2.3); artSprite('waterfall_rock_mid', o.x + 1.9, CZ + 3.0, 1.9, null, true);
-      [[-1.75, 1.45, 3.3, 0], [0.1, 1.5, 3.0, 4.1], [1.85, 1.5, 3.2, 2.2], [-1.75, 2.45, 1.5, 1.1], [1.85, 2.75, 1.3, 3.1]].forEach(([dx, dz, w, t]) => { const s = artSprite('waterfall_splash', o.x + dx, CZ + dz, w); if (s) { s.material = s.material.clone(); s.material.depthWrite = false; splashes.push({ s, w, t }); } });
-      [[-5.9, 2.2, 1.9, 0], [6.3, 2.3, 2.0, 1]].forEach(([dx, dz, w, m]) => artSprite('deco_rock_c', o.x + dx, CZ + dz, w, null, !!m));
-    } else [[-3.6, 0.9, 2.9, 0], [3.7, 0.9, 3.0, 1], [-4.9, 1.7, 2.3, 1], [5.0, 1.8, 2.4, 0], [-3.1, 2.1, 1.6, 0], [3.2, 2.2, 1.5, 1], [-6.2, 2.6, 1.6, 0], [6.4, 2.8, 1.7, 1], [-1.4, 2.5, 0.9, 1], [1.7, 2.7, 1.0, 0]].forEach(([dx, dz, w, m]) => artSprite('deco_rock', o.x + dx, CZ + dz, w, null, !!m));
-    [[-3.3, 2.2, 0], [3.3, 2.3, 1], [-4.55, 1.26, 1], [4.6, 1.38, 0]].forEach(([dx, w, m]) => {
-      const sp = artSprite('deco_rock', o.x + dx, CZ + crest(dx) - 0.33, w, null, !!m);
-      if (sp) sp.position.y += CH - 0.35;
+    [[0, CZ, 1], [CH, UZ, 0.72]].forEach(([y, z, k]) => {
+      raise(artSprite('waterfall_rock_left', o.x - 3.9 * (k < 1 ? 0.8 : 1), z + 1.3, 6.9 * k), y); raise(artSprite('waterfall_rock_right', o.x + 4.2 * (k < 1 ? 0.78 : 1), z + 1.3, 6.9 * k), y);
+      raise(artSprite('waterfall_rock_mid', o.x - 1.7 * k, z + 2.7 * k, 2.3 * k), y); raise(artSprite('waterfall_rock_mid', o.x + 1.9 * k, z + 3 * k, 1.9 * k, null, true), y);
+      [[-3.3, 2.2, 0], [3.3, 2.3, 1], [-4.55, 1.5, 1], [4.6, 1.5, 0]].forEach(([dx, w, m]) => raise(artSprite('deco_rock', o.x + dx * (k < 1 ? 0.78 : 1), z + 0.2, w * k, null, !!m), y + (k < 1 ? M.high.h : CH) - 0.35, true));
     });
-    [[-5.6, 1.5], [5.8, 1.6]].forEach(([dx, dz]) => artSprite('river_fern', o.x + dx, CZ + dz + 1.3, 1.7));
-
+    const splash = (x, z, w, t, y = 0) => { const s = artSprite('waterfall_splash', x, z, w); if (s) { s.position.y += y; s.material = s.material.clone(); s.material.depthWrite = false; splashes.push({ s, w, t }); } };
+    [[-1.75, 1.45, 3.3, 0], [0.1, 1.5, 3.0, 4.1], [1.85, 1.5, 3.2, 2.2], [-1.75, 2.45, 1.5, 1.1], [1.85, 2.75, 1.3, 3.1]].forEach(([dx, dz, w, t]) => splash(o.x + dx, CZ + dz, w, t)); [[-0.9, 1.5, 2.3, 1], [1, 1.5, 2.3, 3]].forEach(([dx, dz, w, t]) => splash(o.x + dx, UZ + dz, w, t, CH));
+    [[-5.9, 2.2, 1.9, 0], [6.3, 2.3, 2.0, 1]].forEach(([dx, dz, w, m]) => artSprite('deco_rock_c', o.x + dx, CZ + dz, w, null, !!m)); [[-5.6, 2.8], [5.8, 2.9]].forEach(([dx, dz]) => artSprite('river_fern', o.x + dx, CZ + dz, 1.7));
     // 潭邊石頭
     for (let i = 0; i < 13; i++) {
       const a = i * 0.49 + 0.2, x = pool.x + Math.cos(a) * (pool.rx + 0.5), z = pool.z + Math.sin(a) * (pool.rz + 0.45);
@@ -1100,64 +1124,108 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
     // ---- 木碼頭（釣魚點）----
     const dk = { x: o.x + LP.dock.x, z: o.z + LP.dock.z, hx: 1.3, hz: 1.0 };
-    // 碼頭是「踩在上面」的東西：不寫深度、排在水面之後角色之前畫，角色永遠在碼頭上面
+    // 碼頭、橋是「踩在上面」的東西：不寫深度、排在水面之後角色之前畫，角色永遠在上面
+    const walkOn = (sp, code) => { sp.center.set(0.5, 0.52); sp.renderOrder = -1; const base = sp.material.map, mir = sp.userData.mirror; sp.material = sp.material.clone(); if (code && Art.have(code + '_winter')) winterArt.push({ m: sp.material, code, mirror: mir, base }); sp.material.color = TINTS.scene.c; sp.material.depthTest = sp.material.depthWrite = false; return sp; };
     const dockArt = artSprite('forest_dock', dk.x, dk.z, 4.8, null, true);
-    if (dockArt) { dockArt.center.set(0.5, 0.52); dockArt.renderOrder = -1; dockArt.material.depthTest = false; dockArt.material.depthWrite = false; }
-    else box(dk.hx * 2, 0.14, dk.hz * 2, 0xb98652, dk.x, 0.17, dk.z);
+    if (dockArt) walkOn(dockArt); else box(dk.hx * 2, 0.14, dk.hz * 2, 0xb98652, dk.x, 0.17, dk.z);
     A.frees.push(dockArt ? { x: dk.x, z: dk.z, hx: 0.75, hz: 2.1 } : dk);
     addLabel('🎣 瀑布釣魚潭', dk.x, 2.9, dk.z + 0.7);
 
-    // ---- 小路、出口、巡山步道（往南的路延伸進樹林）----
-    const exitP = V3(o.x + LP.fexit.x, 0, o.z + LP.fexit.z), dockP = V3(dk.x, 0, dk.z + 1.6), mid = V3((dk.x + exitP.x) / 2, 0, o.z + 5), tr = SPOTS.trail, trEnd = V3(o.x - w2 - 16, 0, tr.z - 3);
-    const segs = [[exitP, mid], [mid, dockP], [mid, tr], [tr, trEnd], [exitP, V3(exitP.x, 0, o.z + 44)]];
-    segs.forEach(([a, b]) => pathBetween(a, b, 0xc8ad7a, 2.1));
+    // ---- 小路、木橋、踏石 ----
+    M.paths.forEach(p => pathAlong(p.pts.map(([x, z]) => [o.x + x, o.z + z]), p.w));
+    const segs = []; M.paths.forEach(p => { const c = curveOf(p.pts).getSpacedPoints(Math.ceil(curveOf(p.pts).getLength() / 2)); c.forEach((q, i) => { if (i) segs.push([c[i - 1], q]); }); });
+    const offPath = (x, z, d) => !segs.some(([a, b]) => distSeg(x, z, a, b) < d);
+    const B = { x: o.x + M.bridge.x, z: o.z + M.bridge.z, len: M.bridge.len, w: M.bridge.w }, bridgeArt = artSprite('forest_bridge', B.x, B.z, 7.6);
+    if (bridgeArt) walkOn(bridgeArt, 'forest_bridge');
+    else {                                                             // 還沒有圖：用木板和扶手的 3D 佔位
+      const wood = mat(0xb98652), dark = mat(0x8a5a33), put = (w, h, d, x, y, z, m) => { const q = shadowed(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)); q.position.set(x, y, z); scene.add(q); };
+      for (let i = 0, n = 14; i < n; i++) put(B.len / n - 0.05, 0.1, B.w, B.x + (i + 0.5 - n / 2) * B.len / n, 0.1, B.z, i % 3 ? wood : dark);
+      [-1, 1].forEach(s => { for (let i = 0; i < 4; i++) put(0.16, 0.8, 0.16, B.x + (i / 3 - 0.5) * B.len, 0.4, B.z + s * B.w / 2, dark); put(B.len, 0.1, 0.1, B.x, 0.72, B.z + s * B.w / 2, wood); });
+    }
+    A.frees.push({ x: B.x, z: B.z - 0.08, hx: B.len / 2 + 0.3, hz: 0.45 });      // 走橋面中間，腳不會踩到靠近鏡頭這側的繩欄
+    M.steps.forEach((s, si) => { for (let i = 0; i < s.n; i++) {
+      const t = i / (s.n - 1), x = o.x + s.from[0] + (s.to[0] - s.from[0]) * t, z = o.z + s.from[1] + (s.to[1] - s.from[1]) * t, st = artSprite('forest_step_stone', x, z, 1.5, null, i % 2 > 0);
+      if (st) { walkOn(st, 'forest_step_stone'); st.renderOrder = -4; } else { const m = blob(x, z, 0.62, 0.5, mat(0xb9b4ac), { y: 0.075, feather: 0.12, jit: 0.2, order: -4, seed: i * 5 + si }); tiled(m, 'forest_cliff', 2.4, 0xffffff); }
+    }
+    const L = Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]), n = Math.ceil((L + 1.6) / 0.25);      // 可走範圍是連續的一條，兩頭各多一點接到岸上
+    for (let i = 0; i <= n; i++) { const t = (i / n * (L + 1.6) - 0.8) / L; A.frees.push({ x: o.x + s.from[0] + (s.to[0] - s.from[0]) * t, z: o.z + s.from[1] + (s.to[1] - s.from[1]) * t, hx: 0.75, hz: 0.75 }); }
+    });
+    // ---- 出口、巡山步道 ----
+    const exitP = V3(o.x + LP.fexit.x, 0, o.z + LP.fexit.z), tr = SPOTS.trail;
     const exitPad = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.06, 20), mat(0xf2d27a)); exitPad.position.set(exitP.x, 0.04, exitP.z); scene.add(exitPad);
     if (!exitSign('forest', exitP.x - 2, exitP.z, '🏡 回莊園', exitPad)) addLabel('🏡 回莊園', exitP.x, 2.0, exitP.z);
     const trArt = artSprite('sign_trail', tr.x - 1.2, tr.z - 1.4, 3.2); if (trArt) trArt.center.set(0.56, 0.04); else box(0.2, 1.7, 0.2, 0x8a5a33, tr.x - 1.2, 0.85, tr.z - 1.4);
     addCol(A, 'forest', 'trail', { kind: 'circle', x: tr.x - 1.2, z: tr.z - 1.4, r: 0.4 });
     addLabel('⛰️ 巡山步道', tr.x - 1.2, 3.7, tr.z - 1.4);
 
-    // ---- 樹林 ----
-    const R = rng(23);
-    const keep = (x, z) => z < CZ + 2.6 || ((x - pool.x) / (pool.rx + 2.6)) ** 2 + ((z - pool.z) / (pool.rz + 2.4)) ** 2 < 1 || nearStream(x, z) || Math.hypot(x - dk.x, z - dk.z) < 4.6 || Math.hypot(x - exitP.x, z - exitP.z) < 4 ||
-      Math.hypot(x - tr.x, z - tr.z) < 3.6 || segs.some(([a, b]) => distSeg(x, z, a, b) < 2.8);
-    const anywhere = R2 => [o.x + (R2() - 0.5) * (w2 * 2 - 1), o.z - 19 + R2() * 43.5], exForest = Layout.treesExplicit('forest');
-    for (let i = 0, n = 0; !exForest && i < 4000 && n < 185; i++) {
-      const [x, z] = anywhere(R), sc = 0.9 + R() * 0.55, clear = noise(x * 0.11 + 5, z * 0.11) > 0.28;         // 留幾塊林間空地
-      if (keep(x, z) || clear || !roomFor('forest', x, z, 1.35)) continue;
-      n++; const sx = x - (tr.x - 1.2), sz = z - (tr.z - 1.4);
-      if (sx + sz > 0 && sx + sz < 9 && Math.abs(sx - sz) < 3) continue;      // 巡山告示牌正前方不種樹，免得擋住牌子
-      makeTree(A, x, z, sc, 0, false, { river: nearStream(x, z, 6.5) });
+    // ---- 地標：千年巨木、蘑菇圈 ----
+    const E = { x: o.x + M.elder.x, z: o.z + M.elder.z }, EL4 = S4('forest_elder_tree_'), elder = EL4.every(Art.have) && EL4.some(c => Assets.get(c)) ? artSprite(EL4.find(c => Assets.get(c)), E.x, E.z, M.elder.w) : null;
+    if (elder) { seasonSprites.push({ sp: elder, codes: EL4 }); artFoot(A, EL4[0], E.x, E.z, M.elder.w, false, elder); elderTree = { sp: elder, x: E.x, z: E.z, w: M.elder.w }; } else makeTree(A, E.x, E.z, 1.75, M.elder.r, false, { id: 'oak' });
+    const ring = { x: o.x + M.mushrooms.x, z: o.z + M.mushrooms.z };
+    for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; prop('forest', 'deco_mushroom', ring.x + Math.cos(a) * M.mushrooms.r, ring.z + Math.sin(a) * M.mushrooms.r, 0.75 + (i * 7 % 5) * 0.12, 0, i % 2 > 0, true); }
+
+    const HALO = { forest_lantern: [0.66, 0.7, 1.7, 2.4], forest_campfire: [0.32, 0.56, 2.6, 3.4] };      // 光暈對準圖上的玻璃罩、火焰：[左右, 上下（0～1）, 大小, 地上的光]
+    M.decor.forEach(([code, x, z, w, r, m]) => { const sp = prop('forest', code, o.x + x, o.z + z, w, FARM_ART[code] ? 0 : r, !!m, !!FARM_ART[code]); if (sp) artFoot(A, code, o.x + x, o.z + z, w, !!m, sp); if (sp && HALO[code]) { const [u, v, size, ground] = HALO[code], q = (u - 0.5) * w * 0.7071; addHalo(o.x + x + q, o.z + z - q, (0.96 - v) * w / 0.83, size, ground); } });      // 還沒有圖的會自動略過
+    // 藤蔓貼在岩壁的面上，上緣跟著崖頂的弧度；排在岩壁之後、立牌之前畫
+    if (Assets.get('forest_vines')) {
+      const base = Assets.get('forest_vines').texture, vm = lit(new THREE.MeshBasicMaterial({ map: base, transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      if (Art.have('forest_vines_winter')) winterArt.push({ m: vm, code: 'forest_vines', base });
+      M.vines.forEach(([x, w]) => {
+        const c = low.crest, i0 = Math.max(0, c.findIndex(p => p[2] >= o.x + x)), pos = [], uv = [], idx = []; let l = 0;
+        for (let i = i0; i < c.length; i++) {
+          if (i > i0) l += Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]); const u = Math.min(1, l / w), n = pos.length / 3; pos.push(c[i][0], CH + 0.12, c[i][1], c[i][0], CH + 0.12 - w * 1.15, c[i][1]); uv.push(u, 1, u, 0);
+          if (n) idx.push(n - 2, n - 1, n, n, n - 1, n + 1); if (u >= 1) break;
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+        const m = new THREE.Mesh(g, vm); m.renderOrder = -1; scene.add(m);
+      });
     }
-    buildExtras(A, 'forest', o.x, o.z, exForest);
+
+    // ---- 樹林：一塊一塊的，小路、水邊、空地前面不種大樹，走到哪裡都看得到景 ----
+    const views = []; segs.forEach(([a], i) => { if (i % 2 === 0) views.push([a.x, a.z, 1]); }); pts.forEach((p, i) => { if (i % 4 === 0) views.push([p.x, p.z, 0.72]); });
+    [[pool.x, pool.z, 1], [pool.x - 3, pool.z + 2, 1], [pool.x + 4, pool.z + 1, 1], [dk.x, dk.z, 1.25], [pond.x, pond.z, 1], [pond.x + 2, pond.z, 1], [tr.x - 1.2, tr.z - 1.4, 1.25], [exitP.x - 2, exitP.z, 1.25], [ring.x, ring.z, 1], [E.x, E.z, 1.2], [o.x + M.log.x, o.z + M.log.z, 1.1], [o.x + M.log.x - 1.6, o.z + M.log.z + 0.6, 1.1]].concat(M.glades.map(g => [o.x + g.x, o.z + g.z, 1])).forEach(v => views.push(v));
+    const hides = (x, z, h) => views.some(([vx, vz, k]) => { const ds = x + z - vx - vz; return ds > 0 && ds * 0.3945 < h * 0.78 * k && Math.abs(x - z - vx + vz) * 0.7071 < h * 0.34; });
+    const inGlade = (x, z) => M.glades.some(g => ((x - o.x - g.x) / g.rx) ** 2 + ((z - o.z - g.z) / g.rz) ** 2 < 1);
+    const free = (x, z, d) => !behind(x, z, 2.2) && !wet(x, z, d) && offPath(x, z, d + 1) && !inGlade(x, z) && Math.hypot(x - dk.x, z - dk.z) > 3.6 && Math.hypot(x - exitP.x, z - exitP.z) > 3.4 && Math.hypot(x - tr.x, z - tr.z) > 3 && Math.hypot(x - E.x, z - E.z) > 4 && Math.hypot(x - o.x - M.log.x, z - o.z - M.log.z) > 3.4;
+    const R = rng(23), H = id => (TREE_KINDS.find(k => k.id === id) || TREE_KINDS[0]).h, planted = [];
+    const plant = (x, z, id, sc, gap) => { if (planted.some(p => (p[0] - x) ** 2 + (p[1] - z) ** 2 < gap * gap) || !roomFor('forest', x, z, 0.8)) return false; planted.push([x, z]); makeTree(A, x, z, sc, 0, false, { id }); return true; };
+    M.willows.forEach(([x, z, s]) => plant(o.x + x, o.z + z, treeId(['willow'], 0), s, 1));
+    M.groves.forEach(g => { for (let i = 0, n = 0, want = Math.round(g.rx * g.rz * 0.36); i < 700 && n < want; i++) {
+      const a = R() * 6.283, d = Math.sqrt(R()), x = o.x + g.x + Math.cos(a) * g.rx * d, z = o.z + g.z + Math.sin(a) * g.rz * d, sc = 0.86 + R() * 0.42; let id = treeId(g.kinds, R());
+      if (Math.abs(x - o.x) > w2 || z > A.bounds[3] || !free(x, z, 0.9)) continue;
+      if (hides(x, z, H(id) * sc)) { id = treeId(['young'], 0); if (R() < 0.5 || hides(x, z, H('young') * 0.8)) continue; if (plant(x, z, id, 0.8, 2)) n++; continue; }
+      if (plant(x, z, id, sc, 2.1)) n++;
+    } });
+    buildExtras(A, 'forest', o.x, o.z, Layout.treesExplicit('forest'));
 
     // ---- 河岸 ----
     const R7 = rng(77), P7 = [];
-    const bankSet = [['river_reeds', 2.2, 0], ['river_stones', 1.5, 0.4], ['river_iris', 1.35, 0], ['river_bush', 1.9, 0.5], ['river_reeds', 1.9, 0], ['river_fern', 1.5, 0], ['deco_rock', 1.1, 0.35], ['deco_grass_tuft', 0.9, 0], ['deco_flowers', 0.9, 0]];
+    const bankSet = [['river_reeds', 2.2, 0], ['river_stones', 1.5, 0.4], ['river_iris', 1.35, 0], ['river_fern', 1.5, 0], ['deco_rock', 1.1, 0.35], ['river_reeds', 1.9, 0], ['river_bush', 1.7, 0.5], ['river_iris', 1.2, 0], ['deco_grass_tuft', 0.9, 0], ['deco_flowers', 0.9, 0]];
     let bi = 0;
     const putBank = (x, z) => {
       const [code, w, r] = bankSet[bi % bankSet.length];
-      if (Math.hypot(x - dk.x, z - dk.z) < 3 || z < CZ + 3 || P7.some(p => Math.hypot(p[0] - x, p[1] - z) < 1.05) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.4)) return;
+      if (Math.hypot(x - dk.x, z - dk.z) < 3 || behind(x, z, 2) || (Math.abs(x - B.x) < 4.8 && z - B.z > -1.9 && z - B.z < 4) || P7.some(p => Math.hypot(p[0] - x, p[1] - z) < 1.05) || !offPath(x, z, 1.5)) return;
       const inside = !blockedIn('forest', x, z); if (!inside && z < A.bounds[3]) return;
       if (prop('forest', code, x, z, w * (0.88 + R7() * 0.26), inside ? r : 0, bi % 2 === 1, !inside)) { P7.push([x, z]); bi++; }
     };
-    for (let i = 1; i < pts.length - 1; i++) {
-      const a = pts[i - 1], b = pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
-      [-1, 1].forEach(sd => { for (let k = 0; k < 2; k++) { const off = sd * (2.25 + R7() * 1.5); putBank(pts[i].x + nx * off + (R7() - 0.5), pts[i].z + nz * off + (R7() - 0.5)); } });
-    }
+    [[pts, M.river.w + 0.45, 1.3], [bpts, M.brook.w + 0.35, 0.7]].forEach(([Q, d0, d1]) => { for (let i = 1; i < Q.length - 1; i++) {
+      const a = Q[i - 1], b = Q[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z), nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l;
+      [-1, 1].forEach(sd => { for (let k = 0; k < 2; k++) { const off = sd * (d0 + R7() * d1); putBank(Q[i].x + nx * off + (R7() - 0.5) * 0.7, Q[i].z + nz * off + (R7() - 0.5) * 0.7); } });
+    } });
     for (let an = 0.35; an < 3.4; an += 0.32) putBank(pool.x + Math.cos(an) * (pool.rx + 1.1 + R7() * 0.6), pool.z + Math.sin(an) * (pool.rz + 1.0 + R7() * 0.6));
-    prop('forest', 'river_driftwood', o.x + 4.6, o.z - 10.9, 2.2);
-    const S = k => [pts[k].x - o.x, pts[k].z - o.z];
-    [['river_boat', 3.0, -13.4, 3.1], ['river_lilypad', 0.4, -12.6, 1.3], ['river_lilypad', -4.6, -14.6, 1.2], ['river_lilypad', ...S(14), 1.3], ['river_lilypad', ...S(22), 1.2], ['river_lilypad', ...S(31), 1.4], ['river_lilypad', ...S(41), 1.2]].forEach(([c, x, z, w], i) => {
-      const sp = prop('forest', c, o.x + x, o.z + z, w, 0, i % 2 === 0 && i > 0, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 });       // 浮在水面，輕輕晃
-    });
+    for (let an = 0; an < 6.28; an += 0.36) putBank(pond.x + Math.cos(an) * (pond.rx + 0.8 + R7() * 0.6), pond.z + Math.sin(an) * (pond.rz + 0.7 + R7() * 0.6));
+    M.floats.forEach(([c, x, z, w], i) => { const sp = prop('forest', c, o.x + x, o.z + z, w, 0, i % 2 === 0 && i > 0, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 }); });       // 浮在水面，輕輕晃
 
-    // ---- 林地上的小東西 ----
-    const open = d => (x, z) => z > CZ + 2.4 && !nearStream(x, z, 3.2) && !segs.some(([a, b]) => distSeg(x, z, a, b) < d) && Math.hypot(x - dk.x, z - dk.z) > 3.2 && Math.hypot(x - exitP.x, z - exitP.z) > 2.6 && Math.hypot(x - tr.x, z - tr.z) > 2.2;
-    scatter('forest', 302, [['deco_stump', 1.35, 0.45, 12], ['deco_log', 2.1, 0.7, 10], ['deco_rock', 1.6, 0.55, 14], ['river_bush', 1.8, 0.5, 18], ['deco_bush_b', 2.0, 0.5, 18], ['deco_rock_b', 2.2, 0.75, 9], ['deco_rock_c', 2.0, 0.7, 10]], anywhere, open(2), 2.6);
-    scatter('forest', 303, [['deco_mushroom', 0.85, 0, 26], ['river_fern', 1.4, 0, 60], ['deco_grass_tuft', 0.8, 0, 130], ['deco_flowers', 0.85, 0, 50], ['deco_rock', 0.55, 0, 30], ['deco_grass_tall', 1.4, 0, 56]], anywhere, open(1.3), 1.2);
-    patches('forest', 304, 24, anywhere, open(1.6)); groundDecals('forest', 306, 48, anywhere, open(1.5));
-    forestBelt(A, 308, (x, z) => z < CZ + 3 || nearStream(x, z, 3.8) || segs.some(([a, b]) => distSeg(x, z, a, b) < 2.6));
+    // ---- 花海、林地上的小東西 ----
+    const open = d => (x, z) => !behind(x, z, 1.9) && !wet(x, z, 0.9) && offPath(x, z, d) && Math.hypot(x - dk.x, z - dk.z) > 3.2 && Math.hypot(x - exitP.x, z - exitP.z) > 2.2 && Math.hypot(x - tr.x, z - tr.z) > 2;
+    const inside = g => R2 => { const a = R2() * 6.283, d = Math.sqrt(R2()); return [o.x + g.x + Math.cos(a) * g.rx * d, o.z + g.z + Math.sin(a) * g.rz * d]; };
+    M.meadows.forEach((g, i) => scatter('forest', 330 + i, g.list.map(([c, w, n]) => [c, w, 0, n]), inside(g), open(1), 0.72));
+    const anywhere = R2 => [o.x + (R2() - 0.5) * (w2 * 2 - 1), o.z - 19 + R2() * 43.5], wild = d => (x, z) => open(d)(x, z) && !inGlade(x, z), shade = R2 => inside(M.groves[Math.floor(R2() * M.groves.length)])(R2);
+    scatter('forest', 302, [['deco_stump', 1.35, 0.45, 5], ['deco_log', 2.1, 0.7, 5], ['deco_rock', 1.6, 0.55, 10], ['river_bush', 1.8, 0.5, 26], ['deco_bush_b', 2.0, 0.5, 24], ['deco_rock_b', 2.2, 0.75, 5], ['deco_rock_c', 2.0, 0.7, 6]], anywhere, wild(1.7), 2.2);
+    scatter('forest', 303, [['deco_mushroom', 0.85, 0, 24], ['river_fern', 1.4, 0, 80]], shade, wild(1.3), 1.1);
+    scatter('forest', 305, [['deco_grass_tuft', 0.8, 0, 120], ['deco_flowers', 0.85, 0, 34], ['deco_rock', 0.55, 0, 26], ['deco_grass_tall', 1.4, 0, 40]], anywhere, wild(1.2), 1.2);
+    patches('forest', 304, 14, anywhere, wild(1.6)); groundDecals('forest', 306, 48, anywhere, open(1.5));
+    forestBelt(A, 308, (x, z) => behind(x, z, 2.4) || nearStream(x, z, 3.8) || !offPath(x, z, 2.6) || hides(x, z, 4));
   }
 
 
@@ -1249,6 +1317,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (area === 'forest') {                     // 走近水潭時，鏡頭往瀑布帶，讓整座瀑布入鏡
       const d = Math.hypot(h.x - FO.x, h.z - FO.z + 15), k = clamp((17 - d) / 8, 0, 1) * clamp((viewMin - 6) / 4.8, 0, 1);
       t.lerp(V3(FO.x - 0.5, 0, FO.z - 18.5), 0.62 * k * k * (3 - 2 * k));
+      const e = FOREST_MAP.elder, q = clamp((10 - Math.hypot(h.x - FO.x - e.x, h.z - FO.z - e.z)) / 6, 0, 1) * clamp((viewMin - 6) / 4.8, 0, 1); t.lerp(V3(FO.x + e.x - 3, 0, FO.z + e.z - 3), 0.55 * q * q * (3 - 2 * q));      // 走近千年巨木也往上帶，看得到樹冠
     }
     return t;
   }
@@ -2005,7 +2074,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     curSeason = seasonIdx;
     if (GRASS4.some(c => c.endsWith(['spring', 'summer', 'autumn', 'winter'][seasonIdx]) && !Assets.get(c)) && Art.have(GRASS4[seasonIdx])) Art.needSeason(seasonIdx).then(ok => { if (ok && curSeason === seasonIdx) applySeason(seasonIdx); });
     else if (seasonIdx === 3 && Art.have('farm_barn_winter') && !Assets.get('farm_barn_winter')) Art.needSeason(3).then(ok => { if (ok && curSeason === 3 && Assets.get('farm_barn_winter')) applySeason(3); });      // 農莊冬季包比草地晚到
-    applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3); if (areas.farm) { areas.farm.fine = areas.farm.coarse = null; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }      // 冬天收起來的擺設不擋路，換季要重算
+    applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3); if (areas.forest) areas.forest.fine = areas.forest.coarse = null; if (areas.farm) { areas.farm.fine = areas.farm.coarse = null; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }      // 冬天收起來的擺設不擋路，換季要重算
     if (seasonIdx === 3) ['forest', 'village'].forEach(a => { if (areas[a] && !winterDone[a]) Art.needWinter(a).then(ok => { if (ok && !winterDone[a]) { winterDone[a] = true; if (curSeason === 3) applySeason(3); } }); });
     for (const k in treeMatCache) seasonTree(treeMatCache[k]);
     fading.forEach(sp => seasonTree(sp.material));
@@ -2016,6 +2085,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else m.color.set(wc);
     });
     flowerSprites.forEach(f => { f.visible = seasonIdx !== 3; });
+    if (shoalMat) shoalMat.color.set([0x67b9cf, 0x4aa3d4, 0x86aeb0, 0xc6e4ee][seasonIdx]);
   }
 
   // ---------- 農田 ----------
@@ -2424,6 +2494,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function updateWater(dt) {
     if (area === 'farm') updateFarmAnimals(dt);
+    if (area === 'forest' && elderTree) {
+      const e = elderTree, h = actors.hero.root.position, back = e.x + e.z - h.x - h.z, side = Math.abs(h.x - h.z - e.x + e.z) * 0.7071, m = e.sp.material;
+      const want = back > 1.5 && back * 0.3945 < e.w * 0.85 && side < e.w * 0.42 ? FADE_TO + 0.1 : 1; m.opacity += (want - m.opacity) * Math.min(1, dt * 6);
+    }
     const tt = performance.now() / 600;
     (twinkles[area] || []).forEach((s, i) => { const k = Math.max(0, Math.sin(tt * 2.4 + i * 1.7)); s.scale.set(0.42 * k + 0.001, 0.42 * k + 0.001, 1); });
     bobbers.forEach(b => { b.sp.position.y = b.y + Math.sin(tt * 0.8 + b.t) * 0.04; });
