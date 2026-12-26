@@ -17,7 +17,7 @@ const Mobile = (() => {
     $('btn-full').classList.toggle('hidden', !can);
     $('btn-full').addEventListener('click', () => { const p = document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); if (p) p.catch(() => UI.toast('這個瀏覽器不能切換全螢幕')); });
     document.querySelector('#start-box .keys').innerHTML = '左下<b>搖桿</b>走動，或直接<b>點地面</b>走過去<br>其他按鈕都在右下角的<b>「功能」</b>裡';
-    document.querySelector('#fish-box p').textContent = '手指按住畫面左右滑，讓木框罩住魚，進度就會累積';
+    document.querySelector('#fish-box p').textContent = '手指在畫面上左右滑，讓木框罩住魚，進度就會累積';
   }
 
   function menu() {

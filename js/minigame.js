@@ -19,7 +19,7 @@ const Fishing = {
     const can = id => { const b = DOG_BY_ID[id].stats; return (b.fishBox || 0) + (b.fishRarity || 0); };
     return s.party.filter(id => can(id) > 0).sort((a, b) => can(b) - can(a))[0] || null;
   },
-  // 比賽用：限時 sec 秒，不會提早結束，看魚在框裡多久（held 才算）
+  // 比賽用：限時 sec 秒，不會提早結束，看魚在框裡多久
   timed(sec, boxWidth, stages, rarity, guide = null) {
     return { timed: sec, boxWidth, stages, swim: 'fight', speed: RARITY[rarity].speed, fish: { rarity }, guide };
   },
@@ -64,7 +64,7 @@ const Fishing = {
       }
     }
   },
-  // input: { x: 0~1 滑鼠位置（判定框中心）, held: 是否按住 }
+  // input: { x: 0~1 滑鼠或手指的位置（判定框中心） }。魚在框裡就會累積，不用按住；idle：玩家還沒動過木框，不累積
   step(st, dt, input) {
     if (st.result) return st;
     const p = st.p;
@@ -75,12 +75,12 @@ const Fishing = {
     const inside = Math.abs(st.fish - st.box) <= half;
     st.inside = inside;
     if (p.timed) {
-      if (inside && input.held) st.inTime += dt;
+      if (inside && !input.idle) st.inTime += dt;
       st.progress = st.inTime / p.timed; st.stage = Math.min(p.stages.length - 1, Math.floor(st.time / p.timed * p.stages.length));
       if (st.time >= p.timed) st.result = 'end';
       return st;
     }
-    st.progress += (inside && input.held ? FISHING.GAIN * (SWIM[st.style].gain || 1) : -FISHING.LOSS) * dt;
+    st.progress += (inside && !input.idle ? FISHING.GAIN * (SWIM[st.style].gain || 1) : -FISHING.LOSS) * dt;
     if (p.stages) {      // 過了的段落不會掉回去
       const n = p.stages.length; while (st.stage < n - 1 && st.progress >= (st.stage + 1) / n) st.stage++;
       if (st.stage) st.progress = Math.max(st.progress, st.stage / n);
@@ -136,7 +136,7 @@ const FishGame = (() => {
       const ov = $('fish-overlay'), bar = $('fish-bar'), mark = $('fish-mark'), tip = $('fish-tip'), dog = $('fish-dog'), P = params, timed = P.timed;
       skin(); ov.classList.remove('hidden');
       const st = Fishing.createState(P), FX = effects(bar, P);
-      const input = { x: 0.5, held: false };
+      const input = { x: 0.5, idle: true };
       const fish = timed ? FISH[1] : P.fish, known = !timed && FishLog.get(Game.s, fish.id).n > 0, R = RARITY[fish.rarity];
       $('fish-zone').style.width = (P.boxWidth * 100) + '%';
       Art.fill(mark, `[[fish_${fish.id}|${fish.emoji}]]`); mark.className = '';
@@ -151,7 +151,7 @@ const FishGame = (() => {
       let said = '';
       const say = () => {
         const W = SWIM[Fishing.styleOf(st)]; let t;
-        if (timed) t = st.on ? `還有 ${Math.ceil(timed - st.time)} 秒　讓魚留在框裡越久越高分` : '按住就開始';
+        if (timed) t = st.on ? `還有 ${Math.ceil(timed - st.time)} 秒　讓魚留在框裡越久越高分` : '移動木框就開始';
         else if (P.stages) t = `三段搏鬥　第 ${st.stage + 1} 段${known ? '：' + W.name : ''}　還有 ${Math.max(0, Math.ceil(FISHING.TIME_LIMIT - st.time))} 秒`;
         else t = known ? `${W.name}：${W.tip}` : '第一次遇到，看看牠怎麼游';
         if (t !== said) tip.textContent = said = t;
@@ -159,22 +159,16 @@ const FishGame = (() => {
       let barkT = 0; const bark = () => { Sound.play('bark'); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
       const move = e => {
         const r = bar.getBoundingClientRect();
-        input.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+        input.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); input.idle = false; st.on = true;      // 比賽：一移動就開始計時
       };
-      const down = e => { input.held = true; st.on = true; move(e); };
-      const up = () => { input.held = false; };
       ov.addEventListener('pointermove', move);
-      ov.addEventListener('pointerdown', down);
-      window.addEventListener('pointerup', up);
-      window.addEventListener('pointercancel', up); window.addEventListener('blur', up);
+      ov.addEventListener('pointerdown', move);      // 手機：點一下，木框就到那裡
       let last = performance.now(), ended = false, seenX = null;
       const end = v => {
         if (ended) return; ended = true; quit = null; clearTimeout(barkT); FX.clear(); $('fish-box').classList.remove('lost'); const sp = $('fish-box').querySelector('.fish-lost'); if (sp) sp.remove();
         ov.classList.add('hidden');
         ov.removeEventListener('pointermove', move);
-        ov.removeEventListener('pointerdown', down);
-        window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', up); window.removeEventListener('blur', up);
+        ov.removeEventListener('pointerdown', move);
         resolve(v);
       };
       quit = () => end(timed ? null : false);

@@ -351,7 +351,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return (areas[name] = { name, bounds, rects: [], circles: [], ells: [], frees: [], occ: [], trees: [], treeSp: [], decor: [], polys: [], keep: [], spOf: {}, coarse: null, fine: null });
   }
   // 這個位置能不能站：只擋看得見的東西，空地與道路都能走
-  function blockedIn(name, x, z) {
+  function blockedIn(name, x, z, staticOnly = false) {
     const A = areas[name], b = A.bounds;
     if (x < b[0] || x > b[1] || z < b[2] || z > b[3]) return true;
     for (const r of A.frees) if (Math.abs(x - r.x) < r.hx && Math.abs(z - r.z) < r.hz) return false;
@@ -360,7 +360,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else if (Math.abs(x - r.x) < r.hx && Math.abs(z - r.z) < r.hz) return true;
     }
     for (const c of A.circles) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; }
-    for (const o of A.polys) if (hitPoly(o, x, z)) return true;
+    for (const o of A.polys) if ((!staticOnly || !o.sp.userData.roaming) && hitPoly(o, x, z)) return true;
     for (const e of A.ells) { const dx = (x - e.x) / e.rx, dz = (z - e.z) / e.rz; if (dx * dx + dz * dz < 1) return true; }
     return false;
   }
@@ -662,7 +662,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   function artSprite(code, x, z, width, parent, mirror) {
     const sh = Assets.get(code); if (!sh) return null;
-    const own = /^(farm_house|farm_doghouse|forest_dock|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
+    const own = mobileFarmArt.test(code) || /^(farm_house|farm_doghouse|forest_dock|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
     const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), litGroup(code), isGlow(code));
     if (FARM_ART[code] && (own || !spriteMats[key])) slant(material);
     if (!own) spriteMats[key] = material;
@@ -772,7 +772,20 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     Layout.extras(m).forEach(o => {
       const x = ox + o.x, z = oz + o.z, sc = o.scale || 1, c = o.collider;
       if (o.type === 'tree') { if (withTrees) makeTree(A, x, z, sc, c && c.shape === 'circle' ? c.r : (c && c.shape === 'none' ? 0.001 : 0), Layout.mirror(m, o.id), { id: o.kind }); return; }
-      if (o.type === 'decor') { const w = o.w || 2, mir = Layout.mirror(m, o.id), sp = prop(m, o.art, x, z, w, 0, mir, true); if (sp) { A.decor.push(o); A.spOf[o.id] = sp; if (m === 'farm') artFoot(A, o.art, x, z, w, mir, sp); if (o.art === 'farm_duck') bobbers.push({ sp, y: sp.position.y, t: x }); const cc = Layout.col(m, o.id, ox, oz); if (cc && cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc); } return; }
+      if (o.type === 'decor') {
+        const w = o.w || 2, mir = Layout.mirror(m, o.id), sp = prop(m, o.art, x, z, w, 0, mir, true);
+        if (sp) {
+          A.decor.push(o); A.spOf[o.id] = sp;
+          if (m === 'farm') {
+            artFoot(A, o.art, x, z, w, mir, sp);
+            if (mobileFarmArt.test(o.art)) addFarmAnimal(A, sp, o.art, x, z, w);
+            if (o.art === 'farm_beehive') addBees(sp, w, x);
+          }
+          const cc = Layout.col(m, o.id, ox, oz);
+          if (cc && cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc);
+        }
+        return;
+      }
       if (o.type === 'rock') { const k = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 * sc), mat(0x9a9a96))); k.position.set(x, 0.4 * sc, z); scene.add(k); rockArt(k, x, z, 0.5 * sc, Layout.mirror(m, o.id)); }
       if (o.type === 'log') { const lg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.22 * sc, 0.22 * sc, 1.6 * sc, 8), mat(0x7b5230))); lg.rotation.z = Math.PI / 2; lg.rotation.y = -(o.rot || 0) * Math.PI / 180; lg.position.set(x, 0.22 * sc, z); scene.add(lg); logArt(lg, x, z, sc, Layout.mirror(m, o.id)); }
       const cc = Layout.col(m, o.id, ox, oz);
@@ -852,10 +865,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     for (let i = 1; i < n; i++) { const a = S[i - 1], b = S[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, off = (R() < 0.5 ? -1 : 1) * (w / 2 + 0.05 + R() * 0.5), x = S[i].x - (b.z - a.z) / l * off, z = S[i].z + (b.x - a.x) / l * off, q = R(); if (FARM_MAP.yards.some(e => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2 < 0.9)) { R(); R(); } else if (q < 0.7) artSprite('deco_grass_tuft', x, z, 0.5 + R() * 0.4, null, R() < 0.5); else if (q < 0.86) artSprite('deco_rock', x, z, 0.4 + R() * 0.4, null, R() < 0.5); }
   }
   // 木柵欄：沿 x 或 z 走都可以，圖貼在直立面上，斜度由鏡頭產生。和立牌一樣沿鏡頭推前，前後遮擋才對
+  // 每段重疊一根木樁，要往柵欄的正面（不是沿著柵欄）逐段錯開，不然重疊處在同一平面，鏡頭一動就會閃
   function fenceLine(A, x0, z0, x1, z1) {
     const art = Assets.get('farm_fence'), len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2.9)), lap = 0.1, P = len / (n - (n - 1) * lap), step = P * (1 - lap), ux = (x1 - x0) / len, uz = (z1 - z0) / len, k = 1.4; if (!art || len < 0.5) return;
     fenceMat = fenceMat || lit(new THREE.MeshBasicMaterial({ map: art.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
-    for (let i = 0; i < n; i++) { const d = P / 2 + i * step, h = Math.min(1.05, P / art.aspect), f = new THREE.Mesh(new THREE.PlaneGeometry(P, h), fenceMat); f.position.set(x0 + ux * d + k, h / 2 + 0.95 * k, z0 + uz * d + k + i * 0.002); f.rotation.y = -Math.atan2(uz, ux); scene.add(f); }
+    for (let i = 0; i < n; i++) { const d = P / 2 + i * step, h = Math.min(1.05, P / art.aspect), f = new THREE.Mesh(new THREE.PlaneGeometry(P, h), fenceMat); f.position.set(x0 + ux * d + k + Math.abs(uz) * i * 0.01, h / 2 + 0.95 * k, z0 + uz * d + k + Math.abs(ux) * i * 0.01); f.rotation.y = -Math.atan2(uz, ux); scene.add(f); }
     A.rects.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.abs(x1 - x0) / 2 + 0.2, hz: Math.abs(z1 - z0) / 2 + 0.2 });
   }
 
@@ -1397,6 +1411,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (bad(x0 + (i + off) * R, z0 + (j + off) * R)) cells[j * w + i] = 1;
     A.circles = circles; A.polys = polys;
     for (const o of polys) {
+      if (o.sp.userData.roaming) continue; // 移動中的動物只做即時碰撞，不把起點烙在尋路格上
       const i0 = Math.max(0, Math.floor((o.b[0] - pad - x0) / R - off)), i1 = Math.min(w - 1, Math.ceil((o.b[1] + pad - x0) / R - off)), j0 = Math.max(0, Math.floor((o.b[2] - pad - z0) / R - off)), j1 = Math.min(h - 1, Math.ceil((o.b[3] + pad - z0) / R - off));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = x0 + (i + off) * R, z = z0 + (j + off) * R; if (!cells[j * w + i] && (hitPoly(o, x, z) || pad && (hitPoly(o, x + pad, z) || hitPoly(o, x - pad, z) || hitPoly(o, x, z + pad) || hitPoly(o, x, z - pad)))) cells[j * w + i] = 1; }
     }
@@ -2273,7 +2288,142 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (!noRender) { updateShadowBatches(); updateShadow(); renderer.render(scene, camera); }
   }
 
+  const mobileFarmArt = /^farm_(duck|cow|sheep_stand|sheep_graze|lamb|hen_a|hen_b|chicks)$/;
+  const herd = [], bees = [];
+  let hiveParts;
+  function addBees(hive, w, seed) {
+    // 原圖左緣的兩隻蜂各自取出，共用貼圖。座標以遊戲內 192px 圖為準。
+    if (!hiveParts) {
+      const sheet = Assets.get('farm_beehive');
+      function part(y, size) {
+        const c = document.createElement('canvas');
+        c.width = c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(sheet.source, 0, -y, 192, 192);
+        if (!y) ctx.clearRect(0, 62, 49, 84);
+        else ctx.clearRect(0, 0, 49, 5);
+        const t = new THREE.CanvasTexture(c);
+        t.encoding = sheet.texture.encoding;
+        return t;
+      }
+      hiveParts = [part(0, 192), part(59, 49), part(104, 49)];
+    }
+    hive.material.map = hive.userData.mirror ? mirrorTex(hiveParts[0]) : hiveParts[0];
+    for (let i = 0; i < 2; i++) {
+      const map = hiveParts[i + 1];
+      const sp = new THREE.Sprite(lit(new THREE.SpriteMaterial({ map, alphaTest: 0.05 })));
+      sp.scale.setScalar(w * 0.31);
+      scene.add(sp);
+      bees.push({ sp, map, hive, t: seed + i * Math.PI, speed: 1.6 + i * 0.42 });
+    }
+  }
+  function addFarmAnimal(A, sp, code, x, z, w) {
+    const bird = /hen|chicks/.test(code);
+    const pond = code === 'farm_duck' && FARM_MAP.ponds.find(p => ((x-p.x)/p.rx)**2 + ((z-p.z)/p.rz)**2 < 1);
+    const foot = A.polys.find(o => o.sp === sp);
+    const offsets = foot && (foot.p || [[foot.x, foot.z]]).map(([px, pz]) => [px-x, pz-z]);
+    sp.userData.roaming = true;
+    const frames = (pond ? [0, 1, 2, 1] : [0, 1]).map(i => Assets.get('farm_step_' + code.slice(5) + '_' + i)?.texture);
+    herd.push({ sp, code, w, x, z, homeX: x, homeZ: z, base: sp.position.clone(), bird, pond, foot, offsets, initialFlip: sp.userData.mirror,
+      idle: Assets.get(code).texture, frames, stride: 0,
+      radius: w * 0.38, wait: Math.random() * 2, phase: x, angle: pond ? Math.atan2((z-pond.z)/pond.rz, (x-pond.x)/pond.rx) : 0 });
+  }
+  function faceFarmAnimal(a, dx) {
+    const s = a.sp, flip = dx < 0;
+    if (Math.abs(dx) < 0.001 || flip === s.userData.mirror) return;
+    const old = s.geometry;
+    s.userData.mirror = flip;
+    s.geometry = footGeometry(a.code, flip, a.w);
+    s.children.forEach(m => { if (m.geometry === old) m.geometry = s.geometry; });
+  }
+  // 動作格留白比待機多，依不透明輪廓對齊身形。小羊從坐姿站起時保留高度差。
+  const stepScale = { cow: 1.19, duck: 1.16, hen_a: 1.16, hen_b: 1.24, chicks: 1.2,
+    sheep_stand: 1.21, sheep_graze: 1.16, lamb: 1 };
+  function farmStepFrame(a, distance) {
+    // 依實際位移換腳，停步或被擋住時恢復定稿。鴨蹼向前、向下、向後、收回。
+    let map = a.idle;
+    if (distance > 0) {
+      const length = a.pond ? 0.16 : a.bird ? 0.115 : 0.11 * a.w;
+      a.stride = (a.stride + distance / length) % a.frames.length;
+      map = a.frames[Math.floor(a.stride)] || a.idle;
+    }
+    const width = a.w * (map === a.idle ? 1 : stepScale[a.code.slice(5)]);
+    a.sp.scale.set(width, width, 1);
+    if (a.pond) a.sp.center.y = map === a.idle ? 0.04 : 0.16; // 水線對齊池面，蹼在水線下
+    a.sp.material.map = a.sp.userData.mirror ? mirrorTex(map) : map;
+  }
+  function walkFarmAnimal(a, dt) {
+    if ((a.wait -= dt) > 0) return 0;
+    if (!a.left) {
+      const angle = Math.random() * Math.PI * 2, r = (a.bird ? 1.1 : 1.55) * Math.sqrt(Math.random());
+      const dx = a.homeX + r * Math.cos(angle) - a.x, dz = a.homeZ + r * Math.sin(angle) - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.42) return 0;
+      // 先試走整段，避開雞舍、草堆與圍欄。
+      for (let i = 1, n = Math.ceil(len / 0.35); i <= n; i++) {
+        const x = a.x + dx*i/n, z = a.z + dz*i/n, r = a.radius;
+        if (blockedIn('farm', x+r, z, true) || blockedIn('farm', x-r, z, true) ||
+            blockedIn('farm', x, z+r, true) || blockedIn('farm', x, z-r, true)) {
+          a.wait = 0.25; return 0;
+        }
+      }
+      a.vx = dx / len; a.vz = dz / len; a.left = len;
+    }
+    const step = Math.min(a.left, dt * (a.bird ? 0.62 : 0.43));
+    const x = a.x + step * a.vx, z = a.z + step * a.vz, h = actors.hero.root.position;
+    const near = (px, pz, r) => (x-px)**2 + (z-pz)**2 < r*r && (x-px)**2 + (z-pz)**2 < (a.x-px)**2 + (a.z-pz)**2;
+    if (near(h.x, h.z, a.radius + 0.35) || herd.some(b => b !== a && b.sp.visible && near(b.x, b.z, a.radius + b.radius + 0.15))) {
+      a.left = 0; a.wait = 0.6; return 0;
+    }
+    faceFarmAnimal(a, a.vx - a.vz);
+    a.x = x; a.z = z; a.left -= step;
+    if (!a.left) a.wait = 1 + Math.random() * 3;
+    if (a.foot) {
+      // 等距鏡頭左右翻面時，腳底相對座標 x、z 對調。
+      const f = a.foot, flip = a.initialFlip !== a.sp.userData.mirror;
+      const b = f.b, r = f.r || 0;
+      b[0] = b[2] = Infinity; b[1] = b[3] = -Infinity;
+      for (let i = 0; i < a.offsets.length; i++) {
+        const d = a.offsets[i], px = x + d[flip ? 1 : 0], pz = z + d[flip ? 0 : 1];
+        if (f.p) { f.p[i][0] = px; f.p[i][1] = pz; }
+        else { f.x = px; f.z = pz; }
+        b[0] = Math.min(b[0], px-r); b[1] = Math.max(b[1], px+r);
+        b[2] = Math.min(b[2], pz-r); b[3] = Math.max(b[3], pz+r);
+      }
+    }
+    a.phase += step * (a.bird ? 22 : 12);
+    return Math.abs(Math.sin(a.phase)) * (a.bird ? 0.052 : 0.038);
+  }
+  function updateFarmAnimals(dt) {
+    for (const a of herd) {
+      if (!a.sp.visible) continue;
+      const prevX = a.x, prevZ = a.z;
+      let lift;
+      if (a.pond) {
+        const p = a.pond, t = a.angle += dt * 0.19;
+        // 西岸碼頭伸入池面，靠近木樁時平滑地往池心收。
+        const r = 0.73 + 0.05 * Math.sin(t * 3) - 0.23 * Math.max(0, -Math.cos(t + 0.2)) ** 6;
+        const x = p.x + p.rx * r * Math.cos(t), z = p.z + p.rz * r * Math.sin(t);
+        const k = Math.min(1, dt * 1.4);
+        faceFarmAnimal(a, x - a.x - (z - a.z));
+        a.x += (x - a.x) * k; a.z += (z - a.z) * k;
+        lift = Math.sin(a.phase += dt * 2.8) * 0.035;
+      } else lift = walkFarmAnimal(a, dt);
+      farmStepFrame(a, Math.hypot(a.x - prevX, a.z - prevZ));
+      a.sp.position.set(a.base.x + a.x - a.homeX, a.base.y + lift, a.base.z + a.z - a.homeZ);
+    }
+    for (const b of bees) {
+      b.sp.visible = curSeason !== 3 && b.hive.visible;
+      if (!b.sp.visible) continue;
+      const t = b.t += dt * b.speed, side = 0.74 * Math.sin(t), front = 0.36 + 0.26 * Math.cos(t);
+      b.sp.position.copy(b.hive.position);
+      b.sp.position.x += front + side; b.sp.position.z += front - side;
+      b.sp.position.y += 1.32 + 0.42 * Math.sin(t * 2) + 0.09 * Math.cos(5 * t);
+      b.sp.material.map = Math.cos(t) < 0 ? mirrorTex(b.map) : b.map;
+    }
+  }
   function updateWater(dt) {
+    if (area === 'farm') updateFarmAnimals(dt);
     const tt = performance.now() / 600;
     (twinkles[area] || []).forEach((s, i) => { const k = Math.max(0, Math.sin(tt * 2.4 + i * 1.7)); s.scale.set(0.42 * k + 0.001, 0.42 * k + 0.001, 1); });
     bobbers.forEach(b => { b.sp.position.y = b.y + Math.sin(tt * 0.8 + b.t) * 0.04; });
