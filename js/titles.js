@@ -7,6 +7,8 @@
 // 分類順序在 TITLE_CATS。釣魚稱號（每種魚三級＋魚類毀滅者）由 fishlog.js 的 FISH_TITLES 自動產生，不用手寫。
 const TITLE_CATS = ['釣魚', '稀世'];
 const TITLE_DEFS = [
+  { id:'pool', cat:'稀世', name:'沉潭聽鱗人', hint:'水潭神龕供奉傳說魚 10 尾', secret:true, have:s=>s.shrines?.pool>=10 },
+  { id:'peak', cat:'稀世', name:'古杉守犬人', hint:'深山神龕供奉星莓 40 顆', secret:true, have:s=>s.shrines?.peak>=40 },
   { id: 'fish_legend', cat: '釣魚', name: FISH_LEGEND_TITLE, hint: '拿到所有魚種的「釣魚王」', have: s => FishLog.legend(s) },
   { id: 'gem', cat: '稀世', name: WILD.GEM.title, hint: '全遊戲只有一顆的寶物，只有極幸運的人才會遇到', secret: true, have: s => !!(s.flags && s.flags.gem) }
 ];

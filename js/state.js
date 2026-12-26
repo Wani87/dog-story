@@ -10,6 +10,7 @@ const Game = (() => {
       year: 1, month: 1, day: 1, cal: 2,   // month: 1~8（每季 2 個月），day: 1~15；cal：曆法版本，見 newCalendar()
       hour: C.DAY_START,
       gold: C.START_GOLD,
+      shrines: { pool: 0, peak: 0 },
       inventory: {},               // key: seed_x / crop_x / fish_x
       farm: Array.from({ length: C.LAYOUT.farm.cols * C.LAYOUT.farm.rows }, () => ({ state: 'empty' })),
       dogs: [],                    // [{id, trust, honor}]
@@ -125,7 +126,10 @@ const Game = (() => {
   }
   function fill(data) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.farm) || !Array.isArray(data.dogs) || !data.inventory || typeof data.inventory !== 'object') throw new Error('存檔內容不完整');
-    state = Object.assign(fresh(), data); if (data.cal === undefined) delete state.cal; newCalendar();
+    state = Object.assign(fresh(), data);
+    const progress = (k, max) => Math.max(0, Math.min(max, Math.floor(Number(data.shrines?.[k]) || 0)));
+    state.shrines = { pool: progress('pool', 10), peak: progress('peak', 40) };
+    if (data.cal === undefined) delete state.cal; newCalendar();
     const need = C.LAYOUT.farm.cols * C.LAYOUT.farm.rows;     // 農田擴建後，舊存檔補上新增的空田
     while (state.farm.length < need) state.farm.push({ state: 'empty' });
     { const n = FIELD.size(FIELD.level(state.farm.length)); if (state.farm.length > n) state.farm.length = n; }      // 農田塊數一定是某一階的大小

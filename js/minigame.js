@@ -1,9 +1,9 @@
 // 釣魚資料與「橫向拉竿小遊戲」。物理與輸入分開：createState / step 是純函式，介面層另外接。
 const Fishing = {
-  rollFish(rarityBonus = 0, rareMult = 1, season = null) {        // season 沒給就只有全年的魚
-    const w = RARITY.map((r, i) => r.weight * (i > 0 ? 1 + Math.min(.5, rarityBonus) : 1));
+  rollFish(rarityBonus = 0, rareMult = 1, season = null, secret = false) {        // season 沒給就只有全年的魚
+    const w = secret ? [0, 50, 30, 20] : RARITY.map((r, i) => r.weight * (i > 0 ? 1 + Math.min(.5, rarityBonus) : 1));
     let x = Math.random() * w.reduce((a, b) => a + b, 0), rar = 0;
-    for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) { rar = i; break; } }
+    for (let i = 0; i < w.length; i++) { x -= w[i]; if (w[i] && x <= 0) { rar = i; break; } }
     const pool = FISH.filter(f => f.rarity === rar && (f.season === undefined || f.season === season)), wt = f => f.season === undefined ? 1 : FISHING.SEASON_WEIGHT;
     let y = Math.random() * pool.reduce((a, f) => a + wt(f), 0);
     for (const f of pool) { y -= wt(f); if (y < 0) return f; }

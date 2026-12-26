@@ -536,3 +536,18 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 @keyframes walk-in {from {opacity:0; transform:translate(-50%,15px)}}
 
 .walk-card > b > span {display:inline-block; white-space:nowrap; margin:0 5px}
+#secret {position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(#31514b,#0b1d23);color:#ffeab7;gap:10px;--edge:min(98vw,calc(100dvh - 175px),850px)}
+#secret .glade {position:relative;width:var(--edge);height:var(--edge);background-size:cover;border-radius:18px;box-shadow:0 0 0 2px #bda46c,0 8px 28px #0006}
+#secret canvas {position:absolute;transform:translate(-50%,-96%);pointer-events:none;transition:left .4s,top .4s;filter:drop-shadow(0 3px 2px #17271980)}
+#secret button {background:#fff0c9;color:#47341f;box-shadow:0 3px 7px #112a24aa;border:2px solid #b99752;border-radius:22px;font:bold 15px sans-serif;min-height:40px;min-width:42px;padding:5px 10px}
+#secret .glade button {position:absolute;transform:translate(-50%,-50%);padding:4px 7px;white-space:nowrap}
+#secret .glade button img {width:27px;height:27px}
+#secret .legend {text-align:center;width:min(95vw,510px);font:15px/1.45 sans-serif}
+#secret strong {font: bold 23px serif;letter-spacing:.2em}
+#secret small {display:block;font-size:14px;margin:5px}
+#secret p {color:#fff9e9;min-height:2.9em;margin:5px}
+@media (orientation:landscape) and (max-height:760px) {
+ #secret {flex-direction:row;--edge:min(96dvh,66vw)}
+ #secret .legend {width:29vw}
+ #secret .glade button {font-size:13px;min-height:34px}
+}

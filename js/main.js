@@ -58,6 +58,37 @@
   const sync = () => World.syncFarm(Game.s.farm);
 
   // 每個行動：precheck() 回傳錯誤訊息字串（或 null）表示能不能做；run() 是演出＋結果，回傳 true 表示消耗 1 小時
+  async function cast(secret = false) {
+    const bonus = Game.bonuses();
+    const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
+    const lv = Game.s.tools.rod - 1;
+    bonus.fishBox += rod ? CONTEST.RODS.BOX : TOOLS.rod.boxBonus[lv];     // 釣竿等級：判定框
+    bonus.fishRarity += rod ? CONTEST.RODS.SEARCH : TOOLS.rod.rarityBonus[lv];               // 非普通魚抽選權重
+    if (!secret) World.setHeroPose('fish'); World.dogBounce(0.8);
+    UI.toast('拋竿…', 1500); Sound.play('cast');
+    await wait(1500 + Math.random() * 800);
+    if (!secret && Math.random() > FISHING.BITE_CHANCE) { UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
+    Sound.play('bite');
+    const fish = Fishing.rollFish(bonus.fishRarity, 1, Game.seasonIndex(), secret);
+    const legend = fish.rarity === 3, key = 'fish_' + fish.id;
+    if (legend) await Moments.show('react_fish_legend_meet');      // 點一下才開始拉竿，不會措手不及
+    const ok = await FishGame.play(Fishing.params(fish, bonus, Fishing.guide(Game.s)));
+    if (ok) {
+      const rec = FishLog.record(Game.s, fish);
+      const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.addItem(key, count); Sound.play('win');
+      World.dogBounce(1.5);
+      if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
+      else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
+      UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}${count === 2 ? " ×2" : ""}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
+      const nt = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]); if (nt) Titles.autoWear(Game.s, nt.id);
+      for (const t of rec.titles) { await wait(900); Sound.play('fanfare'); await UI.showOverlay(t === FISH_LEGEND_TITLE ? '👑 獲得傳奇稱號' : '🏆 獲得稱號', `「${t}」` + (t === FISH_LEGEND_TITLE ? '\n所有魚種的釣魚王，瀑布潭的魚都認得你了！' : `\n累計釣到 ${FishLog.get(Game.s, fish.id).n} 隻${fish.name}`)); }
+    } else {
+      UI.toast('魚脫鉤了…');
+      if (legend) await Moments.show('react_fish_splash', { sub: '牠游回深處了…' }); else if (!await Moments.sad(['react_fish_splash'], { sub: '魚脫鉤了…' })) Sound.play('lose');
+    }
+    await wait(600);
+    return ok ? '釣到了' + fish.name + '！' : '魚脫鉤了…';
+  }
   const ACTIONS = {
     sow: {
       async run() {
@@ -128,34 +159,7 @@
         if (await travelTo('forest') === false) return false;
         if (!await goTo('stream')) return false;
         fishEnd = Infinity; paintBgm();
-        const bonus = Game.bonuses();
-        const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
-        const lv = Game.s.tools.rod - 1;
-        bonus.fishBox += rod ? CONTEST.RODS.BOX : TOOLS.rod.boxBonus[lv];     // 釣竿等級：判定框
-        bonus.fishRarity += rod ? CONTEST.RODS.SEARCH : TOOLS.rod.rarityBonus[lv];               // 非普通魚抽選權重
-        World.setHeroPose('fish'); World.dogBounce(0.8);
-        UI.toast('拋竿…', 1500); Sound.play('cast');
-        await wait(1500 + Math.random() * 800);
-        if (Math.random() > FISHING.BITE_CHANCE) { UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
-        Sound.play('bite');
-        const fish = Fishing.rollFish(bonus.fishRarity, 1, Game.seasonIndex());
-        const legend = fish.rarity === 3, key = 'fish_' + fish.id;
-        if (legend) await Moments.show('react_fish_legend_meet');      // 點一下才開始拉竿，不會措手不及
-        const ok = await FishGame.play(Fishing.params(fish, bonus, Fishing.guide(Game.s)));
-        if (ok) {
-          const rec = FishLog.record(Game.s, fish);
-          const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.addItem(key, count); Sound.play('win');
-          World.dogBounce(1.5);
-          if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
-          else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
-          UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}${count === 2 ? " ×2" : ""}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
-          const nt = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]); if (nt) Titles.autoWear(Game.s, nt.id);
-          for (const t of rec.titles) { await wait(900); Sound.play('fanfare'); await UI.showOverlay(t === FISH_LEGEND_TITLE ? '👑 獲得傳奇稱號' : '🏆 獲得稱號', `「${t}」` + (t === FISH_LEGEND_TITLE ? '\n所有魚種的釣魚王，瀑布潭的魚都認得你了！' : `\n累計釣到 ${FishLog.get(Game.s, fish.id).n} 隻${fish.name}`)); }
-        } else {
-          UI.toast('魚脫鉤了…');
-          if (legend) await Moments.show('react_fish_splash', { sub: '牠游回深處了…' }); else if (!await Moments.sad(['react_fish_splash'], { sub: '魚脫鉤了…' })) Sound.play('lose');
-        }
-        await wait(600);
+        await cast();
         return true;
       }
     },
@@ -201,6 +205,10 @@
       if (!met && Moments.shown === since) {
         const at = key === 'fish' ? 'water' : MEET[key] === 'patrol' ? 'trail' : key === 'harvest' && Game.seasonIndex() === 2 ? 'harvest' : MEET[key] === 'farm' && Game.s.hour >= 12 && Game.s.hour <= 14 ? 'noon' : null;
         if (at) { if (at === 'water') await wait(1400); await seasonal(at, since); }      // 先讓玩家看完釣魚結果
+      }
+      if (key === 'fish' || MEET[key] === 'patrol') {
+        try { await Secret.discover(key === 'fish' ? 'pool' : 'peak', cast); }
+        catch (e) { console.error(e); UI.toast('山徑被霧遮住了…'); }
       }      // 第一隻小狗固定在第一次務農登場，播種不會提前觸發
     }
     Busy.set(false);

@@ -2041,6 +2041,25 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   const huntReady = () => sniffing.tier === 4;
 
+  let scouting = false;
+  async function scoutDog(prompt) {
+    const a = actors.dog, p = a.root.position, speed = a.speed;
+    scouting = true;
+    try {
+      a.act = null; a.bounce = .45; a.speed = 6;
+      for (let r = 4; r >= 1; r--) {
+        for (let i = 0; i < 16; i++) {
+          const angle = i * Math.PI / 8, q = V3(p.x + Math.sin(angle)*r, 0, p.z - Math.cos(angle)*r);
+          if (!blockedIn(area,q.x,q.z) && lineFree(area,p,q)) {
+            steer(a,q);
+            await new Promise(resolve => setTimeout(resolve,850));
+            return await prompt();
+          }
+        }
+      }
+      return await prompt();
+    } finally { scouting = false; a.speed = speed; a.target = a.path = null; }
+  }
   function updateParty(dt) {
     const hp = actors.hero.root.position;
     heroMoving = hp.distanceToSquared(lastHero) > 0.000004;
@@ -2049,7 +2068,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     list.forEach((a, i) => {
       a.area = area; a.isDog = true;
       if (a.tag) a.tag.visible = false;
-      if (i === 0 && partyIds.length && huntLeader(a, dt)) { updateActor(a, dt); return; }
+      if (i === 0 && (scouting || partyIds.length && huntLeader(a, dt))) { updateActor(a, dt); return; }
       const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z, d = Math.hypot(dx, dz);
       const ring = 1.0 + 0.3 * i;
       if (d > 3.4 || (heroMoving && d > ring + 0.5)) {
@@ -2610,7 +2629,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
-  return { stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+  return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
