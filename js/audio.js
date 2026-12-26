@@ -116,6 +116,21 @@ const Sound = (() => {
 
   // ---------- 音效庫 ----------
   const SFX = {
+    cedarBell: t => {
+      for (const offset of [0,.18]) {
+        const f=offset?1046.5:784;
+        [1,2.01,3.17].forEach((ratio,i)=>tone(f*ratio,t+offset,1.55-i*.32,{vol:.115/(1+i*2)}));
+      }
+      noise(t,.65,{vol:.034,freq:2400,slideTo:1200});
+    },
+    lotusDrop: t => {
+      [.0,.19,.43].forEach((off,i)=>{
+        const f=[440,659.3,880][i];
+        tone(f,t+off,.13,{vol:.11,slideTo:f*1.88});
+        tone(f*1.88,t+off+.09,.85,{vol:.045});
+      });
+      noise(t,.68,{vol:.035,freq:700,slideTo:2300});
+    },
     click:   t => tone(660, t, 0.07, { type: 'triangle', vol: 0.18, slideTo: 880 }),
     coin:    t => { tone(988, t, 0.09, { type: 'square', vol: 0.12 }); tone(1319, t + 0.08, 0.25, { type: 'square', vol: 0.12 }); },
     splash:  t => { noise(t, 0.35, { freq: 900, slideTo: 3000, q: 0.8, vol: 0.3 }); tone(420, t, 0.18, { vol: 0.1, slideTo: 180 }); },
@@ -137,7 +152,7 @@ const Sound = (() => {
     morning: t => arp([N.C5, N.E5, N.G5], t, 0.14, { type: 'triangle', vol: 0.16 }),
     error:   t => tone(180, t, 0.18, { type: 'square', vol: 0.12 })
   };
-  const THROTTLE = { click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
+  const THROTTLE = { cedarBell:1200, lotusDrop:1200, click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
 
   function play(name, arg) {
     if (!prefs.sfx) return;

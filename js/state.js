@@ -11,6 +11,7 @@ const Game = (() => {
       hour: C.DAY_START,
       gold: C.START_GOLD,
       shrines: { pool: 0, peak: 0 },
+      divine: { peak:{given:0,home:false}, pool:{given:0,home:false} },
       inventory: {},               // key: seed_x / crop_x / fish_x
       farm: Array.from({ length: C.LAYOUT.farm.cols * C.LAYOUT.farm.rows }, () => ({ state: 'empty' })),
       dogs: [],                    // [{id, trust, honor}]
@@ -129,6 +130,7 @@ const Game = (() => {
     state = Object.assign(fresh(), data);
     const progress = (k, max) => Math.max(0, Math.min(max, Math.floor(Number(data.shrines?.[k]) || 0)));
     state.shrines = { pool: progress('pool', 10), peak: progress('peak', 40) };
+    state.divine = Divine.restore(state,data.divine);
     if (data.cal === undefined) delete state.cal; newCalendar();
     const need = C.LAYOUT.farm.cols * C.LAYOUT.farm.rows;     // 農田擴建後，舊存檔補上新增的空田
     while (state.farm.length < need) state.farm.push({ state: 'empty' });

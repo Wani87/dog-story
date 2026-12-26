@@ -49,6 +49,11 @@ const TitleDexUI = (() => {
         const txt = el('div', 'ttl-txt');
         txt.appendChild(el('b', '', own ? '🏆 ' + t.name : t.secret ? '🔒 ？？？？' : '🔒 ' + (seen ? t.name : '？？？？')));
         txt.appendChild(el('span', '', own ? (t.hint || '') : t.secret ? '？？？' : (seen ? t.hint : '釣到這種魚後才看得到條件')));
+        if (ShrineStories.tales[t.id] && t.have(s)) {
+          const story = el('button', 'shrine-replay', '讀' + ShrineStories.tales[t.id].name + '的故事');
+          story.onclick = () => ShrineStories.read(t.id);
+          txt.appendChild(story);
+        }
         row.appendChild(txt);
         if (own) { const b = el('button', on ? 'on' : '', on ? '卸下' : '佩戴'); b.onclick = () => { Titles.wear(s, on ? null : t.id); redraw(); }; row.appendChild(b); }
         grid.appendChild(row);

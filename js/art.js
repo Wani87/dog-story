@@ -25,7 +25,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"secret1": "20261226i", "wd1": "20261226i"}[name] || '20261226f'); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "secret1": "20261226i", "spirit1": "20261226j", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : rej(new Error(name));
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -71,7 +71,7 @@ const Art = (() => {
   function needDog(id) {
     const k = M && artKey(id), f = k && M.dogs[k];
     if (!f) { dogOK[id] = true; return Promise.resolve(true); }
-    if (!dogP[k]) dogP[k] = take(f[0]).then(() => { DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
+    if (!dogP[k]) dogP[k] = take(f[0]).then(() => { dogOK[id] = true; DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
     return dogP[k];
   }
   // 夜晚互動的專屬動作圖（night-<小狗id>.js，由 tools/build_night.py 產生）：打開互動畫面才載入。回傳 { eat, belly } 圖片，沒有就是 {}

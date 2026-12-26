@@ -27,7 +27,7 @@ const Secret = (() => {
     async function offer() {
       const remaining = outfit.need - s.shrines[place];
       const reward = '稱號「' + title.name + '」與「' + outfit.name + '」';
-      if (!remaining) return UI.showOverlay('神龕已圓滿', '已獲得' + reward);
+      if (!remaining) return ShrineStories.read(place);
       const keys = pool ? FISH.filter(f => f.rarity === 3).map(f => 'fish_' + f.id) : ['crop_starberry'];
       const choices = [];
       for (const key of keys) {
@@ -54,7 +54,9 @@ const Secret = (() => {
       info.textContent = '神龕泛出微光。已供奉 ' + s.shrines[place] + '/' + outfit.need;
       if (title.have(s)) {
         Sound.play('fanfare');
-        await UI.showOverlay('神龕的回禮', '獲得' + reward + '，可到稱號頁與衣櫃換上。');
+        await UI.showOverlay('神龕的回禮', '獲得' + reward + '，可到稱號頁與衣櫃換上。故事可在圖鑑的稱號頁重讀。', '翻開故事');
+        await ShrineStories.read(place);
+        Divine.appear(place,map,move,info);
       }
     }
     function actor(sheet, width) {
@@ -122,6 +124,7 @@ const Secret = (() => {
       }
     }
     refresh();
+    Divine.appear(place,map,move,info);
     document.body.append(root);
     try {
       await new Promise(resolve => {

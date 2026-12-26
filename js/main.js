@@ -288,7 +288,7 @@
 
   // ---------- WASD 走動 + 靠近提示 ----------
   const MODALS = ['moment', 'start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'field-overlay', 'fn-sheet'];
-  const modalOpen = () => Walk.paused || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const modalOpen = () => Walk.paused || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
   const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山冒險', patrolquick: '⛰️ 快速巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
   const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
   // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
@@ -325,6 +325,11 @@
       zones.push({ id: 'home', d: dist2(p, L.house.x, L.house.z) / 3.4, title: `🏠 小屋${Home.def(Game.s) ? `（${Home.def(Game.s).name}）` : ''}`, items: [{ label: '🌙 結束今天（睡覺）', run: () => { if (!Busy.is()) goToSleep(); } }, ...(Home.owned(Game.s) ? [{ label: '🏡 進屋', run: enterHome }, ...(Home.nextOf(Game.s) ? [{ label: `🏡 升級住宅（${Home.quote(Game.s, Home.nextOf(Game.s)).price.toLocaleString()} 金幣）`, run: upgradeHome }] : [])] : [{ label: `🏡 購買住宅（${HOMES.cabin.price.toLocaleString()} 金幣）`, run: buyHome }]), { label: '🏡 參觀樣品屋（免費）', run: visitSample }] });
       // 莊園裡走動的小狗：靠近就能互動，晚上可以摸摸
       World.dogsNear(p.x, p.z, 3.2).slice(0, 1).forEach(({ id, d }) => {
+        const guardian = Divine.byId(id);
+        if (guardian) {
+          zones.push({id:'dog_'+id,d:d/4,title:guardian.title+' · '+guardian.name,items:[{label:'🐾 陪伴',run:()=>dogYard(id)}]});
+          return;
+        }
         const o = Dogs.owned(Game.s, id), def = DOG_BY_ID[id];
         zones.push({ id: 'dog_' + id, d: d / 3.2 * 0.8, title: `🐶 ${Dogs.prefix(o)}${def.name}　信賴 ${o.trust}/100`, items: [
           ...(night ? [{ label: '🤚 摸摸（免費）', run: () => petDog(id) }] : []),
@@ -425,6 +430,11 @@
   async function dogYard(id) {
     if (Busy.is() || modalOpen()) return;
     Busy.set(true);
+    const guardian = Divine.byId(id);
+    if (guardian) {
+      try { await Divine.interact(guardian); } finally { Busy.set(false); }
+      return;
+    }
     const act = await DogUI.yard(id);
     Busy.set(false);
     if (act === 'care') { await doAction('dogcare', id); }

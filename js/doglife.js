@@ -18,7 +18,12 @@ const DogLife = (() => {
   // 檔案分三包（gait 走跑、life 日常、night 吃和翻肚子），主角靠近才下載；真正要畫時才解碼成貼圖，
   // 貼圖同時最多留 cap 張，太久沒用的先釋放（35 隻全部動作都留著要 200 MB 以上，手機撐不住）。
   const touch = window.matchMedia('(pointer: coarse)').matches, cap = touch ? 36 : 80;
-  const KIND = p => p === 'walk' || p === 'run' ? 'gait' : p === 'eat' || p === 'belly' ? 'night' : 'life';
+  function KIND(p,id) {
+    if (p==='walk' || p==='run') return 'gait';
+    if (p==='eat' || p==='belly' || p==='bell' || p==='lotus' || p==='nuzzle' ||
+        (p==='shake' && id==='divine_lotus')) return 'night';
+    return 'life';
+  }
   const uris = {}, tex = {}; let busy = 0, clock = 0;      // uris['life-id']＝{ 動作: 網址 } 或 null（沒有）；tex['id:動作']＝{ sheet, used }
   function fetchPack(kind, id) {
     const k = kind + '-' + id; if (k in uris || busy >= 2) return;
@@ -30,7 +35,7 @@ const DogLife = (() => {
     if (a.shiny && CONFIG.SHINY_ENABLED) return null;      // 異色犬沒有專屬圖，免得顏色不一樣
     const id = a.dogId, k = id + ':' + p, t = tex[k];
     if (t) { t.used = clock; return t.sheet; }
-    const u = uris[KIND(p) + '-' + id]; if (!u) { fetchPack(KIND(p), id); return null; }
+    const u = uris[KIND(p,id) + '-' + id]; if (!u) { fetchPack(KIND(p,id), id); return null; }
     if (!u[p]) return null;
     const n = tex[k] = { sheet: null, used: clock }, im = new Image();
     im.onload = () => { if (tex[k] === n) { n.sheet = Assets.register('dogpose_' + k, im, 2); n.used = clock; trim(); } };
@@ -38,7 +43,7 @@ const DogLife = (() => {
     im.src = u[p]; return null;
   }
   // 這隻有沒有這個動作的圖（未下載時不知道，回傳 undefined）
-  const has = (a, p) => { const k = KIND(p) + '-' + a.dogId; return uris[k] === undefined ? undefined : !!(uris[k] && uris[k][p]); };
+  const has = (a, p) => { const k = KIND(p,a.dogId) + '-' + a.dogId; return uris[k] === undefined ? undefined : !!(uris[k] && uris[k][p]); };
   function trim() {
     const L = Object.entries(tex).filter(([, t]) => t.sheet); let over = L.length - cap; if (over <= 0) return;
     for (const [k] of L.filter(([, t]) => clock - t.used > 2).sort((x, y) => x[1].used - y[1].used)) { if (over-- <= 0) break; Assets.drop('dogpose_' + k); delete tex[k]; }
@@ -199,7 +204,7 @@ const DogLife = (() => {
   // 晚上：回狗屋附近，各有各的睡姿（固定，同一隻狗每晚都一樣），偶爾翻身
   function* sleepNight(a) {
     if (W.homeDist(P(a)) > 5) { yield* go(a, W.home(), 2.6, 30); }
-    const h = hash(a.dogId) % 6, pose = h === 0 ? 'belly' : h === 1 ? 'lie' : 'sleep'; let z = R(0.5, 4);
+    const h = hash(a.dogId) % 6, pose = a.guardian ? 'sleep' : h === 0 ? 'belly' : h === 1 ? 'lie' : 'sleep'; let z = R(0.5, 4);
     yield* ready(a, [pose]);
     yield* act(a, R(14, 26), t => { if (t > z) { z = t + R(4, 7); pop(a, '💤', 1.4, 0.5); } const alt = SLEEP(t).alt; return pose === 'sleep' ? SLEEP(t) : { p: pose, f: pose === 'lie' ? 1 : 0, ...breathe(t * 0.7, 0.02), alt }; });
     flip(a);
@@ -284,16 +289,70 @@ const DogLife = (() => {
   const RESTING = ['sunbathe', 'nap', 'lie', 'snooze', 'snooze*'];
   // 任何一隻出錯都不能拖垮整個畫面：停下來發呆 5 秒再試
   function update(a, dt, night) { try { tick(a, dt, night); } catch (e) { console.error('小狗動作出錯', a.dogId, a.doing, e); a.job = null; end(a); a.restT = 5; } }
+  // 神犬沿用牧場路徑、貼圖快取和休息機制，但不派工、不尋寶也不觸發熟伴與獎勵。
+  function* divineMotion(a, pose) {
+    if (pose==='manifest') {
+      const d=a.guardian;
+      Art.need('spirit');
+      if (W.heroDist(P(a))>4) {
+        const h=W.hero();
+        yield* go(a,W.spot(h.x,h.z,1.6,3),5,22);
+      }
+      for (let t=0;t<4 && !Assets.get('spirit_'+d.place);t+=yield) a.act={f:SIT};
+      const sheet=Assets.get('spirit_'+d.place);
+      if (!sheet) return;
+      const k=d.spiritSize/d.size;
+      a.rite=3; Spirits.sound(d.place);
+      yield* act(a,5.5,{sheet,f:0,sx:k,sy:k});
+      return;
+    }
+    if (pose==='come') {
+      const h=W.hero();
+      yield* go(a,W.spot(h.x,h.z,1.1,1.8),5.4,24);
+      a.rite=2.8; Spirits.sound(a.guardian.place);
+      pose=a.guardian.place==='peak'?'nuzzle':'lotus';
+    }
+    if (pose==='run') {
+      const here=P(a).clone();
+      yield* go(a,around(a,3,6),5,6);
+      yield* go(a,here,5,6);
+      return;
+    }
+    if (pose==='sleep') { yield* ready(a,['sleep']); yield* sleep(a,8); return; }
+    face(a,W.hero());
+    yield* ready(a,[pose]);
+    const gift=pose==='lotus'||pose==='nuzzle';
+    yield* act(a,3.2,t=>({p:pose,f:gift?+(t>.6):swap(t,pose==='belly'?1.8:4)}));
+    emo(a,'fx_happy',1.2);
+    yield* act(a,1.4,sitting);
+  }
+  function divineAct(a,pose) {
+    a.nightJob=Game.isNight();
+    a.greeted=true;
+    if (pose==='come') { a.rite=2.4; Spirits.sound(a.guardian.place); }
+    if (pose==='belly' && Math.random()<.03) {
+      start(a,'manifest',(function*(){ yield* divineMotion(a,'belly'); yield* divineMotion(a,'manifest'); })());
+    } else start(a,pose,divineMotion(a,pose));
+  }
   function tick(a, dt, night) {
     const d = W.heroDist(P(a));
     if (a.nightJob !== night) { if (a.job) end(a); a.nightJob = night; }      // 天黑／天亮
     if (!night) {
-      if (d < 3 && !a.greeted) { a.greeted = true; if (!RESTING.includes(a.doing) && a.doing !== 'react') start(a, 'greet', greet(a)); }      // 正在躺著休息的就繼續躺，不特地爬起來
+      if (d < 3 && !a.greeted) { a.greeted = true; if (a.doing !== 'manifest' && a.doing !== 'come' && !RESTING.includes(a.doing) && a.doing !== 'react') start(a, 'greet', a.guardian ? divineMotion(a,a.guardian.place==='peak'?'bell':'shake') : greet(a)); }      // 正在躺著休息的就繼續躺，不特地爬起來
       else if (d > 4.5) a.greeted = false;
     }
     prefetch(a);
     if (a.job) { if (a.job.next(dt).done) { end(a); a.restT = night ? 0 : R(0.3, 1.6); } return; }
     if ((a.restT = (a.restT || 0) - dt) > 0) return;
+    if (a.guardian && !night) {
+      const routine=['stroll',a.guardian.place==='peak'?'bell':'shake','run','belly','stroll','bowl',a.guardian.place==='peak'?'nuzzle':'lotus','sleep'];
+      const i=a.stepIndex ?? (a.guardian.place==='peak'?0:3);
+      a.stepIndex=(i+1)%routine.length;
+      const pose=routine[i];
+      if (pose==='bowl'||pose==='stroll') { if (!perform(a,pose)) perform(a,'stroll'); }
+      else start(a,pose,divineMotion(a,pose));
+      return;
+    }
     if (!night && W.hour() < 10 && dutyToday(a.dogId) && a.dutyDay !== Game.s.help.day) { a.dutyDay = Game.s.help.day; start(a, 'duty', duty(a)); return; }
     if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
   }
@@ -304,7 +363,7 @@ const DogLife = (() => {
     return resolve(a, c);
   }
   return {
-    huntPose,
+    huntPose, divineAct,
     ACTS, REACT, event, mate, resetEvents() { for (const k in last) delete last[k]; }, update, end, perform, loves, gait, tex, uris, init(w) { W = w; }, frame(dt) { clock += dt; },
     attend(a) { if (a.job || a.dogId) { start(a, 'attend', attend(a)); } },
     names: () => Object.entries(ACTS).map(([k, A]) => [k, A.name])

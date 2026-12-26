@@ -1894,18 +1894,21 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
-    const owned = s.dogs;
-    { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (r.every(Boolean)) syncDogs(s); else setTimeout(() => syncDogs(s), 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
+    const owned = s.dogs.concat(Divine.home(s));
+    { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (s !== Game.s) return; if (r.every(Boolean)) syncDogs(s); else setTimeout(() => { if (s===Game.s) syncDogs(s); }, 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
     if (!owned.length) { partyIds = []; actors.dog = defaultDog; defaultDog.root.visible = false; return; }      // 重新開始後沒有小狗：隊伍要清空，不然主角回小屋時會出錯
     defaultDog.root.visible = false;
     const hp = actors.hero.root.position;
     owned.forEach((d, i) => {
-      const inParty = s.party.includes(d.id);
+      const guardian = Divine.byId(d.id);
+      if (guardian && !Assets.get('dog_'+d.id)) return;
+      const inParty = !guardian && s.party.includes(d.id);
       const start = inParty ? V3(hp.x - 0.8 - i * 0.2, 0, hp.z + 0.6 + (i % 3) * 0.3) : (nightNow() ? dogHomeSpot() : randomFarmSpot());
-      const a = makeActor(Assets.dogSheetName(d.id, d.shiny), dogActorHeight(d.id), start.x, start.z);
+      const a = makeActor(Assets.dogSheetName(d.id, d.shiny), dogActorHeight(d.id) * (guardian?.size || 1), start.x, start.z);
       a.isDog = true; a.area = inParty ? area : 'farm'; if (!Art.dogReady(d.id)) a.root.children.forEach(c => { c.visible = false; });
       a.sprite.userData.dogId = d.id; a.dogId = d.id; a.trait = d.trait; a.shiny = d.shiny; a.restT = Math.random() * 2.5;
-      a.tag = labelSprite(DOG_BY_ID[d.id].name, 1.9, 30);
+      a.guardian = guardian;
+      a.tag = labelSprite((guardian || DOG_BY_ID[d.id]).name, 1.9, 30);
       a.tag.position.set(0, a.baseH + 0.24, 0); a.tag.visible = false; a.root.add(a.tag);
       a.wanderT = Math.random() * 3; a.idleT = Math.random() * 3; a.slot = 0;
       dogActors[d.id] = a;
@@ -1915,7 +1918,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function setParty(ids) {
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
-    partyIds = ids.filter(id => dogActors[id]);
+    partyIds = ids.filter(id => dogActors[id] && !dogActors[id].guardian);
     partyIds.forEach((id, i) => { dogActors[id].slot = i; dogActors[id].area = area; });
     for (const id in dogActors) {
       if (partyIds.includes(id)) continue;
@@ -1940,7 +1943,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     hero: () => actors.hero.root.position,
     heroDist: p => Math.hypot(actors.hero.root.position.x - p.x, actors.hero.root.position.z - p.z),
     homeDist: p => Math.hypot(p.x - L.doghouse.x, p.z - L.doghouse.z),
-    list: () => Object.keys(dogActors).filter(id => !partyIds.includes(id)).map(id => dogActors[id]),
+    list: () => Object.keys(dogActors).filter(id => !partyIds.includes(id) && !dogActors[id].guardian).map(id => dogActors[id]),
     posts: () => [SPOTS.home, SPOTS.gate, SPOTS.sign, SPOTS.doghouse], fieldEdge: () => SPOTS.farm, field: () => ({ x: F.x, z: F.z }),
     bowl: () => farmBowl, ball: () => farmBall, bench: () => decoState.bench ? BENCH : null,
     // 挖土：地上留一塊翻過的土，30 秒後慢慢消失；clod＝飛出去的小土塊。都用現有的泥土貼花
@@ -1995,6 +1998,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       a.tag.visible = here && dh < 5.5 && a.root.visible && !(a.emo && !a.emo.nose);      // 頭頂有特效時先收起名字，不會疊在一起
       if (!here) { a.sprite.position.y = 0; continue; }            // 主角不在莊園時，留守的小狗不用演算
       DogLife.update(a, dt, night);
+      if (a.guardian) a.tag.position.y=a.baseH*(a.act?.sy || 1)+.24;
       updateActor(a, dt);
     }
   }
@@ -2426,6 +2430,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     tookOver = false;
     if (area === 'forest') updateCampfire();
     DogLife.frame(dt); updateWanderers(dt); updateEmotes(dt);
+    if (area==='farm' && Game.s && (dogActors.divine_cedar || dogActors.divine_lotus)) {
+      Spirits.night(dt,Game.s,dogActors);
+      SpiritFx.draw(dt,dogActors);
+    } else SpiritFx.hide();
     if (area === 'farm') updateLifeFx(dt);
     fadeTrees(dt);
     if (area === 'village') {

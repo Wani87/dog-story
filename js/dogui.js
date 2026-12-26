@@ -43,10 +43,11 @@ const DogUI = (() => {
     const s = Game.s;
     const box = el('div', 'dex');
     const tabs = el('div', 'dex-tabs');
-    [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號'], ['album', '💖 相簿']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
+    [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號'], ['album', '💖 相簿'], ['divine', '神犬']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
     // 分頁和關閉鈕固定在視窗最上面，往下捲也按得到
     const bar = el('div', 'dex-bar'), x = el('button', 'dex-x', '✕'); x.setAttribute('aria-label', '關閉圖鑑'); x.onclick = close; bar.append(tabs, x); box.appendChild(bar);
     const show = () => { const P = $('panel-box'), sc = dexShown === dexTab && !$('panel').classList.contains('hidden') ? P.scrollTop : 0; dexShown = dexTab; open(box); P.scrollTop = sc; };      // 同一頁重畫（例如換隨行、值日）時停在原來的位置
+    if (dexTab === 'divine') { Divine.render(box); show(); return; }
     if (dexTab === 'title') { TitleDexUI.render(box, () => dex(onChange)); show(); return; }
     if (dexTab === 'album') { Moments.album(box); show(); return; }
     if (dexTab === 'fish') { FishDexUI.render(box); show(); return; }
