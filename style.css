@@ -219,6 +219,16 @@ body.touch #actions button i { display: block; margin: 0; line-height: 1.2; }
 body.touch #actions button.sleep { background: #5b63b8; box-shadow: 0 3px 0 #3a4088; }
 .fn-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; } #fn-set { margin-top: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fn-grid button.small { min-height: 46px; border-radius: 12px; padding: 6px 4px; font-size: 14px; font-weight: 600; } .fn-grid button[data-label]::after { content: ' ' attr(data-label); } #fn-set #btn-new { background: #f1cdbf; color: #8a2f1a; }
+/* 音量：一列一個，開關按鈕＋拉桿＋百分比 */
+#fn-vol { display: grid; gap: 8px; margin-bottom: 8px; } .vol-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 46px; align-items: center; gap: 12px; }
+.vol-row button.small { min-height: 46px; border-radius: 12px; padding: 6px 4px; font-size: 14px; font-weight: 600; } .vol-row button[data-label]::after { content: ' ' attr(data-label); } .vol-row output { font-size: 14px; font-weight: 700; text-align: right; color: #7a5232; font-variant-numeric: tabular-nums; }
+.vol-row input { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.vol-row input::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #ffb84d var(--v, 100%), #e9d9b8 var(--v, 100%)); }
+.vol-row input::-moz-range-track { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #ffb84d var(--v, 100%), #e9d9b8 var(--v, 100%)); }
+.vol-row input::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -7px; border-radius: 50%; border: 3px solid #7a5232; background: #fff8e8; }
+.vol-row input::-moz-range-thumb { box-sizing: border-box; width: 26px; height: 26px; border-radius: 50%; border: 3px solid #7a5232; background: #fff8e8; }
+.vol-row input:focus-visible { outline: 3px solid #7a5232; outline-offset: -2px; border-radius: 12px; }
+@media (orientation: landscape) and (max-height: 520px) { #fn-vol { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } .vol-row { grid-template-columns: 76px minmax(0, 1fr) 40px; gap: 8px; } }
 body.touch #near-prompt { bottom: calc(160px + var(--sb)); padding: 8px 10px; gap: 6px; width: max-content; background: rgba(255,248,232,.92); }
 body.touch #near-prompt button { min-height: 46px; padding: 8px 13px; } body.touch #near-prompt .np-title { font-size: 13px; }
 body.touch .npc-face { width: 72px; height: 72px; }

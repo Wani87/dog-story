@@ -4,7 +4,13 @@
   const goTo = spot => new Promise(r => World.heroGoTo(spot, r));
   const goToPos = pos => new Promise(r => World.heroGoToPos(pos, r));
   const syncWild = () => { if (World.syncWild(Game.s.wild, Game.s.hunt && Game.s.hunt.spot)) Game.save(); };      // 挖掘點、山產
-  const setArea = a => { UI.setArea(a); syncWild(); Sound.setMode(a === 'village' ? 'village' : Game.isNight() ? 'night' : 'day'); UI.refresh(Game.s); };
+  // 現在該播哪首背景音樂（曲子在 js/audioManager.js）。標題曲在進遊戲後再播 12 秒（剛好 8 小節），換地圖就提早結束
+  let titleEnd = 0, fishEnd = 0, contestOn = false;
+  const paintBgm = () => {
+    const title = !document.getElementById('start-overlay').classList.contains('hidden') || Date.now() < titleEnd;
+    Bgm.play(title ? 'title' : contestOn || World.area === 'village' ? 'village' : Game.isNight() || (World.area === 'forest' && Date.now() < fishEnd) ? 'night' : World.area === 'forest' ? 'forest' : 'farm');
+  };
+  const setArea = a => { UI.setArea(a); syncWild(); titleEnd = 0; paintBgm(); UI.refresh(Game.s); };
   // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
   // 四季演出：這個時機抽到就播。since＝行動開始前播過幾段，中間已經有別的演出就讓位
   const SEASON_SUB = { react_spring_flower: '花瓣飄到手心裡了', react_spring_sneeze: '春天什麼都好，就是花粉太多', react_summer_melon: '休息一下，吃片西瓜', react_summer_splash: '溪水好涼！', react_autumn_harvest: '抱起來剛剛好', react_autumn_leaves: '落葉堆比想像中還深', react_winter_warm: '外面好冷，喝完再睡', react_winter_snow: '有沒有人可以拉我一把…' };
@@ -107,7 +113,7 @@
     fish: {
       async run() {
         await travelTo('forest');
-        await goTo('stream');
+        await goTo('stream'); fishEnd = Infinity; paintBgm();
         World.setHeroPose('fish'); World.dogBounce(0.8);
         UI.toast('拋竿…', 1500); Sound.play('cast');
         await wait(1500 + Math.random() * 800);
@@ -170,6 +176,7 @@
     Busy.set(true);
     let spent = false, met = false, since = Moments.shown; encounterMult = 1;
     try { spent = await a.run(arg); } catch (e) { console.error(e); }
+    if (key === 'fish') { fishEnd = Date.now() + 6000; setTimeout(paintBgm, 6050); }      // 晚一點才換回森林的音樂，連續釣魚時不會一直切換
     World.setHeroPose(null);
     sync();
     if (spent) {
@@ -217,9 +224,8 @@
   // ---------- 小狗大賽 ----------
   let pendingNotice = false;
   async function runContest() {
-    Busy.set(true);
-    await ContestUI.run();
-    Busy.set(false);
+    Busy.set(true); contestOn = true; paintBgm();
+    try { await ContestUI.run(); } finally { contestOn = false; paintBgm(); Busy.set(false); }
   }
   // 每月 15 日 18:00 以後：自動跳出開賽通知（在目前的行動結束後才跳出）
   async function maybeContestNotice() {
@@ -538,13 +544,13 @@
     World.init(document.getElementById('game'));
 
     Game.onChange((s, kind) => {
-      if (kind === 'init' || kind === 'reset') { syncAll(true); return; }
+      if (kind === 'init' || kind === 'reset') { syncAll(true); paintBgm(); return; }
       World.applySeason(Game.seasonIndex(s));
       Outfits.apply();
       World.setTime(s.hour, kind === 'newday');
       UI.refresh(s);
       if (kind === 'nightfall') Sound.play('night');
-      Sound.setMode(World.area === 'village' ? 'village' : Game.isNight(s) ? 'night' : 'day');
+      paintBgm();
       if (kind === 'newday') Sound.play('morning');
       if (kind === 'nightfall') { UI.toast('🌙 夜幕降臨，晚上的活動開始了'); if (Contest.isContestDay(s) && !s.contest.done) pendingNotice = true; }
     });
@@ -566,9 +572,17 @@
     });
     // 音量開關
     const mb = document.getElementById('btn-music'), sb = document.getElementById('btn-sfx');
-    const paintAudio = () => { Art.fill(mb, Sound.prefs.music ? '🎵' : '🔇'); Art.fill(sb, Sound.prefs.sfx ? '🔊' : '🔈'); mb.style.opacity = Sound.prefs.music || Art.icon('icon_music_off') ? 1 : .5; sb.style.opacity = Sound.prefs.sfx || Art.icon('icon_sfx_off') ? 1 : .5; };
+    const mv = document.getElementById('vol-music'), sv = document.getElementById('vol-sfx');
+    const paintVol = (el, on, v) => { v = on ? v : 0; const say = v ? v + '%' : '關'; el.value = v; el.style.setProperty('--v', v + '%'); el.setAttribute('aria-valuetext', say); el.nextElementSibling.textContent = say; };
+    const paintAudio = () => { Art.fill(mb, Sound.prefs.music ? '🎵' : '🔇'); Art.fill(sb, Sound.prefs.sfx ? '🔊' : '🔈'); mb.style.opacity = Sound.prefs.music || Art.icon('icon_music_off') ? 1 : .5; sb.style.opacity = Sound.prefs.sfx || Art.icon('icon_sfx_off') ? 1 : .5; paintVol(mv, Sound.prefs.music, Sound.prefs.musicVol); paintVol(sv, Sound.prefs.sfx, Sound.prefs.sfxVol); };
     mb.addEventListener('click', () => { Sound.setMusic(!Sound.prefs.music); paintAudio(); });
     sb.addEventListener('click', () => { Sound.setSfx(!Sound.prefs.sfx); paintAudio(); });
+    [[mv, 'setMusicVol'], [sv, 'setSfxVol']].forEach(([el, set]) => {
+      el.addEventListener('input', () => { Sound[set](el.value); paintAudio(); });
+      el.addEventListener('keydown', e => { if (e.code === 'Escape') Mobile.close(); e.stopPropagation(); });      // 方向鍵調音量，不要傳去走路
+      el.addEventListener('pointerup', () => el.blur());      // 放開後鍵盤還給遊戲
+    });
+    sv.addEventListener('change', () => setTimeout(() => Sound.play('click'), 150));      // 放開時試聽新的大小
     paintAudio();
     // 所有按鈕共用的點擊音
     document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('button:disabled')) Sound.play('click'); }, true);
@@ -625,7 +639,7 @@
     })();
     // 開始畫面：點一下才開始（取得鍵盤焦點並解鎖音訊）
     const startEl = document.getElementById('start-overlay');
-    const go = () => { startEl.classList.add('hidden'); Sound.ensure(); window.focus();
+    const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
       if (!chosen) setTimeout(() => World.measureFps(ms => { if (ms > 45 && !chosen && World.quality === 'std') { World.setQuality('eco'); paintQ(); UI.toast('偵測到畫面較慢，已切換成省電模式（在「功能」裡可改回）', 5000); } }), 2500);
       if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用「功能」裡的 💾 複製存檔碼備份', 5000); };
     startEl.addEventListener('click', go);

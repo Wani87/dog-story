@@ -1,13 +1,18 @@
-// 音效與背景音樂：全部用 Web Audio API 即時合成，不需要任何外部音檔。
+// 音效，以及整個遊戲聲音的總開關、音量、解鎖與暫停。全部用 Web Audio API 即時合成，不需要任何外部音檔。背景音樂的曲子在 js/audioManager.js。
 // 之後想換成真正的音檔：改 Sound.play 內對應名稱的實作，或呼叫 Sound.loadFile(name, url)。
 const Sound = (() => {
   const KEY = 'seasonal_dog_story_audio_v1';
   let ctx = null, master = null, sfxGain = null, bgmGain = null;
-  let prefs = { music: true, sfx: true };
+  let prefs = { music: true, sfx: true, musicVol: 100, sfxVol: 100 };      // 音量 1～100，100 是原本的大小；關閉時保留上次的音量
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  ['musicVol', 'sfxVol'].forEach(k => { const v = Math.round(+prefs[k]); prefs[k] = v >= 1 && v <= 100 ? v : 100; });      // 舊設定沒有音量，壞掉的值也用預設
+  const loud = v => (v / 100) ** 2;      // 耳朵對小聲比較敏感，用平方拉桿才會均勻
+  const bgmLevel = () => (prefs.music ? 0.16 * loud(prefs.musicVol) : 0), sfxLevel = () => (prefs.sfx ? 0.55 * loud(prefs.sfxVol) : 0);
   const last = {};               // 每種音效的節流
   const files = {};              // 外部音檔 buffer（選用）
-  let bgmTimer = null, bgmMode = 'day', nextNote = 0, step = 0;
+  const builtFns = [];           // 聲音建好（或重建）時通知背景音樂
+  const MAX_SAME = 3, MAX_ALL = 8;      // 同時發聲上限：同一種音效、全部音效
+  let voices = [], voice = null;        // 正在響的音效；voice 是正在排程的那一個
 
   function savePrefs() { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) {} }
 
@@ -17,12 +22,16 @@ const Sound = (() => {
     if (!AC) return null;
     const old = ctx; ctx = new AC();
     if (old) { old.onstatechange = null; try { const p = old.close(); if (p) p.catch(() => {}); } catch (e) { /* 已經關了 */ } }
-    master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
-    sfxGain = ctx.createGain(); sfxGain.gain.value = prefs.sfx ? 0.55 : 0; sfxGain.connect(master);
-    bgmGain = ctx.createGain(); bgmGain.gain.value = prefs.music ? 0.16 : 0; bgmGain.connect(master);
-    nextNote = ctx.currentTime + 0.1; clockAt = -1; frozen = 0; downSince = 0;
-    ctx.onstatechange = () => { if (ctx.state !== 'running') wake(); };
-    startBgm();
+    // 音效、音樂 → 壓縮器（只壓太大聲的部分）→ 主音量。壓縮器會自動把整體放大約 3.3 dB，主音量乘 0.684 抵銷，平常的音量不變
+    master = ctx.createGain(); master.gain.value = 0.9 * 0.684; master.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6; comp.knee.value = 0; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.2; comp.connect(master);
+    sfxGain = ctx.createGain(); sfxGain.gain.value = sfxLevel(); sfxGain.connect(comp);
+    bgmGain = ctx.createGain(); bgmGain.gain.value = bgmLevel(); bgmGain.connect(comp);
+    voices = []; voice = null; clockAt = -1; frozen = 0; downSince = 0;
+    ctx.onstatechange = () => { if (document.hidden) rest(); else if (ctx.state !== 'running') wake(); };
+    builtFns.forEach(f => f());
+    if (document.hidden) rest();
     return ctx;
   }
   function ensure(gesture) {
@@ -41,9 +50,15 @@ const Sound = (() => {
   // iPhone 的狀態是 'interrupted'，其他瀏覽器是 'suspended'，也可能顯示 'running' 但時鐘停住。遊戲本身不使用麥克風。
   let downSince = 0, clockAt = -1, frozen = 0;
   function wake() {
-    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+    if (!ctx || document.hidden || ctx.state === 'running' || ctx.state === 'closed') return;
     if (!downSince) downSince = performance.now();
     try { const p = ctx.resume(); if (p) p.catch(() => {}); } catch (e) { /* 還在被占用，稍後再試 */ }
+  }
+  // 切出分頁或鎖屏時暫停，時鐘一起停，回來從原處接著播
+  function rest() {
+    downSince = 0;
+    if (!ctx || ctx.state !== 'running') return;
+    try { const p = ctx.suspend(); if (p) p.catch(() => {}); } catch (e) { /* 已經停了 */ }
   }
   function watch() {
     if (!ctx || document.hidden) { clockAt = -1; frozen = 0; return; }
@@ -53,29 +68,47 @@ const Sound = (() => {
     if (frozen >= 3) build();                     // 顯示播放中，時鐘卻停了 3 秒：重建
   }
   setInterval(watch, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) rest(); else wake(); });
   ['focus', 'pageshow'].forEach(ev => window.addEventListener(ev, wake));
   try { navigator.mediaDevices.addEventListener('devicechange', () => setTimeout(wake, 300)); } catch (e) { /* 不支援就靠每秒檢查 */ }
 
+  // ---------- 同時發聲上限 ----------
+  // 滿了就讓最早的那個快速淡掉，讓新的先響：玩家剛做的動作一定聽得到
+  function openVoice(name) {
+    const now = ctx.currentTime;
+    voices = voices.filter(v => v.end > now);
+    const same = voices.filter(v => v.name === name);
+    const old = same.length >= MAX_SAME ? same[0] : voices.length >= MAX_ALL ? voices[0] : null;
+    if (old) { old.out.gain.setTargetAtTime(0, now, 0.01); voices.splice(voices.indexOf(old), 1); }
+    const w = WOBBLE[name] || 0;
+    voice = { name, out: ctx.createGain(), end: now, pitch: 1 + (Math.random() * 2 - 1) * w }; voice.out.connect(sfxGain); voices.push(voice);
+  }
+  const sfxOut = end => { if (!voice) return sfxGain; voice.end = Math.max(voice.end, end); return voice.out; };
+
+  // 每次觸發的音高隨機偏移，連續響才不會像機關槍。有旋律的（過關、早晚、愛心…）不偏，免得走音；pick 是越採越高的音階，只偏一點
+  const WOBBLE = { bark: 0.06, splash: 0.07, cast: 0.06, plant: 0.06, dig: 0.07, bug: 0.06, rustle: 0.07, anvil: 0.05, bite: 0.05, pick: 0.015 };
+  const pitch = () => (voice ? voice.pitch : 1);
+
   // ---------- 基本音源 ----------
-  function tone(freq, t0, dur, { type = 'sine', vol = 0.3, slideTo = null, dest = null, attack = 0.005 } = {}) {
-    const o = ctx.createOscillator(), g = ctx.createGain();
+  function tone(freq, t0, dur, { type = 'sine', vol = 0.3, slideTo = null, attack = 0.005 } = {}) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), k = pitch(); freq *= k; if (slideTo) slideTo *= k;
     o.type = type; o.frequency.setValueAtTime(freq, t0);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(dest || sfxGain);
+    o.connect(g); g.connect(sfxOut(t0 + dur));
     o.start(t0); o.stop(t0 + dur + 0.05);
   }
   function noise(t0, dur, { vol = 0.25, freq = 1200, q = 1, type = 'bandpass', slideTo = null } = {}) {
+    const k = pitch(); freq *= k; if (slideTo) slideTo *= k;
     const n = Math.floor(ctx.sampleRate * dur), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
     const src = ctx.createBufferSource(); src.buffer = buf;
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
     if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(f); f.connect(g); g.connect(sfxGain);
+    src.connect(f); f.connect(g); g.connect(sfxOut(t0 + dur));
     src.start(t0);
   }
   const N = { C4: 261.6, D4: 293.7, E4: 329.6, G4: 392, A4: 440, C5: 523.3, D5: 587.3, E5: 659.3, G5: 784, A5: 880, C6: 1046.5 };
@@ -112,57 +145,44 @@ const Sound = (() => {
     const now = performance.now();
     if (last[name] && now - last[name] < (THROTTLE[name] || 60)) return;
     last[name] = now;
-    try { SFX[name](c.currentTime + 0.01, arg); } catch (e) { console.warn('sfx', name, e); }
+    try { openVoice(name); SFX[name](c.currentTime + 0.01, arg); } catch (e) { console.warn('sfx', name, e); } finally { voice = null; }
   }
 
-  // ---------- 背景音樂：五聲音階的隨機旋律 + 簡單和弦墊底 ----------
-  const SCALES = {
-    day:   { notes: [261.6, 293.7, 329.6, 392, 440, 523.3, 587.3, 659.3], bpm: 96, bass: [130.8, 196, 174.6, 196], wave: 'triangle' },
-    night: { notes: [220, 261.6, 293.7, 329.6, 392, 440, 523.3], bpm: 62, bass: [110, 164.8, 130.8, 146.8], wave: 'sine' },
-    village: { notes: [293.7, 329.6, 370, 440, 493.9, 587.3, 659.3], bpm: 110, bass: [146.8, 220, 196, 220], wave: 'triangle' }
-  };
-  let melIdx = 3;
-  function scheduleBgm() {
-    if (!ctx || ctx.state !== 'running') return;
-    if (!prefs.music) { nextNote = ctx.currentTime + 0.1; return; }   // 音樂關閉時不排程
-    const sc = SCALES[bgmMode], beat = 60 / sc.bpm / 2;      // 八分音符
-    if (nextNote < ctx.currentTime - 0.5) nextNote = ctx.currentTime + 0.05;      // 中斷或背景節流後，不要把漏掉的音一次補完
-    while (nextNote < ctx.currentTime + 0.4) {
-      const t = Math.max(nextNote, ctx.currentTime + 0.02);
-      if (step % 8 === 0) tone(sc.bass[(step / 8) % sc.bass.length], t, beat * 7.5, { type: 'sine', vol: 0.5, dest: bgmGain, attack: 0.05 });
-      if (Math.random() < (bgmMode === 'night' ? 0.55 : 0.75)) {
-        melIdx = Math.max(0, Math.min(sc.notes.length - 1, melIdx + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
-        tone(sc.notes[melIdx], t, beat * (Math.random() < 0.3 ? 3 : 1.6), { type: sc.wave, vol: 0.45, dest: bgmGain, attack: 0.02 });
-      }
-      step++; nextNote += beat;
-    }
-  }
-  function startBgm() {
-    if (bgmTimer) return;
-    nextNote = ctx.currentTime + 0.1;
-    bgmTimer = setInterval(scheduleBgm, 150);
-  }
-  function setMode(m) { bgmMode = SCALES[m] ? m : 'day'; }
-
+  // ---------- 開關與音量 ----------
   function setMusic(on) {
     prefs.music = on; savePrefs();
-    if (ctx) bgmGain.gain.setTargetAtTime(on ? 0.16 : 0, ctx.currentTime, 0.1);
+    if (ctx) bgmGain.gain.setTargetAtTime(bgmLevel(), ctx.currentTime, 0.1);
   }
   function setSfx(on) {
     prefs.sfx = on; savePrefs();
-    if (ctx) sfxGain.gain.setTargetAtTime(on ? 0.55 : 0, ctx.currentTime, 0.05);
+    if (ctx) sfxGain.gain.setTargetAtTime(sfxLevel(), ctx.currentTime, 0.05);
   }
 
-  // 第一次使用者操作後啟動音訊
-  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => ensure(true), { passive: true, capture: true }));      // iPhone 只認放開手指的那一下
+  // 拉桿：0 等於關閉，並記得上一次的音量，再打開時還原
+  const toVol = v => Math.max(0, Math.min(100, Math.round(+v) || 0));
+  function setMusicVol(v) { v = toVol(v); if (v) prefs.musicVol = v; setMusic(v > 0); }
+  function setSfxVol(v) { v = toVol(v); if (v) prefs.sfxVol = v; setSfx(v > 0); }
 
-  return { play, setMode, setMusic, setSfx, ensure,
+  // 第一次使用者操作後啟動音訊
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => ensure(true), { passive: true, capture: true }));      // iPhone 只認放開手指的那一下
+
+  // 讀取並解碼外部音檔；只用來解碼，玩家還沒點擊也能先載。讀不到會丟出錯誤，由呼叫的人改用合成
+  async function decode(url) {
+    const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext, data = await r.arrayBuffer();
+    return new Promise((ok, no) => { const p = new OC(1, 1, 44100).decodeAudioData(data, ok, no); if (p) p.catch(no); });
+  }
+
+  return { play, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, ensure,
     get prefs() { return prefs; },
-    get ctx() { return ctx; }, get mode() { return bgmMode; },
-    loadFile(name, url) {          // 選用：載入外部音檔取代合成音效
-      return fetch(url).then(r => r.arrayBuffer()).then(b => ensure().decodeAudioData(b)).then(buf => {
+    get ctx() { return ctx; }, get bgmOut() { return bgmGain; },
+    // 選用：載入外部音檔取代合成音效。成功回傳 true；檔案不存在、格式不對時回傳 false 並沿用合成音，不會丟出錯誤
+    async loadFile(name, url) {
+      try {
+        const buf = await decode(url);
         files[name] = buf;
-        SFX[name] = t => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(sfxGain); s.start(t); };
-      });
+        SFX[name] = t => { const s = ctx.createBufferSource(), k = pitch(); s.buffer = buf; s.playbackRate.value = k; s.connect(sfxOut(t + buf.duration / k)); s.start(t); };
+        return true;
+      } catch (e) { console.warn('音檔載入失敗，改用合成音效：', name, url, e && e.message); return false; }
     } };
 })();

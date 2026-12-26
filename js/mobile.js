@@ -23,9 +23,10 @@ const Mobile = (() => {
   function menu() {
     $('fn-btn').addEventListener('click', () => (isOpen() ? close() : open()));
     $('fn-close').addEventListener('click', close);
+    let from = null; $('fn-sheet').addEventListener('pointerdown', e => { from = e.target; }, true);      // 從音量拉桿拖到外面放開，不算點外面
     $('fn-sheet').addEventListener('click', e => {      // 先收起選單再執行按鈕；點選單外面也會收起
       const b = e.target.closest('button');
-      if (e.target === $('fn-sheet') || (b && !b.disabled && !KEEP.includes(b.id))) close();
+      if ((e.target === $('fn-sheet') && from === e.target) || (b && !b.disabled && !KEEP.includes(b.id))) close();
     }, true);
     window.addEventListener('keydown', e => {
       if (e.repeat || e.defaultPrevented || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
