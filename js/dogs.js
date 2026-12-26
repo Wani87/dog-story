@@ -174,7 +174,9 @@ const Dogs = {
   together(s, id) {
     const d = this.owned(s, id), today = `${s.year}-${s.month}-${s.day}`;
     if (!d || d.togetherLast === today) return;
+    const priorStage=this.growth(d).stage;
     d.togetherDays = (d.togetherDays || 0) + 1;
+    if (this.growth(d).stage>priorStage && !(s.grew ||= []).includes(id)) s.grew.push(id);
     d.togetherLast = today;
   },
   rollExtras() {
@@ -195,6 +197,15 @@ const Dogs = {
              fishBox: (base.fishBox || 0) * m * keen, patrol: (base.patrol || 0) * m * dil };
   },
   // 隊伍成員（依加入順序，第 1 隻是隊長）；舊存檔沒有 party 時，用出戰犬補上
+  presets(s) {
+    const old=Array.isArray(s.teams)?s.teams:null;
+    s.teams=['日常散步','農場幫手','釣魚時光','森林探險'].map((label,i)=>{
+      const t=old?.[i], ids=Array.isArray(t?.ids)?t.ids:!old&&!i?s.party:[];
+      const name=typeof t?.name==='string' ? t.name.trim().slice(0,16) : '';
+      return {name:name||label,ids:[...new Set(ids)].filter(id=>typeof id==='string'&&this.owned(s,id)).slice(0,PARTY.MAX)};
+    });
+    return s.teams;
+  },
   fixParty(s) {
     s.dogs = s.dogs.filter(d => DOG_BY_ID[d.id]);      // 舊存檔裡已移除的小狗（例如九尾狐犬）直接略過
     if (!Array.isArray(s.party)) s.party = s.activeDogId ? [s.activeDogId] : [];
@@ -316,7 +327,9 @@ const Dogs = {
     const d = this.owned(s, id);
     let g = ignoreCap ? amount : Math.min(amount, this.remainingToday(s, id));
     g = Math.min(g, 100 - d.trust);
-    d.trust += g; if (g && d.trust >= 100 && d.full === undefined) d.full = [s.year, s.month, s.day];      // full＝信賴度滿 100 的日子
+    const priorStage=this.growth(d).stage;
+    d.trust += g;
+    if (this.growth(d).stage>priorStage && !(s.grew ||= []).includes(id)) s.grew.push(id); if (g && d.trust >= 100 && d.full === undefined) d.full = [s.year, s.month, s.day];      // full＝信賴度滿 100 的日子
     if (!ignoreCap) s.dogDaily[id] = (s.dogDaily[id] || 0) + g;
     return g;
   },

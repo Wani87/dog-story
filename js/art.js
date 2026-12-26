@@ -26,7 +26,7 @@ const Art = (() => {
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
       const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "secret1": "20261226i", "spirit1": "20261226j", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
-      el.onload = () => ART_LOADED[name] ? res(name) : rej(new Error(name));
+      el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
     });
@@ -78,6 +78,7 @@ const Art = (() => {
   const nightP = {};
   function needNight(id) {
     if (!M || !(M.night || []).includes(id)) return Promise.resolve({});
+    if (!nightP[id] && Object.keys(nightP).length >= 8) delete nightP[Object.keys(nightP)[0]];
     if (!nightP[id]) nightP[id] = script('night-' + id).then(n => { const d = ART_LOADED[n].pose, ks = Object.keys(d); return Promise.all(ks.map(k => decode(k, d[k], 2))).then(r => { const o = {}; r.forEach(j => { if (j) o[j.name] = j.img; }); return o; }); })
       .catch(e => { console.warn(e); delete nightP[id]; return {}; });      // 失敗就先用近似動作，下次打開再試
     return nightP[id];
@@ -94,16 +95,20 @@ const Art = (() => {
     return fish ? Promise.all([reactP[code], fish]).then(([art]) => art) : reactP[code];
   }
   const bigIcon = k => { const d = ART_LOADED['react-fish']; return d && d.big[k] || null; };
-  // 開場之後在背景慢慢抓，要播的時候才不用等
-  async function restOfReacts() { for (const c in (M && M.react) || {}) await (c === 'fish' ? script('react-fish').catch(() => null) : script('react-' + c.slice(6)).catch(() => null)); }
   const dogReady = id => !M || !!dogOK[id];
-  // 開場：core ＋ 預設小狗 ＋ 存檔裡已經有的小狗。onProgress(0~1)
-  function preload(onProgress = () => {}) {
+  // 開場：core ＋ 預設小狗 ＋ 隊伍與值日犬。onProgress(0~1)
+  function preload(onProgress = () => {}, snapshot) {
     if (!M) return Promise.resolve(true);
     let ids = [], season = 0;
-    try { const d = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); season = Math.floor((d.month - 1) / (d.cal ? CONFIG.MONTHS_PER_SEASON : 3)) % 4 || 0; /* 沒有 cal 的舊存檔還是一季 3 個月 */ } catch (e) { /* 沒有存檔就是春天 */ }
+    try { const d = snapshot || JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); season = Math.floor((d.month - 1) / (d.cal ? CONFIG.MONTHS_PER_SEASON : 3)) % 4 || 0; if (!M.parts["s"+season]) season=0; /* 沒有 cal 的舊存檔還是一季 3 個月 */ } catch (e) { /* 沒有存檔就是春天 */ }
     const sp = 's' + season;
-    try { ids = (JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).dogs || []).map(d => d.id).filter(id => DOG_BY_ID[id]); } catch (e) { /* 沒有存檔或不能讀 */ }
+    try {
+      const s = snapshot || JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY));
+      Dogs.fixParty(s);
+      ids = s.party.slice();
+      ids.push(...Dogs.helpers(s));
+      if(s.divine)ids.push(...Divine.home(s).map(d => d.id));
+    } catch (e) { /* 初次遊玩或損壞資料由 Game.init 處理 */ }
     ids = [...new Set(['shiba_sakura', ...ids])];
     const total = [...M.parts.core, ...(M.parts[sp] || []), ...(M.parts.fm || []), ...(season === 3 && M.parts.fw || [])].reduce((a, f) => a + f[1], 0) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
     let got = 0; const add = kb => { got += kb; onProgress(Math.min(1, got / total)); };
@@ -124,8 +129,6 @@ const Art = (() => {
     bg(); if (mq.addEventListener) mq.addEventListener('change', bg);
   }
   function apply() { live = true; pending.splice(0).forEach(register); }
-  // 開場之後在背景把其餘的小狗抓完，一次兩隻，不搶頻寬
-  async function restOfDogs() { for (let i = 0; i < DOGS.length; i += 2) await Promise.all(DOGS.slice(i, i + 2).map(d => needDog(d.id))); }
   const find = f => { for (const n in ART_LOADED) { const v = f(ART_LOADED[n]); if (v) return v; } return null; };
   // 美術插槽：每個「還沒有美術」的項目都已經在遊戲裡留好位置（佔位圖或佔位 3D），代號對應如下。
   // 補圖方式：把 PNG 以「代號.png」為檔名放進 farm-game/art_drop/，執行 tools/build_art.py 重新產生美術檔，不用改程式。
@@ -205,5 +208,5 @@ const Art = (() => {
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
   function readyImgs(more = []) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, restOfReacts, dogReady, restOfDogs, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

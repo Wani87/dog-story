@@ -3,21 +3,29 @@ const DogUI = (() => {
   const $ = id => document.getElementById(id);
   const SEASON_ICON = ['🌸 春', '☀️ 夏', '🍁 秋', '❄️ 冬'];
 
-  function thumb(id, size = 72, frame = 0, shiny = false) {
+  const lazy = new IntersectionObserver(entries => {
+    for (const {target,isIntersecting} of entries) if (isIntersecting) {
+      lazy.unobserve(target);
+      if (target.isConnected) target.paint();
+    }
+  }, {rootMargin:'120px'});
+  const forget = () => document.querySelectorAll('.dex-grid canvas').forEach(c => lazy.unobserve(c));
+  function thumb(id, size = 72, frame = 0, shiny = false, defer = false) {
     const c = document.createElement('canvas'); c.width = c.height = size;
     const draw = () => {
       const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames, g = c.getContext('2d');
       g.clearRect(0, 0, size, size); g.drawImage(sh.source, frame * fw, 0, fw, sh.source.height, 0, 0, size, size);
     };
-    if (Art.dogReady(id)) draw(); else Art.needDog(id).then(ok => { if (ok) draw(); });      // 圖還在下載就等到了再畫
+    c.paint = () => Art.dogReady(id) ? draw() : Art.needDog(id).then(ok => { if (ok && c.isConnected) draw(); });
+    if (defer) lazy.observe(c); else c.paint();      // 圖還在下載就等到了再畫
     return c;
   }
   function statText(st) {
     const o = Object.keys(WORK_NAME).filter(k => st[k]).map(k => WORK_NAME[k] + ' +' + +(st[k]*100).toFixed(2) + '%');
     return o.join('　') || '—';
   }
-  function open(html) { $('panel-body').innerHTML = ''; $('panel-body').appendChild(html); $('panel').classList.remove('hidden'); }
-  function close() { $('panel').classList.add('hidden'); }
+  function open(html) { forget(); $('panel-body').innerHTML = ''; $('panel-body').appendChild(html); $('panel').classList.remove('hidden'); }
+  function close() { forget(); $('panel').classList.add('hidden'); }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
 
   // ---------- 野生小狗事件 ----------
@@ -39,14 +47,21 @@ const DogUI = (() => {
 
   // ---------- 圖鑑 ----------
   let dexTab = 'dog', dexShown = null;
+  let query, owner;
   function dex(onChange) {
+    if (owner !== Game.s) { owner = Game.s; dexTab='dog'; query={text:'',group:'',job:'',sort:'',scroll:0}; }
     const s = Game.s;
     const box = el('div', 'dex');
     const tabs = el('div', 'dex-tabs');
     [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號'], ['album', '💖 相簿'], ['divine', '神犬']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
     // 分頁和關閉鈕固定在視窗最上面，往下捲也按得到
     const bar = el('div', 'dex-bar'), x = el('button', 'dex-x', '✕'); x.setAttribute('aria-label', '關閉圖鑑'); x.onclick = close; bar.append(tabs, x); box.appendChild(bar);
-    const show = () => { const P = $('panel-box'), sc = dexShown === dexTab && !$('panel').classList.contains('hidden') ? P.scrollTop : 0; dexShown = dexTab; open(box); P.scrollTop = sc; };      // 同一頁重畫（例如換隨行、值日）時停在原來的位置
+    const show = () => {
+      const panel=$('panel-box');
+      open(box);
+      panel.scrollTop=dexTab==='dog' ? query.scroll : 0;
+      panel.onscroll=()=>{if (box.isConnected && dexTab==='dog') query.scroll=panel.scrollTop;};
+    };
     if (dexTab === 'divine') { Divine.render(box); show(); return; }
     if (dexTab === 'title') { TitleDexUI.render(box, () => dex(onChange)); show(); return; }
     if (dexTab === 'album') { Moments.album(box); show(); return; }
@@ -55,11 +70,83 @@ const DogUI = (() => {
     const duty = Dogs.helpers(s), dr = el('div', 'dex-duty', `🌾 早上值日 ${duty.length} / ${HELP.SLOTS}${s.helpers ? '' : '（自動挑選）'}`);
     if (s.helpers) { const a = el('button', '', '改回自動挑選'); a.onclick = () => { s.helpers = null; Game.save(); dex(onChange); }; dr.appendChild(a); }
     if (s.dogs.length) box.appendChild(dr);
+    const teams=el('details','teams');
+    teams.append(el('summary','','隨行隊伍 · 四組預設'));
+    teams.open=!!query.teams;
+    teams.ontoggle=()=>{if(teams.isConnected)query.teams=teams.open;};
+    Dogs.presets(s).forEach((team,i)=>{
+      const line=el('div','team-line'), name=el('input');
+      name.value=team.name;name.maxLength=16;name.setAttribute('aria-label','隊名 '+(i+1));
+      name.onchange=()=>{name.value=team.name=name.value.trim()||team.name;Game.save();};
+      const save=el('button','','保存目前隊伍'), use=el('button','','套用');
+      save.disabled=!s.party.length;use.disabled=!team.ids.length;
+      save.onclick=()=>{
+        if(team.ids.length&&!confirm('覆蓋「'+team.name+'」的隊伍？'))return;
+        team.ids=s.party.slice();Game.save();query.teams=true;dex(onChange);
+      };
+      use.onclick=()=>{
+        const ids=Dogs.presets(s)[i].ids;
+        if(!ids.length)return;
+        s.party=ids.slice();Dogs.fixParty(s);World.setParty(s.party);
+        Game.save();query.teams=true;dex(onChange);onChange?.();
+      };
+      const preview=el('small');
+      preview.textContent=team.ids.map((id,j)=>(j?'':'隊長 ')+DOG_BY_ID[id].name+' · '+WorkSkill.info(s,id).spec.label).join('、')||'尚未保存';
+      line.append(name,save,use,preview);teams.append(line);
+    });
+    box.append(teams);
     const grid = el('div', 'dex-grid');
-    DOGS.forEach(def => {
+    const controls=el('div','dex-tools'), search=el('input'), count=el('span');
+    search.type='search'; search.placeholder='搜尋已遇見的小狗'; search.value=query.text;
+    search.oninput=e=>{if(!e.isComposing) filter();};
+    search.oncompositionend=filter;
+    controls.append(search);
+    function menu(key,label,options){
+      const select=el('select'); select.setAttribute('aria-label',label);
+      for (const [value,text] of Object.entries(options)) select.add(new Option(text,value));
+      select.value=query[key];
+      select.onchange=()=>{query[key]=select.value;filter();};
+      controls.append(select);
+    }
+    menu('group','篩選',{'':'全部',fav:'收藏',party:'隨行',help:'值日',story:'可讀故事',near:'接近成長',pal:'熟伴合作'});
+    menu('job','工作特長',{'':'全部特長',farm:'田間',fish:'釣魚',patrol:'巡山'});
+    menu('sort','排序',{'':'圖鑑順序',up:'信賴由低到高',down:'信賴由高到低',recent:'最近加入'});
+    const clear=el('button','','清除條件');
+    clear.onclick=()=>{owner=null;dex(onChange);};
+    controls.append(clear,count); box.append(controls);
+    function filter(){
+      query.text=search.value;
+      forget();grid.replaceChildren();
+      const term=query.text.trim(), owned=new Map(s.dogs.map((d,i)=>[d.id,{...d,i}]));
+      const results=DOGS.filter(({id,name})=>{
+        const d=owned.get(id);
+        if(!d) return !term && !query.group && !query.job;
+        if(term && !(Dogs.prefix(d)+name).includes(term)) return false;
+        const skill=WorkSkill.info(s,id);
+        if(query.job && skill.job!==query.job) return false;
+        switch(query.group){
+          case 'fav':return d.favorite;
+          case 'party':return s.party.includes(id);
+          case 'help':return duty.includes(id);
+          case 'story':return TwigStory.status(d).available;
+          case 'near':{const {next,days}=Dogs.growth(d);return next && (next.days-days<=1 || next.trust-d.trust<=5);}
+          case 'pal':return skill.stage>=3 && Pals.of(s,id).some(p=>p.n>=PALS.NEED);
+          default:return true;
+        }
+      });
+      if(query.sort)results.sort((a,b)=>{
+        const x=owned.get(a.id),y=owned.get(b.id);
+        if(!x||!y)return Number(!!y)-Number(!!x);
+        return query.sort==='recent'?y.i-x.i:(x.trust-y.trust)*(query.sort==='up'?1:-1);
+      });
+      count.textContent=results.length+' 隻';
+      if(!results.length)grid.append(el('p','hint','沒有符合條件的小狗，試試清除條件。'));
+      results.forEach(renderCard);
+    }
+    function renderCard(def) {
       const mine = Dogs.owned(s, def.id);
       const card = el('div', 'dex-card' + (mine ? '' : ' locked') + (def.legend ? ' legend' : ''));
-      const t = thumb(def.id, 72, 0, mine && mine.shiny); if (!mine) t.style.filter = 'brightness(0) opacity(.35)';
+      const t = thumb(def.id, 72, 0, mine && mine.shiny,true); if (!mine) t.style.filter = 'brightness(0) opacity(.35)';
       card.appendChild(t);
       const info = el('div', 'dex-info');
       info.appendChild(el('b', '', mine ? Dogs.prefix(mine) + (def.legend ? '⭐ ' : '') + def.name : '？？？'));
@@ -80,14 +167,18 @@ const DogUI = (() => {
         const on = duty.includes(def.id), n = Dogs.helpPlots(s, def.id), hb = el('button', 'duty' + (on ? ' on' : ''), on ? `✔ 值日中・早上照顧 ${n} 塊田` : `🌾 值日（可照顧 ${n} 塊田）`);
         hb.onclick = () => { const msg = Dogs.toggleHelper(s, def.id); if (msg) { UI.toast(msg); return; } Game.save(); dex(onChange); };
         info.appendChild(hb);
+        const fav=el('button','favorite',mine.favorite?'★ 已收藏':'☆ 收藏');
+        fav.setAttribute('aria-pressed',String(!!mine.favorite));
+        fav.onclick=()=>{mine.favorite=!mine.favorite;Game.save();filter();};
+        info.append(fav);
         const mb = el('button', 'mem', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(def.id, () => dex(onChange)); info.appendChild(mb);
       } else if (def.legend || s.hints[def.id]) {
         info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（去村莊問問 NPC）'));
       }
       card.appendChild(info);
       grid.appendChild(card);
-    });
-    box.appendChild(grid);
+    }
+    filter();box.appendChild(grid);
     box.appendChild(el('p', 'hint', `隊伍合計（已套上限）：${statText(Game.bonuses())}。最多帶 ${PARTY.MAX} 隻小狗隨行：能力加成採「遞減加總」（每項能力由高到低算 100%、30%、15%、10%、5%）。留在家的小狗白天在莊園散步，晚上睡在狗屋旁。值日的小狗每天早上會先幫忙澆水、捉蟲，隨行和留守都可以，留守的多顧 ${HELP.HOME} 塊；改了之後從隔天早上開始。`));
     const rules = el('details', 'hint');
     rules.appendChild(el('summary', '', '工作能力說明與上限'));
@@ -114,11 +205,14 @@ const DogUI = (() => {
   }
 
   // ---------- 回憶簿：八枚紀念章和熟伴名單（規則在 memories.js）。back＝按返回回到哪裡 ----------
-  function book(id, back) {
+  function book(id, back, page=0) {
     const s = Game.s, d = Dogs.owned(s, id), def = DOG_BY_ID[id]; if (!d) return;
     Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
     const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
     const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);
+    const tabs=el('div','bk-tabs');
+    box.append(tabs);
+    const first=box.children.length;
     const { days, name, next } = Dogs.growth(d);
     box.appendChild(el('h4', '', `${name}　相處 ${days} 天`));
     box.appendChild(el('div', 'sub', '一起工作、值日照顧農田或互動，每天算一次。' +
@@ -134,12 +228,12 @@ const DogUI = (() => {
       if (skill.scout) box.appendChild(el('div', 'sub', '只計每天新成熟的株數。熟伴在場時，後天的預估沿用目前值日安排，假設明天不再手動照顧或採收。'));
       if (skill.stage >= 2) {
         const swap = el('button', 'ok', '換成'+spec.names[+!skill.second]);
-        swap.onclick = () => { if (WorkSkill.toggle(s,id)) { Game.save(); book(id, back); } };
+        swap.onclick = () => { if (WorkSkill.toggle(s,id)) { Game.save(); book(id, back,page); } };
         box.appendChild(swap);
       }
       if (skill.stage) {
         const pin = el('button','ok',s.workPrefs?.[job]===id ? '恢復自動選犬' : '優先讓牠負責'+spec.label);
-        pin.onclick=()=>{WorkSkill.prefer(s,id); Game.save(); book(id,back);};
+        pin.onclick=()=>{WorkSkill.prefer(s,id); Game.save(); book(id,back,page);};
         box.appendChild(pin);
         const current = WorkSkill.pick(s,job);
         box.appendChild(el('div','sub', (current ? '目前由'+DOG_BY_ID[current.dog.id].name+'負責。' : '帶牠隨行才能使用本領。') +
@@ -149,13 +243,16 @@ const DogUI = (() => {
         skill.stage < 3 ? '信賴 65 或相處 14 天就能和熟伴合作。' :
         skill.pal ? '合作夥伴 · ' + DOG_BY_ID[skill.pal].name : '帶一位熟伴隨行就能合作。'));
     }
+    const story=box.children.length;
     TwigStory.shelf(box,d);
+    const badges=box.children.length;
     if (d.fieldPair) box.appendChild(el('div', 'sub', day(d.fieldPair.day) + '，第一次和' + DOG_BY_ID[d.fieldPair.with].name + '一起照顧農田。'));
     box.appendChild(el('h4', '', `紀念章　${L.filter(m => m.got).length} / ${L.length}`));
     L.forEach(m => {
       const M = MEMORY[m.key], c = el('div', 'bk-badge' + (m.got ? '' : ' locked')); c.appendChild(el('span', 'bk-ico', `[[memory_${m.key}|${M.emoji}]]`));
       c.appendChild(el('b', '', M.name)); c.appendChild(el('span', 'bk-day', !m.got ? M.hint : m.day ? day(m.day) + (m.key === 'friend' && d.mem.friendOf && DOG_BY_ID[d.mem.friendOf] ? `\n和${DOG_BY_ID[d.mem.friendOf].name}` : '') : '')); grid.appendChild(c);
     }); box.appendChild(grid);
+    const friends=box.children.length;
     const pals = Pals.of(s, id), best = pals.filter(p => p.n >= PALS.NEED), near = pals.filter(p => p.n < PALS.NEED).slice(0, 3), row = el('div', 'bk-pals');
     box.appendChild(el('h4', '', `[[icon_friendship|🐾]] 熟伴　${best.length} 位`));
     let expanded=false;
@@ -177,7 +274,7 @@ const DogUI = (() => {
           star.setAttribute('aria-pressed',String(pin));
           star.onclick=()=>{
             if(pin) delete d.pinPal; else d.pinPal=p.id;
-            Game.save(); book(id,back);
+            Game.save(); book(id,back,page);
             $('panel-box').scrollTop=$('panel-box').scrollHeight;
           };
           cell.append(star);
@@ -192,6 +289,18 @@ const DogUI = (() => {
     renderPals();
     box.appendChild(pals.length ? row : el('div', 'sub', '常和同一隻狗一起隨行，睡覺後會慢慢變熟。'));
     if (best.length) box.appendChild(el('div','sub','可置頂一位熟伴。一起隨行時優先合作，留在莊園時也會優先找牠玩。'));
+    function select(index){
+      page=index;
+      [...box.children].forEach((child,i)=>{
+        if(i>=first) child.hidden=(i<story?0:i<badges?1:i<friends?3:2)!==page;
+      });
+      [...tabs.children].forEach((button,i)=>button.classList.toggle('on',i===page));
+      $('panel-box').scrollTop=0;
+    }
+    ['成長','故事','熟伴','紀念'].forEach((text,i)=>{
+      const button=el('button','',text);button.onclick=()=>select(i);tabs.append(button);
+    });
+    select(page);
     open(box); $('panel-box').scrollTop = 0;
   }
 
@@ -213,7 +322,7 @@ const DogUI = (() => {
   // 原圖很大，不直接讀：放好後執行 python3 tools/build_night.py . 壓成 js/art/night-<小狗id>.js，由 Art.needNight 載入。沒有就用 CSS 近似動作。
   let inCare = false;
   const POSE_FRAMES = 2, poseCache = {};
-  const loadPoses = id => Art.needNight(id).then(o => { for (const p in o) poseCache[id + '_' + p] = o[p]; });
+  const loadPoses = id => Art.needNight(id).then(o => { while (Object.keys(poseCache).length > 24) delete poseCache[Object.keys(poseCache)[0]]; for (const p in o) poseCache[id + '_' + p] = o[p]; });
   const poseImg = (id, pose) => poseCache[id + '_' + pose] || null;
   const EAT = { mx: 0.76, my: 0.9, dx: 0, dy: 0, lift: false };      // 量不到嘴巴位置時用的預設值
   // 碗（farm_dog_bowl）：w 占畫面多寬；bite 嘴巴碰到飼料的地方；前緣弧線以下畫在小狗前面，嘴巴才像埋在碗裡
@@ -262,7 +371,7 @@ const DogUI = (() => {
     c.eatInfo = () => posePlace(id, 'eat', poseImg(id, 'eat'));
     c.setBowl = im => { bowl = im; };
     c.ready = loadPoses(id);      // 動作圖還在下載時，要用到的地方先等它
-    if (Art.dogReady(id)) draw(); else Art.needDog(id).then(ok => { if (ok) draw(); });
+    if (Art.dogReady(id)) draw(); else Art.needDog(id).then(ok=>{if(ok)draw();});
     return c;
   }
 

@@ -653,3 +653,15 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 .divine-card.reunion{background:#223648;color:#fff0cb;justify-content:center}
 .divine-card.reunion button{background:#ffe5ad;color:#41301f;padding:10px 26px}
 @media(max-height:520px) and (orientation:landscape){#spirit-show{width:92vw;max-width:820px;padding:14px}#spirit-show .spirit-stage{float:left;width:47%;height:58dvh;margin:0 14px 0 0}#spirit-show p{font-size:14px}}
+.dex-tools,.bk-tabs,.team-line {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+.dex-tools input,.dex-tools select,.team-line input {font:inherit;font-size:16px;min-width:0;max-width:100%;border:1px solid #d9b989;background:#fffaf0;color:#523922;border-radius:12px;padding:8px}
+.dex-tools input {flex:1 1 100%}
+.dex-tools select,.team-line input {flex:1 1 106px}
+.dex-tools button,.bk-tabs button,.team-line button {padding:8px 12px;min-height:40px;border-radius:12px;background:#ffe5ad;color:#57371e}
+.bk-tabs .on,.dex .favorite[aria-pressed=true]{background:#557850;color:white}
+.dex-info,.team-line {overflow-wrap:anywhere;min-width:0}
+.book > [hidden]{display:none!important}
+.teams summary{cursor:pointer;padding:10px;background:#f6e7cb;border-radius:12px}
+.team-line small{flex:1 1 100%;line-height:1.6}
+.team-line{padding:8px;border-bottom:1px solid #dec79e}
+#toast.show.skippable{pointer-events:auto;cursor:pointer;white-space:pre-line;line-height:1.55;max-height:42vh;overflow:auto}

@@ -48,7 +48,7 @@ const FieldUI = (() => {
       const pick = (i, p, auto) => {
         const now = performance.now(); if (!auto) { combo = now - at < FARM.COMBO_MS ? combo + 1 : 1; at = now; best = Math.max(best, combo); }
         const plus = !auto && combo % FARM.COMBO === 0 ? 1 : 0, r = Farming.pick(s, i, o.bonus, o.bumper, plus); if (!r) return;
-        plots++; extra += plus; if (r.again) again++; got[r.crop] = (got[r.crop] || 0) + r.n;
+        Game.record('harvest',r.n); plots++; extra += plus; if (r.again) again++; got[r.crop] = (got[r.crop] || 0) + r.n;
         World.syncFarm(s.farm, i); const q = World.tilePos(i); World.pop('✨', q.x, q.z, 0.9, 0.5); saveSoon(); Sound.play('pick', auto ? 2 : combo); fly('crop_' + r.crop, CROPS[r.crop].emoji, p, top);
         if (!auto && combo > 1) { cb.className = 'fd-combo' + (plus ? ' plus' : ''); void cb.offsetWidth; cb.classList.add('go'); cb.textContent = plus ? `連採 ×${combo}　多 1 個！` : `連採 ×${combo}`; if (plus) World.dogBounce(0.7); }
         paint(); if (!left()) finish(700);

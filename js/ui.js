@@ -4,9 +4,11 @@ const UI = (() => {
   let toastTimer = null;
   let inVillage = false, area = 'farm';
 
-  function toast(msg, ms = 2200) {
+  function toast(msg, ms = 2200, skip) {
     const t = $('toast');
     Art.fill(t, msg);
+    t.classList.toggle('skippable',!!skip);
+    t.onclick=skip?()=>{t.classList.remove('show');skip();}:null;
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), ms);

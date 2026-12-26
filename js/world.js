@@ -1924,32 +1924,69 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     // 每公分肩高換算為 0.018 場景單位。makeActor 另乘小狗圖的 1.45 留白補償。
     return cm * k * 0.018 * 120 / (shoulderPx * 1.45);
   }
+  let dogGeneration = 0, addPartyActor;
   function syncDogs(s) {
+    const generation = ++dogGeneration;
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
-    for (const id in dogActors) { scene.remove(dogActors[id].root); delete dogActors[id]; }
+    for (const id in dogActors) {
+      const a = dogActors[id];
+      scene.remove(a.root);
+      // 只回收 makeActor 的獨立貼圖與名牌，姿勢貼圖由 DogLife 管理。
+      (a.base?.tex || a.tex).dispose();
+      a.sprite.material.dispose();
+      a.tag.material.map.dispose();
+      a.tag.material.dispose();
+      delete dogActors[id];
+    }
     const owned = s.dogs.concat(Divine.home(s));
-    { const miss = owned.filter(d => !Art.dogReady(d.id)); if (miss.length) Promise.all(miss.map(d => Art.needDog(d.id))).then(r => { if (s !== Game.s) return; if (r.every(Boolean)) syncDogs(s); else setTimeout(() => { if (s===Game.s) syncDogs(s); }, 5000); }); }   // 圖還沒到：先不顯示，到了再出現；失敗過 5 秒再試
+    // 角色就緒才加入場景，舊讀檔的回呼不得改動現有隊伍。
+    const current = () => generation === dogGeneration && s === Game.s;
+    async function fillFarm() {
+      while (current()) {
+        const missing = owned.filter(d => !dogActors[d.id]);
+        if (!missing.length) return;
+        const priority = [...s.party, ...Dogs.helpers(s)];
+        missing.sort((a,b) => Number(priority.includes(b.id))-Number(priority.includes(a.id)));
+        for (let i=0; i<missing.length && current(); i+=2) {
+          await Promise.all(missing.slice(i,i+2).map(d => Art.needDog(d.id)));
+          if (!current()) return;
+          missing.slice(i,i+2).forEach(d => addActor(d,owned.indexOf(d)));
+          if (s.party.some(id => dogActors[id] && !partyIds.includes(id))) setParty(s.party);
+          await new Promise(resolve => setTimeout(resolve, 40));
+        }
+        if (missing.some(d => !Art.dogReady(d.id))) await new Promise(resolve => setTimeout(resolve,5000));
+      }
+    }
     if (!owned.length) { partyIds = []; actors.dog = defaultDog; defaultDog.root.visible = false; return; }      // 重新開始後沒有小狗：隊伍要清空，不然主角回小屋時會出錯
     defaultDog.root.visible = false;
     const hp = actors.hero.root.position;
-    owned.forEach((d, i) => {
+    function addActor(d,i) {
+      if (!Art.dogReady(d.id) || dogActors[d.id]) return;
       const guardian = Divine.byId(d.id);
       if (guardian && !Assets.get('dog_'+d.id)) return;
       const inParty = !guardian && s.party.includes(d.id);
-      const start = inParty ? V3(hp.x - 0.8 - i * 0.2, 0, hp.z + 0.6 + (i % 3) * 0.3) : (nightNow() ? dogHomeSpot() : randomFarmSpot());
+      const start = inParty ? V3(hp.x - 0.8 - s.party.indexOf(d.id) * 0.2, 0, hp.z + 0.6 + (i % 3) * 0.3) : (nightNow() ? dogHomeSpot() : randomFarmSpot());
       const a = makeActor(Assets.dogSheetName(d.id, d.shiny), dogActorHeight(d.id) * (guardian?.size || 1), start.x, start.z);
-      a.isDog = true; a.area = inParty ? area : 'farm'; if (!Art.dogReady(d.id)) a.root.children.forEach(c => { c.visible = false; });
+      a.isDog = true; a.area = inParty ? area : 'farm';
       a.sprite.userData.dogId = d.id; a.dogId = d.id; a.trait = d.trait; a.shiny = d.shiny; a.restT = Math.random() * 2.5;
       a.guardian = guardian;
       a.tag = labelSprite((guardian || DOG_BY_ID[d.id]).name, 1.9, 30);
       a.tag.position.set(0, a.baseH + 0.24, 0); a.tag.visible = false; a.root.add(a.tag);
       a.wanderT = Math.random() * 3; a.idleT = Math.random() * 3; a.slot = 0;
       dogActors[d.id] = a;
-    });
+    }
+    addPartyActor = id => { const i = owned.findIndex(d => d.id === id); if (i >= 0) addActor(owned[i],i); };
+    owned.forEach(addActor);
+    setTimeout(fillFarm, 150);
     setParty(s.party);
   }
   function setParty(ids) {
+    const generation = dogGeneration;
+    if (addPartyActor) ids.filter(id => !dogActors[id] && Art.dogReady(id)).forEach(addPartyActor);
+    ids.filter(id => !Art.dogReady(id)).forEach(id => Art.needDog(id).then(ok => {
+      if (ok && generation === dogGeneration && Game.s.party.includes(id) && !dogActors[id]) { addPartyActor(id); setParty(Game.s.party); }
+    }));
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     partyIds = ids.filter(id => dogActors[id] && !dogActors[id].guardian);
@@ -2407,14 +2444,49 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   let stopped = false, held = false;
+  let lastInput = performance.now(), lastDraw = 0, auto = false;
+  let sampleMs = 0, frames = 0, good = 0, cooldown = 0;
+  function resetTiming() {
+    lastFrame = lastInput = performance.now();
+    sampleMs = frames = good = 0;
+    clock?.getDelta();
+  }
+  document.addEventListener('visibilitychange', resetTiming);
+  for (const event of ['pointerdown','keydown','pointermove','wheel'])
+    window.addEventListener(event, () => lastInput = performance.now(), {passive:true});
+  function adapt(gap, now) {
+    if (!auto || now < cooldown || gap >= 500) return;
+    sampleMs += gap;
+    if (++frames < 90) return;
+    const avg = sampleMs / frames;
+    frames = sampleMs = 0;
+    good = avg < 37 ? good+1 : 0;
+    if ((quality === 'std' && avg > 46) || (quality === 'eco' && good >= 3)) {
+      setQuality(quality === 'std' ? 'eco' : 'std');
+      cooldown = now + 15000;
+      good = 0;
+      World.onQuality?.();
+    }
+  }
+  function automatic(on) {
+    auto = on;
+    cooldown = 0;
+    resetTiming();
+  }
   function loop() {
     if (stopped) return;
     requestAnimationFrame(loop);
-    if (held) return;                                        // 檢查模式暫停畫面用
+    if (held || document.hidden) return;                                        // 檢查模式暫停畫面用
     const now = performance.now(), Q = QUALITY[quality];
     if (now - lastFrame < 1000 / Q.fps - 3) return;          // 限制每秒張數：高更新率螢幕不白白多畫
     const gap = now - lastFrame; lastFrame = now;
-    step(Math.min(clock.getDelta(), 0.1));
+    const dex = document.querySelector('#panel:not(.hidden) .dex');
+    const idle = now-lastInput > 15000 && !heroMoving && !actors.hero.target && World.canMove?.();
+    const quiet = !Busy.is() && (dex || idle);
+    const skip = quiet && now-lastDraw < (dex ? 200 : 65);
+    if (!skip) lastDraw = now;
+    if (!quiet) adapt(gap, now);
+    step(Math.min(clock.getDelta(), 0.1), skip);
     if (watch && gap < 500) {                                 // 自動偵測：開始玩之後的前幾秒如果明顯太慢，通知外面
       watch.n++; watch.t += gap;
       if (watch.n >= 120) { const cb = watch.cb, avg = watch.t / watch.n; watch = null; cb(avg); }
@@ -2672,7 +2744,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
-  return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+  return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,

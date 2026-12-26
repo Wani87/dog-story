@@ -78,7 +78,7 @@
     if (params.assisted) Pals.cooperate(Game.s,skill);
     if (ok) {
       const rec = FishLog.record(Game.s, fish);
-      const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.addItem(key, count); Sound.play('win');
+      const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.record('fish',count); Game.addItem(key, count); Sound.play('win');
       World.dogBounce(1.5);
       if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
       else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
@@ -537,14 +537,24 @@
 
   // 早上的消息一則一則播：日期、值日小狗、許願噴泉、挖掘點。玩家開始做事就不再打擾
   let newsTimer = null;
-  function morningNews() {
-    const s = Game.s, Q = [[`新的一天：${Game.dateText()}`, 2000]], h = s.help, md = s.flags.moodDog, dg = s.wild.dig;
+  function morningNews(recap) {
+    const s = Game.s, Q = [], h = s.help, md = s.flags.moodDog, dg = s.wild.dig;
+    const f=s.flags,date=Wild.dayKey(s);
+    if(f.newsDate===date)return;
+    f.newsDate=date;
+    const ripe=Farming.ready(s).map(i=>i+'-'+s.farm[i].crop);
+    const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&TwigStory.status(d).available);
+    const storyKey=stories.map(d=>d.id+TwigStory.status(d).done).join(',');
+    const priority=[];
+    if(ripe.length && ripe.join(',')!==f.ripeSeen)priority.push('有 '+ripe.length+' 塊田可以收成了');
+    if(stories.length && storyKey!==f.storySeen)priority.push(DOG_BY_ID[stories[0].id].name+'有新故事可以讀');
+    f.ripeSeen=ripe.join(',');f.storySeen=storyKey;
     if (h && h.day === Wild.dayKey(s) && h.by.length) {
       const bugs = h.by.reduce((a, x) => a + x[2], 0);
       Q.push([`🌾 早上值日：${h.by.map(([id, n]) => `${DOG_BY_ID[id].name} ${n} 塊`).join('、')}${bugs ? `，抓到 ${bugs} 隻蟲` : ''}。${h.left ? `還有 ${h.left} 塊等你照顧` : '今天的田都照顧好了！'}`, 3800]);
     }
     const g = Surprise.today(s, 'gift'), an = Surprise.today(s, 'anniv');      // 收禮、紀念日的主角演出在 goToSleep 先播，這裡是文字
-    if (s.flags.newPals) { const L = s.flags.newPals.filter(p => p.every(id => DOG_BY_ID[id])); if (L.length) Q.push([`[[icon_friendship|🐾]] ${L.slice(0, 2).map(p => p.map(id => DOG_BY_ID[id].name).join('和')).join('、')}${L.length > 2 ? '等' : ''}變成熟伴了！在莊園會更常一起玩`, 4200]); }
+    if (s.flags.newPals) { const L = s.flags.newPals.filter(p => p.every(id => DOG_BY_ID[id])); if (L.length) Q.unshift([`[[icon_friendship|🐾]] ${L.slice(0, 2).map(p => p.map(id => DOG_BY_ID[id].name).join('和')).join('、')}${L.length > 2 ? '等' : ''}變成熟伴了！在莊園會更常一起玩`, 4200]); }
     if (g && DOG_BY_ID[g.dog]) { const it = g.key && Village.itemInfo(g.key); Q.push([g.key ? `🎁 ${DOG_BY_ID[g.dog].name}叼來一份早安禮物：[[${it.code}|${it.emoji}]]${it.name} ×1` : `🎁 ${DOG_BY_ID[g.dog].name}叼來了${SURPRISE.JOKE[g.joke]}`, 4000]); }
     if (an) { const L = an.ids.map(id => DOG_BY_ID[id].name); Q.push([`💖 相遇紀念日！${L.slice(0, 3).join('、')}${L.length > 3 ? `等 ${L.length} 隻` : ''}來到這裡滿一年了，今天工作能力 +5%`, 4400]); World.dogBounce(2); }
     if (Surprise.seasonFirst(s)) { const o = Outfits.current(s), si = Game.seasonIndex(s); Q.push([`${['🌸', '☀️', '🍁', '❄️'][si]} ${SURPRISE.SEASON[si]}${Outfits.ensure(s).sel === 'auto' ? `\n換上了「${o.name}」` : ''}`, 4000]); }
@@ -554,9 +564,17 @@
     if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（工作能力 +5%）`, 3200]);
     if (dg && Game.hasDog()) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
     if (Home.def(s) && !bedOf(s) && !s.flags.bedTip) { s.flags.bedTip = true; Game.save(); Q.push(['🏡 在家裡擺一張單人床，之後每天早上都會在床邊醒來', 4200]); }
+    Game.save();
+    const news=[...priority,...Q.map(([text])=>text)].slice(0,3);
     clearTimeout(newsTimer);
-    const next = first => { if (!Q.length || (!first && Busy.is() && !HomeUI.isOpen)) return; const [t, ms] = Q.shift(); UI.toast(t, ms); newsTimer = setTimeout(next, ms + 150); };
-    next(true);
+    const morning=()=>{
+      if(s!==Game.s||f.morningOff||!news.length||Busy.is()&&!HomeUI.isOpen)return;
+      UI.toast('今日小日子 · '+Game.dateText()+'　×\n'+news.join('\n'),6500,()=>{});
+    };
+    if(!recap || f.eveningOff) return morning();
+    const next=()=>{clearTimeout(newsTimer);morning();};
+    UI.toast(recap+'　×',3500,next);
+    newsTimer=setTimeout(morning,3650);
   }
 
   // 樣品屋：免費、不花時間，裡面的東西都是借用的，離開就還原，不寫存檔（homeui.js）
@@ -625,6 +643,7 @@
     if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
     else if (Game.isNight()) await seasonal('night');
+    const recap=Game.recap();
     await UI.fade(500, 500, 700, () => {
       Game.sleep();
       World.teleportHeroHome();
@@ -636,8 +655,8 @@
       if (an) await Moments.show('react_anniversary', { sub: an.ids.slice(0, 3).map(id => DOG_BY_ID[id].name).join('、') + (an.ids.length > 3 ? `等 ${an.ids.length} 隻` : '') });
       else if (g && DOG_BY_ID[g.dog] && (g.key || g.joke === 'sock')) await Moments.show(g.key ? 'react_gift' : 'react_badgift', { quiet: true, sub: `${DOG_BY_ID[g.dog].name}送的` }); }
     if (!left) Busy.set(false);      // 在屋裡醒來：走出門之前都算忙，戶外的按鍵才不會被觸發
-    morningNews();
     await announceDay();
+    morningNews(recap);
     if (left) { await left; Busy.set(false); }
   }
 
@@ -673,6 +692,7 @@
     });
     SaveUI.watch();
     Game.init();
+    if(!Game.backupOK)UI.toast('備份空間不足，請在功能選單下載存檔。',6000);
     if (Game.recovery) SaveUI.recover();
     else if (Game.rescued) UI.showOverlay('存檔已自動修復', `有一份存檔讀不出來，已改用另一份，目前進度是${Game.dateText()}。\n壞掉的那份有另外保留。如果進度不對，可以到「功能」的「存檔」還原備份。`);
     const q =new URLSearchParams(location.search);
@@ -745,25 +765,40 @@
     // 滾輪拉近拉遠
     document.getElementById('game').addEventListener('wheel', e => { e.preventDefault(); World.setZoom(World.zoom * (e.deltaY > 0 ? 1.08 : 0.926)); }, { passive: false });
     // 畫質：標準 → 高畫質 → 省電，會記住選擇
+    for(const [id,key,label] of [['btn-morning','morningOff','今日小日子'],['btn-evening','eveningOff','晚安回顧']]){
+      const button=document.getElementById(id);
+      const paint=()=>button.textContent=label+' · '+(Game.s.flags[key]?'關':'開');
+      button.onclick=()=>{Game.s.flags[key]=!Game.s.flags[key];Game.save();paint();};
+      Game.onChange(paint);paint();
+    }
     const qb = document.getElementById('btn-quality'), QK = 'farm_quality';
-    const paintQ = () => { Art.fill(qb, '🖥️ ' + World.QUALITY[World.quality].name); };
-    let chosen = null; try { chosen = localStorage.getItem(QK); } catch (e) { /* 不能存就算了 */ }
-    if (chosen) World.setQuality(chosen);
-    paintQ();
-    const pickQ = (k, msg) => { World.setQuality(k); paintQ(); try { localStorage.setItem(QK, k); } catch (e) { /* 同上 */ } UI.toast(msg || '畫質：' + World.QUALITY[k].name); };
-    qb.addEventListener('click', () => { chosen = { std: 'high', high: 'eco', eco: 'std' }[World.quality]; pickQ(chosen); });
+    let chosen;
+    try { chosen = localStorage.getItem(QK); } catch {}
+    if (!Object.hasOwn(World.QUALITY,chosen)) chosen = 'auto';
+    const paintQ = World.onQuality = () => Art.fill(qb, '🖥️ ' + (chosen==='auto' ? '自動 · ' : '') + World.QUALITY[World.quality].name);
+    function applyQuality() {
+      World.automatic(chosen==='auto');
+      World.setQuality(chosen==='auto' ? 'std' : chosen);
+      paintQ();
+    }
+    applyQuality();
+    qb.addEventListener('click', () => {
+      chosen = {auto:'std',std:'high',high:'eco',eco:'auto'}[chosen];
+      applyQuality();
+      try { localStorage.setItem(QK,chosen); } catch {}
+      UI.toast('畫質 · '+qb.textContent);
+    });
     Mobile.init(); PatrolUI.init();
     // 背景預載圖片，場景留到第一次進入時由 readyArea 建立。
-    (async () => {
+    setTimeout(async () => {
       if (await Art.need('mb')) await Art.readyImgs(Object.keys(World.FX)); await Art.need('ct'); UI.refresh(Game.s);      // 小狗情緒特效、回憶簿
       for (const a of ['forest', 'village']) await Art.need(a);
-      for (const i of [1, 2, 3]) await Art.needSeason((Game.seasonIndex(Game.s) + i) % 4);
-      await Art.restOfDogs(); await Art.restOfReacts();
-    })();
+      await Art.needSeason((Game.seasonIndex(Game.s) + 1) % 4);
+
+    }, 1200);
     // 開始畫面：點一下才開始（取得鍵盤焦點並解鎖音訊）
     const startEl = document.getElementById('start-overlay');
     const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
-      if (!chosen) setTimeout(() => World.measureFps(ms => { if (ms > 45 && !chosen && World.quality === 'std') { World.setQuality('eco'); paintQ(); UI.toast('偵測到畫面較慢，已切換成省電模式（在「功能」裡可改回）', 5000); } }), 2500);
       if (Game.s.flags.soldGame) { UI.toast(`野味不再收購了，背包裡的已經幫你換成 🪙${Game.s.flags.soldGame}`, 6000); delete Game.s.flags.soldGame; Game.save(); }
       if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用「功能」裡的 💾 複製存檔碼備份', 5000); };
     startEl.addEventListener('click', go);
@@ -829,10 +864,10 @@
   window.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('start-btn'), bar = document.getElementById('load-fill'), box = document.getElementById('load-bar');
     Art.title();
-    Art.preload(p => { bar.style.width = Math.round(p * 100) + '%'; btn.textContent = `載入中… ${Math.round(p * 100)}%`; }).then(ok => {
+    Game.prime().catch(()=>null).then(snapshot=>Art.preload(p => { bar.style.width = Math.round(p * 100) + '%'; btn.textContent = `載入中… ${Math.round(p * 100)}%`; }, snapshot)).then(ok => {
       if (!ok) { btn.textContent = '載入失敗，點這裡重試'; btn.disabled = false; btn.onclick = () => location.reload(); return; }
       btn.textContent = '準備場景…';
-      setTimeout(async () => { await Art.readyImgs(); await Game.prime().catch(() => { }); start(); box.classList.add('hidden'); btn.textContent = '▶ 點擊開始'; btn.disabled = false; Review.start(); }, 30);
+      setTimeout(async () => { await Art.readyImgs(); start(); box.classList.add('hidden'); btn.textContent = '▶ 點擊開始'; btn.disabled = false; Review.start(); }, 30);
     });
   });
 })();

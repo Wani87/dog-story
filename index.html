@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>四季牧犬物語</title>
-<link rel="stylesheet" href="style.css?v=20261227g">
+<link rel="stylesheet" href="style.css?v=20261227h">
 </head>
 <body>
 <div id="game"></div>
@@ -89,7 +89,9 @@
       <div class="vol-row"><button id="btn-sfx" class="small" data-label="音效" title="開關音效">🔊</button><input id="vol-sfx" type="range" min="0" max="100" step="5" aria-label="音效音量"><output for="vol-sfx"></output></div>
     </div>
     <div id="fn-set" class="fn-grid">
-      <button id="btn-quality" class="small" title="畫質：標準／高畫質／省電">🖥️ 標準</button>
+      <button id="btn-morning" class="small">今日小日子</button>
+      <button id="btn-evening" class="small">晚安回顧</button>
+      <button id="btn-quality" class="small" title="畫質：自動／標準／高畫質／省電">🖥️ 標準</button>
       <button id="btn-full" class="small hidden">⛶ 全螢幕</button>
       <button id="btn-new" class="small">重新開始</button>
       <!-- 開發用，玩家看不到；按 Ctrl＋Alt＋D 顯示／隱藏 -->
@@ -133,9 +135,10 @@
 
 <script src="lib/three.min.js?v=20261226f"></script>
 <script src="js/config.js?v=20261226f"></script>
+
 <script src="js/audio.js?v=20261226j"></script>
 <script src="js/audioManager.js?v=20261226f"></script>
-<script src="js/dogs.js?v=20261227g"></script>
+<script src="js/dogs.js?v=20261227h"></script>
 <script src="js/dogs_art.js?v=20261226f"></script>
 <script src="js/village.js?v=20261226g"></script>
 <script src="js/village_layout.js?v=20261226f"></script>
@@ -153,7 +156,7 @@
 <script src="js/contest.js?v=20261226f"></script>
 <script src="js/assets.js?v=20261226f"></script>
 <script src="js/art_manifest.js?v=20261226j"></script>
-<script src="js/art.js?v=20261226j"></script>
+<script src="js/art.js?v=20261227h"></script>
 <script src="js/farming.js?v=20261227g"></script>
 <script src="js/minigame.js?v=20261227g"></script>
 <script src="js/patrol.js?v=20261227g"></script>
@@ -163,23 +166,23 @@
 <script src="js/spirits.js?v=20261226j"></script>
 <script src="js/spiritFx.js?v=20261226j"></script>
 <script src="js/divine.js?v=20261226j"></script>
-<script src="js/state.js?v=20261227g"></script>
+<script src="js/state.js?v=20261227h"></script>
 <script src="js/doglife.js?v=20261227g"></script>
-<script src="js/world.js?v=20261227g"></script>
-<script src="js/ui.js?v=20261226f"></script>
-<script src="js/dogui.js?v=20261227g"></script>
+<script src="js/world.js?v=20261227h"></script>
+<script src="js/ui.js?v=20261227h"></script>
+<script src="js/dogui.js?v=20261227h"></script>
 <script src="js/twigStory.js?v=20261227g"></script>
 <script src="js/dogTales.js?v=20261227g"></script>
 <script src="js/moments.js?v=20261227g"></script>
 <script src="js/patrolui.js?v=20261227g"></script>
-<script src="js/fieldui.js?v=20261226f"></script>
+<script src="js/fieldui.js?v=20261227h"></script>
 <script src="js/villageui.js?v=20261226f"></script>
 <script src="js/items.js?v=20261226f"></script>
 <script src="js/bag.js?v=20261226f"></script>
 <script src="js/outfits.js?v=20261226i"></script>
 <script src="js/contestgame.js?v=20261226f"></script>
 <script src="js/contestui.js?v=20261226f"></script>
-<script src="js/saveui.js?v=20261226f"></script>
+<script src="js/saveui.js?v=20261227h"></script>
 <script src="js/review.js?v=20261226f"></script>
 <script src="js/mobile.js?v=20261226f"></script>
 <script src="js/chrome_hint.js?v=20261226f"></script>
@@ -194,6 +197,6 @@
 <script src="js/walk.js?v=20261226f"></script>
 <script src="js/shrineStories.js?v=20261226j"></script>
 <script src="js/secret.js?v=20261226j"></script>
-<script src="js/main.js?v=20261227g"></script>
+<script src="js/main.js?v=20261227h"></script>
 </body>
 </html>
