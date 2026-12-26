@@ -142,7 +142,13 @@ const DogLife = (() => {
     field: { name: '看農田', w: 0.7, trait: ['diligent', 'greedy'], use: ['walk', 'lie'], *run(a) { const s = W.fieldEdge(); if (yield* go(a, W.spot(s.x, s.z, 0.2, 1.6), 2.2, 25)) { face(a, W.field()); yield* act(a, R(2, 3.5), sitting); yield* act(a, R(4, 7), t => ({ p: 'lie', f: t % 6 > 4 ? 1 : 0, alt: sitting(t) })); } } },
     bowl: { name: '去狗碗吃飯', w: 0.8, use: ['walk', 'eat'], trait: ['greedy'], can: () => !bowlBy, *run(a) {
       bowlBy = a;
-      try { const b = W.bowl(); emo(a, 'fx_hungry', 2); if (yield* go(a, { x: b.x - 0.62 * big(a), y: 0, z: b.z + 0.62 * big(a) }, 2.6, 25)) { face(a, b); yield* act(a, R(4, 6), t => ({ p: 'eat', f: swap(t, 3.4), alt: { f: WALK, rot: -0.06 * a.facing } })); pop(a, '💖', 1.7, 0.4); yield* act(a, 1, wagging); } } finally { bowlBy = null; }
+      try { const b = W.bowl(); emo(a, 'fx_hungry', 2); if (yield* go(a, { x: b.x - 0.62 * big(a), y: 0, z: b.z + 0.62 * big(a) }, 2.6, 25)) {
+        face(a, b); yield* ready(a, ['eat']); const s = sheet(a, 'eat'), m = s && HomeEat.of(a.dogId, s.source);
+        if (m) {      // 依這隻狗的嘴巴位置靠過去，嘴巴剛好在碗裡；稍微站後面一點，碗才會在嘴巴前面
+          const off = (m.mx - 0.5) * a.baseW * K(a, 'eat') * Math.SQRT1_2, x0 = P(a).x, z0 = P(a).z, x1 = b.x - off - 0.16, z1 = b.z + off - 0.16;
+          yield* act(a, 0.3, t => { const k = Math.min(1, t / 0.25); P(a).x = x0 + (x1 - x0) * k; P(a).z = z0 + (z1 - z0) * k; return STAND; });
+        }
+        yield* act(a, R(4, 6), t => ({ p: 'eat', f: m && m.lift ? +(t % 1.5 > 0.95) : swap(t, 3.4), alt: { f: WALK, rot: -0.06 * a.facing } })); pop(a, '💖', 1.7, 0.4); yield* act(a, 1, wagging); } } finally { bowlBy = null; }
     } },
     ball: { name: '玩球', w: 1, trait: ['lucky', 'keen'], use: ['ball', 'run', 'walk'], can: () => !ballBy && !!W.ball(), *run(a) {
       ballBy = a;

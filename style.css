@@ -295,6 +295,7 @@ body.touch .wd-card button { min-height: 42px; }
 @keyframes care-wiggle { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-2%); } }
 @keyframes care-chew { 0%,100% { transform: rotate(14deg) translate(4%,10%) scale(1,1); } 50% { transform: rotate(18deg) translate(5%,12%) scale(1.04,.94); } }
 @keyframes care-belly { 0%,100% { transform: scaleY(-1) translateY(-6%) rotate(-5deg); } 50% { transform: scaleY(-1) translateY(-6%) rotate(5deg); } }
+.care-dog.belly-art .care-dog-img, .care-dog.eat-art .care-dog-img { animation: none; }
 .care-dog.belly::after { content: '💗'; position: absolute; right: 8%; top: 8%; font-size: 30px; animation: care-float 1s ease-out infinite; pointer-events: none; }
 
 .care-bowl .ico { width: 58px; height: 58px; margin: 0; } .care-toy .ico { width: 52px; height: 52px; margin: 0; }

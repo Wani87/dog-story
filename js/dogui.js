@@ -152,22 +152,53 @@ const DogUI = (() => {
   const POSE_FRAMES = 2, poseCache = {};
   const loadPoses = id => Art.needNight(id).then(o => { for (const p in o) poseCache[id + '_' + p] = o[p]; });
   const poseImg = (id, pose) => poseCache[id + '_' + pose] || null;
+  const EAT = { mx: 0.76, my: 0.9, dx: 0, dy: 0, lift: false };      // 量不到嘴巴位置時用的預設值
+  // 碗（farm_dog_bowl）：w 占畫面多寬；bite 嘴巴碰到飼料的地方；前緣弧線以下畫在小狗前面，嘴巴才像埋在碗裡
+  const BOWL = { w: 0.24, bite: [0.5, 0.62], rim: [0.5, 0.57, 0.36, 0.155] };
+  const boxes = {};
+  // 動作圖兩格合起來的範圍（左、上、右，以格寬為 1），放大校正時不要超出畫面
+  function poseBox(id, pose, im) {
+    const k = id + '_' + pose; if (boxes[k]) return boxes[k]; const n = 96, c = document.createElement('canvas'), b = { l: n, t: n, r: 0 }; c.width = n * 2; c.height = n;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, n * 2, n); const px = g.getImageData(0, 0, n * 2, n).data;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n * 2; x++) if (px[(y * n * 2 + x) * 4 + 3] > 60) { const v = x % n; b.l = Math.min(b.l, v); b.r = Math.max(b.r, v + 1); b.t = Math.min(b.t, y); }
+    return boxes[k] = { l: b.l / n, t: b.t / n, r: b.r / n };
+  }
+  // 這張動作圖要放多大、移到哪裡：大小依 poseK 校正（和牧場、家裡一樣），以腳底為準；吃東西時碗也要留在畫面裡
+  function posePlace(id, pose, im) {
+    const b = poseBox(id, pose, im), eat = pose === 'eat', m = eat && HomeEat.of(id, im) || EAT, half = BOWL.w / 2 + 0.01; let foot = 0.94;
+    let K = ((ART_MANIFEST.poseK || {})[id] || {})[pose] || 1; K = Math.min(K, 0.98 / (b.r - b.l), (foot - 0.02) / (foot - b.t));
+    const F = foot; if (eat) foot -= Math.max(0, foot + (m.my - F) * K + BOWL.w * (1 - BOWL.bite[1]) - 0.985);      // 碗底不要被切到
+    let l = 0.5 + (b.l - 0.5) * K, r = 0.5 + (b.r - 0.5) * K; if (eat) r = Math.max(r, 0.5 + (m.mx - 0.5) * K + half);
+    const ox = r > 0.99 ? Math.max(0.99 - r, 0.005 - l) : l < 0.01 ? 0.01 - l : 0;
+    return { K, m, x: f => 0.5 - 0.5 * K + ox + (eat && f ? m.dx * K : 0), y: f => foot - F * K + (eat && f ? m.dy * K : 0), mouth: [0.5 + (m.mx - 0.5) * K + ox, foot + (m.my - F) * K] };
+  }
 
   function dogCanvas(id, size, shiny) {
     const c = document.createElement('canvas'); c.width = c.height = size; c.className = 'care-dog-img';
-    let frame = 0, pose = null;
+    let frame = 0, pose = null, bowl = null;
+    // 畫碗；front＝只畫前緣
+    const drawBowl = (g, at, front) => {
+      const w = BOWL.w * size, x = at[0] * size - BOWL.bite[0] * w, y = at[1] * size - BOWL.bite[1] * w, [cx, cy, rx, ry] = BOWL.rim;
+      g.save(); if (front) { g.beginPath(); g.moveTo(x, y + cy * w); g.lineTo(x + (cx - rx) * w, y + cy * w); g.ellipse(x + cx * w, y + cy * w, rx * w, ry * w, 0, Math.PI, 0, true); g.lineTo(x + w, y + cy * w); g.lineTo(x + w, y + w); g.lineTo(x, y + w); g.closePath(); g.clip(); }
+      g.drawImage(bowl, x, y, w, w); g.restore();
+    };
     const draw = () => {
       const g = c.getContext('2d'); g.clearRect(0, 0, size, size);
       const pi = pose && poseImg(id, pose);
       c.style.filter = (pi && shiny && CONFIG.SHINY_ENABLED) ? 'hue-rotate(150deg)' : '';      // 專屬動作圖用 CSS 變成異色（一般三格圖已在 Assets 裡變色，不能再疊一次）
-      if (pi) { const fw = pi.naturalWidth / POSE_FRAMES, f = Math.min(frame, POSE_FRAMES - 1); g.drawImage(pi, f * fw, 0, fw, pi.naturalHeight, 0, 0, size, size); return; }
+      if (pi) {
+        const fw = pi.naturalWidth / POSE_FRAMES, f = Math.min(frame, POSE_FRAMES - 1), P = posePlace(id, pose, pi), food = bowl && pose === 'eat', up = f && P.m.lift;
+        if (food && !up) drawBowl(g, P.mouth); g.drawImage(pi, f * fw, 0, fw, pi.naturalHeight, P.x(f) * size, P.y(f) * size, P.K * size, P.K * size); if (food) drawBowl(g, P.mouth, !up); return;      // 抬頭咀嚼時整個碗在前面
+      }
       const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames;
       g.drawImage(sh.source, Math.min(frame, sh.frames - 1) * fw, 0, fw, sh.source.height, 0, 0, size, size);
     };
     c.setFrame = f => { frame = f; if (Art.dogReady(id)) draw(); };
     c.setPose = (p, f = 0) => { pose = p; c.setFrame(f); };            // p = 'eat' / 'belly' / null（回到一般三格）
     c.hasPose = p => !!poseImg(id, p);
-    loadPoses(id);
+    c.eatInfo = () => posePlace(id, 'eat', poseImg(id, 'eat'));
+    c.setBowl = im => { bowl = im; };
+    c.ready = loadPoses(id);      // 動作圖還在下載時，要用到的地方先等它
     if (Art.dogReady(id)) draw(); else Art.needDog(id).then(ok => { if (ok) draw(); });
     return c;
   }
@@ -208,31 +239,35 @@ const DogUI = (() => {
       // 吃東西：食物落進碗裡 → 低頭咀嚼（有專屬圖就換圖）→ 碎屑與愛心
       async function animEat(iconHtml) {
         const wrap = dogWrap, img = dogImg;
-        const art = img.hasPose('eat');
-        const bowl = el('span', 'care-bowl' + (art ? ' art' : ''), '[[farm_dog_bowl|🥣]]'); wrap.appendChild(bowl);
-        const food = el('span', 'care-food' + (art ? ' art' : '')); food.innerHTML = iconHtml; wrap.appendChild(food);
+        await Promise.race([img.ready, wait(3000)]); if (!alive) return;      // 動作圖還在下載就等一下，不要用坐姿硬轉
+        let pic = null; const url = Art.icon('farm_dog_bowl'); if (url) { pic = new Image(); pic.src = url; await pic.decode().catch(() => { pic = null; }); if (!alive) return; }
+        const own = img.hasPose('eat'), art = own && pic, at = own ? img.eatInfo().mouth : [0.72, 0.85], lift = own && img.eatInfo().m.lift;
+        const bowl = el('span', 'care-bowl', '[[farm_dog_bowl|🥣]]'); if (!art) { if (own) { bowl.style.left = `calc(${at[0] * 100}% - 29px)`; } wrap.appendChild(bowl); }
+        img.setBowl(pic); if (own) img.setPose('eat', lift ? 1 : 0);
+        const food = el('span', 'care-food'); food.innerHTML = iconHtml; food.style.left = at[0] * 100 + '%'; food.style.top = at[1] * 100 + '%'; wrap.appendChild(food);
         await wait(550);
         food.remove();
-        const own = img.hasPose('eat');
         wrap.classList.add(own ? 'eat-art' : 'eat');
-        if (own) img.setPose('eat', 0);
         for (let i = 0; i < 8; i++) {
-          if (own) img.setPose('eat', i % 2);
-          const cr = el('span', 'care-crumb', i % 2 ? '✦' : '·'); cr.style.left = (art ? 74 + Math.random() * 16 : 46 + Math.random() * 22) + '%'; if (art) cr.style.bottom = '16%'; wrap.appendChild(cr); setTimeout(() => cr.remove(), 700);
+          if (own) img.setPose('eat', lift ? (i % 4 === 3 ? 1 : 0) : i % 2);      // 會抬頭的犬種：低頭吃三下再抬頭嚼，才不會一直點頭
+          const cr = el('span', 'care-crumb', i % 2 ? '✦' : '·'); cr.style.left = (own ? at[0] * 100 - 8 + Math.random() * 16 : 46 + Math.random() * 22) + '%'; if (own) cr.style.bottom = (1 - at[1]) * 100 + 4 + '%'; wrap.appendChild(cr); setTimeout(() => cr.remove(), 700);
           if (i === 1 || i === 5) { const w = el('span', 'care-say', '嚼嚼♪'); wrap.appendChild(w); setTimeout(() => w.remove(), 1200); }
           await wait(280);
         }
         hearts(3);
-        wrap.classList.remove('eat', 'eat-art'); bowl.remove(); img.setPose(null, 0); await wait(300);
+        wrap.classList.remove('eat', 'eat-art'); bowl.remove(); img.setBowl(null); img.setPose(null, 0); await wait(300);
       }
       // 翻肚子：滑夠久之後翻過來露出肚子，放開手 1.4 秒後恢復
       let bellyOn = false, bellyTimer = 0;
       function bellyUp() {
         if (bellyOn || !dogWrap) return; bellyOn = true;
-        const wrap = dogWrap, img = dogImg;
-        const own = img.hasPose('belly'); let f = 0;
-        wrap.classList.add(own ? 'belly-art' : 'belly');
-        if (own) { img.setPose('belly', 0); wrap._bt = setInterval(() => img.setPose('belly', f++ % 2), 350); }
+        const wrap = dogWrap, img = dogImg; let f = 0;
+        const roll = () => {
+          if (!bellyOn || dogWrap !== wrap) return; const own = img.hasPose('belly');
+          wrap.classList.add(own ? 'belly-art' : 'belly');
+          if (own) { img.setPose('belly', 0); wrap._bt = setInterval(() => img.setPose('belly', ++f % 2), 350); }
+        };
+        if (img.hasPose('belly')) roll(); else img.ready.then(roll);      // 圖還在下載就先坐著，好了再翻
         hearts(4); Sound.play('bark'); UI.toast('🤚 翻肚子了！好開心～');
         wrap._bellyEnd = () => { clearInterval(wrap._bt); wrap.classList.remove('belly', 'belly-art'); img.setPose(null, 0); bellyOn = false; };
       }
