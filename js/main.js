@@ -294,7 +294,7 @@
         zones.push({ id: 'doghouse', d: dist2(p, L.doghouse.x, L.doghouse.z) / 2.9, title: '🏠 狗屋', items: [act('dogcare')] });
         zones.push({ id: 'sign', d: dist2(p, S.sign.x + 1.8, S.sign.z) / 3.2, title: '🏘️ 村莊入口', items: [act('village')] });
       }
-      zones.push({ id: 'home', d: dist2(p, L.house.x, L.house.z) / 3.4, title: '🏠 小屋', items: [{ label: '🌙 結束今天（睡覺）', run: () => { if (!Busy.is()) goToSleep(); } }] });
+      zones.push({ id: 'home', d: dist2(p, L.house.x, L.house.z) / 3.4, title: `🏠 小屋${Home.def(Game.s) ? `（${Home.def(Game.s).name}）` : ''}`, items: [{ label: '🌙 結束今天（睡覺）', run: () => { if (!Busy.is()) goToSleep(); } }, ...(Home.owned(Game.s) ? [{ label: '🏡 進屋', run: enterHome }, ...(Home.nextOf(Game.s) ? [{ label: `🏡 升級住宅（${Home.quote(Game.s, Home.nextOf(Game.s)).price.toLocaleString()} 金幣）`, run: upgradeHome }] : [])] : [{ label: `🏡 購買住宅（${HOMES.cabin.price.toLocaleString()} 金幣）`, run: buyHome }]), { label: '🏡 參觀樣品屋（免費）', run: visitSample }] });
       // 莊園裡走動的小狗：靠近就能互動，晚上可以摸摸
       World.dogsNear(p.x, p.z, 3.2).slice(0, 1).forEach(({ id, d }) => {
         const o = Dogs.owned(Game.s, id), def = DOG_BY_ID[id];
@@ -317,7 +317,7 @@
   function updatePrompt() {
     const box = document.getElementById('near-prompt');
     const z = (Busy.is() || modalOpen()) ? null : currentZone();
-    const key = z ? z.id + '|' + z.title + '|' + World.area + '|' + Game.s.hour + '|' + Game.s.dogs.length + '|' + Game.s.farm.map(t => t.state).join('') : '';
+    const key = z ? z.id + '|' + z.title + '|' + World.area + '|' + Game.s.hour + '|' + Game.s.dogs.length + '|' + Game.s.farm.map(t => t.state).join('') + '|' + (Home.owned(Game.s) ? 1 : 0) : '';
     if (key === shownZone) return;
     shownZone = key;
     if (!z) { box.classList.add('hidden'); box.innerHTML = ''; World.currentItems = []; return; }
@@ -430,13 +430,74 @@
     if (s.hunt && s.hunt.spot && s.hunt.day === Wild.dayKey(s)) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
     if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（全能力 +10%）`, 3200]);
     if (dg && Game.hasDog()) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
+    if (Home.def(s) && !bedOf(s) && !s.flags.bedTip) { s.flags.bedTip = true; Game.save(); Q.push(['🏡 在家裡擺一張單人床，之後每天早上都會在床邊醒來', 4200]); }
     clearTimeout(newsTimer);
-    const next = first => { if (!Q.length || (!first && Busy.is())) return; const [t, ms] = Q.shift(); UI.toast(t, ms); newsTimer = setTimeout(next, ms + 150); };
+    const next = first => { if (!Q.length || (!first && Busy.is() && !HomeUI.isOpen)) return; const [t, ms] = Q.shift(); UI.toast(t, ms); newsTimer = setTimeout(next, ms + 150); };
     next(true);
   }
 
+  // 樣品屋：免費、不花時間，裡面的東西都是借用的，離開就還原，不寫存檔（homeui.js）
+  async function visitSample() {
+    if (Busy.is()) return; Busy.set(true);
+    try { let left; await UI.fade(300, 120, 350, () => { left = HomeUI.open(); }); await left; } finally { Busy.set(false); }
+  }
+
+  // 買房：看規格和餘額 → 再確認一次 → 扣款和房子一起寫入（home.js），寫不進去就兩邊都不變。不花時間
+  // 等到 ms 毫秒內都沒有再點，才繼續
+  const quiet = ms => new Promise(r => { let t = setTimeout(end, ms); const again = () => { clearTimeout(t); t = setTimeout(end, ms); }; function end() { window.removeEventListener('pointerdown', again, true); r(); } window.addEventListener('pointerdown', again, true); });
+  async function buyHome() {
+    if (Busy.is()) return; Busy.set(true);
+    try {
+      const d = HOMES.cabin, q = Home.quote(Game.s, 'cabin'), r = HOME_ROOMS[d.room], n = v => v.toLocaleString();
+      const go = await UI.choose(`🏡 ${d.name}\n${r.w} × ${r.d} 格，最多擺 ${d.max} 件家具\n\n價格　${n(q.price)} 金幣\n目前　${n(q.gold)} 金幣\n${q.short ? `還差　${n(q.short)} 金幣` : `買完剩　${n(q.left)} 金幣`}`, [{ label: q.short ? `金幣不足，還差 ${n(q.short)}` : `🪙 購買（${n(q.price)} 金幣）`, value: true, disabled: q.short > 0 }]);
+      if (!go) return; await quiet(450);      // 連點的後幾下不會按到下一個確認
+      if (!await UI.choose(`確定花 ${n(q.price)} 金幣買下${d.name}嗎？\n買完剩 ${n(q.left)} 金幣，不能退回`, [{ label: '確定購買', value: true }])) return;
+      const res = await Home.buy('cabin'); UI.refresh(Game.s);
+      if (res === 'ok') { Sound.play('fanfare'); await UI.showOverlay('🏡 買下小型木屋了！', `花了 ${n(q.price)} 金幣，剩下 ${n(Game.s.gold)} 金幣。\n附送 8 種基礎家具的圖紙，還有材料包：${packText(d)}，剛好做一張小狗睡墊。\n屋裡也幫你擺好一張單人床，之後每天早上都在床邊醒來。\n到小屋旁選「進屋」就能製作和布置。`); }
+      else if (res === 'short' || res === 'owned') UI.toast(res === 'short' ? '金幣不足，沒有扣錢' : '你已經有房子了，沒有扣錢', 3000);
+      else await UI.showOverlay('沒有買成', '存檔寫不進去，所以沒有扣金幣，也還沒有房子。\n請到「功能」→「存檔」複製存檔碼備份，再試一次。');
+    } finally { Busy.set(false); }
+  }
+  // 升級住宅：看規格和搬家試算 → 可以先走進新家看看 → 再確認一次 → 扣差額、換房型、搬家具一起寫入（home.js 的 upgrade）。不花時間
+  async function upgradeHome() {
+    if (Busy.is()) return; Busy.set(true);
+    try {
+      const type = Home.nextOf(Game.s), d = HOMES[type], n = v => v.toLocaleString(); if (!d) return;
+      for (;;) {
+        const v = await MoveUI.open(type); if (!v) return;
+        if (v === 'look') {
+          const items = Home.plan(Game.s, type).items; let left;
+          await UI.fade(300, 120, 350, () => { left = HomeUI.open({ view: true, title: '新家預覽', tip: d.empty ? '搬進來時是全空的，還沒有付錢' : '家具照搬家試算擺好了，還沒有付錢', room: HOME_ROOMS[d.room], items, max: d.max, dogs: 0, residents: () => [] }); }); await left; continue;
+        }
+        await quiet(450); const q = Home.quote(Game.s, type);
+        if (!await UI.choose(`確定花 ${n(q.price)} 金幣升級成${d.name}嗎？\n升級後剩 ${n(q.left)} 金幣，不能退回`, [{ label: '確定升級', value: true }], '再想想')) continue;
+        const r = await Home.upgrade(type); UI.refresh(Game.s); houseLook();
+        if (r.plan) { Sound.play('fanfare'); const z = d.empty ? '進屋按「布置家具」，可以擺家具，也可以自己放牆壁和門洞。' : `現在有${HOME_ROOMS[d.room].zones.map(z => z.name).join('、')}。`; await UI.showOverlay(`🏡 搬進${d.name}了！`, `花了 ${n(r.price)} 金幣，剩下 ${n(Game.s.gold)} 金幣。\n${MoveUI.moved(r.plan, d.empty).join('\n')}\n${z}\n可以擺 ${d.max} 件家具，住 ${d.dogs} 隻小狗。`); }
+        else await UI.showOverlay('沒有升級', `${r.why}。\n房子、家具和入住的小狗都維持原狀。`);
+        return;
+      }
+    } finally { Busy.set(false); }
+  }
+  const packText = d => Object.keys(d.pack).map(k => `${Village.itemInfo(k).name} ×${d.pack[k]}`).join('、');
+  async function enterHome() {
+    if (Busy.is()) return; Busy.set(true);
+    try {
+      const d = Home.def(Game.s); if (!d) { await UI.showOverlay('請更新遊戲頁面', '你的房子來自比較新的遊戲版本，這個頁面還不認識。房子和家具都還在，重新整理後就能進去。'); return; }
+      const got = await Home.welcome(); if (got) { Sound.play('sparkle'); await UI.showOverlay(got.pack ? '可以製作家具了！' : '送你一張單人床！', [got.pack && `送你 8 種基礎家具的圖紙，還有材料包：${packText(HOMES.cabin)}，剛好做一張小狗睡墊。`, got.bed && '單人床放在倉庫裡。按「布置家具」擺出來，之後每天早上都在床邊醒來。'].filter(Boolean).join('\n')); }
+      let left; await UI.fade(300, 120, 350, () => { left = openHome(); }); await left;
+    } finally { Busy.set(false); }
+  }
+  // 打開正式住宅的畫面。wake＝床的家具編號：早上在床邊醒來
+  function openHome(wake = null) {
+      const d = Home.def(Game.s), mine = () => Game.s.home.items.map(i => ({ ...i }));
+      return HomeUI.open({ wake, title: d.name, room: HOME_ROOMS[d.room], walls: (Game.s.home.walls || []).map(w => [...w]), items: mine(), max: d.max, apply: Home.apply, craft: async () => { await CraftUI.open(); return mine(); },
+        dogs: d.dogs, residents: () => Home.residents(Game.s).map(id => { const o = Dogs.owned(Game.s, id); return { id, name: DOG_BY_ID[id].name, trait: o.trait, trust: o.trust || 0, shiny: !!o.shiny, bed: Home.bedOf(Game.s, id) }; }), manage: () => LiveUI.open(), setBed: Home.setBed, pals: (a, b) => Pals.isPal(Game.s, a, b), night: () => Game.isNight() });
+  }
+
+  // 買了房子、屋裡擺了床：每天早上從床邊開始。沒有房子或還沒擺床，照舊從小屋門口開始
+  const bedOf = s => { const d = Home.def(s), b = d && s.home.items.find(i => i.kind === 'bed' && i.on); return b ? b.id : null; };
   async function goToSleep() {
-    Busy.set(true);
+    Busy.set(true); let left = null;
     await leaveArea();
     await goTo('home');
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
@@ -446,15 +507,18 @@
       World.teleportHeroHome();
       World.setTime(CONFIG.DAY_START, true);
       sync(); syncWild();
+      const bed = bedOf(Game.s); if (bed) left = openHome(bed);
     });
     { const s = Game.s, g = Surprise.today(s, 'gift'), an = Surprise.today(s, 'anniv');      // 一天最多一段：紀念日優先
       if (an) await Moments.show('react_anniversary', { sub: an.ids.slice(0, 3).map(id => DOG_BY_ID[id].name).join('、') + (an.ids.length > 3 ? `等 ${an.ids.length} 隻` : '') });
       else if (g && DOG_BY_ID[g.dog] && (g.key || g.joke === 'sock')) await Moments.show(g.key ? 'react_gift' : 'react_badgift', { quiet: true, sub: `${DOG_BY_ID[g.dog].name}送的` }); }
-    Busy.set(false);
+    if (!left) Busy.set(false);      // 在屋裡醒來：走出門之前都算忙，戶外的按鍵才不會被觸發
     morningNews();
     await announceDay();
+    if (left) { await left; Busy.set(false); }
   }
 
+  const houseLook = () => World.setHouse(Home.def(Game.s) ? Game.s.home.type : '');      // 牧場上的房子外觀跟著房型
   function syncAll(snap) {
     const s = Game.s;
     World.applySeason(Game.seasonIndex(s));
@@ -462,7 +526,7 @@
     World.syncFarm(s.farm);
     World.syncDogs(s);
     Outfits.apply();
-    World.syncDeco(s.deco);
+    World.syncDeco(s.deco); houseLook();
     syncWild();
     UI.refresh(s);
   }
@@ -533,7 +597,7 @@
     });
     // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置
     document.getElementById('btn-unstick').addEventListener('click', () => {
-      ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); ContestUI.abort();
+      ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); ContestUI.abort(); CraftUI.abort(); LiveUI.abort(); MoveUI.abort(); HomeUI.abort();
       World.unstick(); World.setHeroPose(null);
       Busy.set(false);
       UI.toast('已幫你脫困！如果還是不對，請用「功能」裡的 💾 複製存檔碼後重新整理頁面', 4000);

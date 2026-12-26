@@ -37,7 +37,6 @@ const World = (() => {
     home:     V3(L.home.x, 0, L.home.z),
     farm:     V3(F.x + fieldHalf.x + 0.6, 0, F.z + 0.5),
     gate:     V3(L.gate.x, 0, L.gate.z + 2.0),
-    gateEnd:  V3(L.gate.x, 0, L.gate.z + 0.1),       // 小路終點：穿過拱門底下
     doghouse: V3(L.doghouse.x + 1.8, 0, L.doghouse.z + 0.8),
     sign:     V3(L.sign.x - 1.8, 0, L.sign.z),
     stream:   V3(FO.x + LP.dock.x, 0, FO.z + LP.dock.z - 0.4),     // 瀑布潭碼頭
@@ -148,6 +147,7 @@ const World = (() => {
   const TARGET = {
     grass: [[129, 162, 57], [101, 137, 47], [179, 150, 77], [165, 183, 175]],
     vgrass: [[145, 176, 67], [120, 160, 60], [182, 163, 77], [169, 184, 167]],
+    yard: [[198, 176, 142], [192, 172, 138], [190, 162, 126], [178, 176, 178]],
     dirt: [[181, 138, 97], [176, 135, 93], [176, 138, 98], [160, 134, 122]]
   };
   const groundAverages = new WeakMap();
@@ -184,7 +184,7 @@ const World = (() => {
     decals.forEach(d => { if (d.only !== undefined) d.m.visible = d.only === i; else if (d.noWinter) d.m.visible = i !== 3; });
   }
   // 場景小物：有圖才放。r＝碰撞半徑（0＝可以走過去）；位置已被佔用就不放（例如套用了自訂佈局）
-  const NO_WINTER = ['deco_flowers', 'river_iris', 'river_lilypad', 'deco_mushroom', 'deco_grass_tall'].filter(c => !Art.have(c + '_winter'));
+  const NO_WINTER = ['deco_flowers', 'river_iris', 'river_lilypad', 'deco_mushroom', 'deco_grass_tall', 'farm_sunflower_row', 'farm_lavender_row', 'farm_duck', 'farm_chicks', 'farm_lamb', 'farm_dog_pool', 'farm_watering_can', 'farm_clothesline'].filter(c => !Art.have(c + '_winter'));
   function prop(name, code, x, z, width, r = 0, mirror = false, force = false) {
     const A = areas[name], four = code === 'town_tree' ? S4('town_tree_') : null;
     if (four ? !four.every(c => Assets.get(c)) : !Assets.get(code)) return null;
@@ -340,8 +340,15 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // ---------- 地圖與碰撞 ----------
   // 每張地圖：bounds（可走範圍）、rects / circles / ells（障礙）、frees（障礙裡挖出的可走區，例如碼頭）、occ（會遮住角色的大型建築）
   const areas = {};
+  // 農莊美術的占地（farm_art.js）。看不見的時候（冬天收起來的花、戲水池）就不擋路
+  function hitPoly(o, x, z) {
+    if (!o.sp.visible || x < o.b[0] || x > o.b[1] || z < o.b[2] || z > o.b[3]) return false;
+    if (o.r) return (x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r;
+    let inside = false; const P = o.p; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > z) !== (P[j][1] > z) && x < (P[j][0] - P[i][0]) * (z - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) inside = !inside;
+    return inside;
+  }
   function newArea(name, bounds) {
-    return (areas[name] = { name, bounds, rects: [], circles: [], ells: [], frees: [], occ: [], trees: [], treeSp: [], decor: [], coarse: null, fine: null });
+    return (areas[name] = { name, bounds, rects: [], circles: [], ells: [], frees: [], occ: [], trees: [], treeSp: [], decor: [], polys: [], keep: [], spOf: {}, coarse: null, fine: null });
   }
   // 這個位置能不能站：只擋看得見的東西，空地與道路都能走
   function blockedIn(name, x, z) {
@@ -353,13 +360,15 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else if (Math.abs(x - r.x) < r.hx && Math.abs(z - r.z) < r.hz) return true;
     }
     for (const c of A.circles) { const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz < c.r * c.r) return true; }
+    for (const o of A.polys) if (hitPoly(o, x, z)) return true;
     for (const e of A.ells) { const dx = (x - e.x) / e.rx, dz = (z - e.z) / e.rz; if (dx * dx + dz * dz < 1) return true; }
     return false;
   }
   const blocked = (x, z) => blockedIn(area, x, z);
+  const kept = (name, x, z) => areas[name].keep.some(k => (x - k[0]) ** 2 + (z - k[1]) ** 2 < k[2] * k[2]);
   // 這個點周圍 margin 內都沒東西（放樹、花用）
   function roomFor(name, x, z, margin) {
-    if (blockedIn(name, x, z)) return false;
+    if (blockedIn(name, x, z) || kept(name, x, z)) return false;
     for (let k = 0; k < 8; k++) if (blockedIn(name, x + Math.cos(k * 0.785) * margin, z + Math.sin(k * 0.785) * margin)) return false;
     return true;
   }
@@ -372,7 +381,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     { id: 'birch', codes: S4('tree_birch_'), h: 4.8, weight: 1 },
     { id: 'pine', codes: ['tree_pine', 'tree_pine', 'tree_pine', 'tree_pine_snow'], h: 5.4, weight: 1 },
     { id: 'willow', codes: S4('tree_willow_'), h: 5.8, weight: 0, river: 1 },
-    { id: 'young', codes: S4('tree_young_'), h: 2.9, weight: 0.45 }
+    { id: 'young', codes: S4('tree_young_'), h: 2.9, weight: 0.45 },
+    { id: 'fruit', codes: S4('tree_apple_'), h: 3.8, weight: 0 }      // 果園的蘋果樹，沒有圖時用 base
   ];
   const treeMatCache = {};
   function treeMat(kind, mirror, tone, faded) {
@@ -394,10 +404,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     let t = v * tot; for (const k of ks) { t -= river && k.river ? 3 : k.weight; if (t <= 0) return k; } return ks[ks.length - 1];
   }
   // solid＝false：只有畫面（邊界外的樹林、岩壁上的樹），不算碰撞
-  function makeTree(A, x, z, scale = 1, rr = 0, mirror = false, { solid = true, y = 0, river = false } = {}) {
-    const kind = pickKind(x, z, river);
+  function makeTree(A, x, z, scale = 1, rr = 0, mirror = false, { solid = true, y = 0, river = false, id = '' } = {}) {
+    const kind = (id && (TREE_KINDS.find(k => k.id === id && kindOK(k)) || id === 'fruit' && TREE_KINDS[0])) || pickKind(x, z, river);
     if (kind) {
-      const mir = solid && Layout.treesExplicit(A.name) ? mirror : hash2(x + 3, z) < 0.5, tone = Math.floor(hash2(x, z + 7) * 4);
+      const mir = solid && Layout.treesExplicit(A.name) ? mirror : hash2(x + 3, z) < 0.5, tone = kind.id === 'fruit' ? 0 : Math.floor(hash2(x, z + 7) * 4);
       const sp = new THREE.Sprite(treeMat(kind, mir, tone, false));
       sp.userData.tree = { kind, mir, tone, x, z, h: kind.h * scale };
       sp.center.set(0.5, 0.04); const h = kind.h * scale; sp.scale.set(h, h, 1);
@@ -454,11 +464,12 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 可走範圍外的樹林：取代地圖邊緣。靠鏡頭的兩側（南、東）先放矮灌木，免得擋住主角
   function forestBelt(A, seed, skip) {
     const R = rng(seed), [x0, x1, z0, z1] = A.bounds, D = 19, st = 2.75;
+    const hides = (x, z, h) => A.keep.some(k => { const ds = x + z - k[0] - k[1]; return ds > 0 && ds * 0.3945 < h && Math.abs(x - z - k[0] + k[1]) * 0.7071 < h * 0.36; });      // 會擋住農莊擺設的位置不種大樹
     for (let x = x0 - D; x <= x1 + D; x += st) for (let z = z0 - D; z <= z1 + D; z += st) {
       const px = x + (R() - 0.5) * 2, pz = z + (R() - 0.5) * 2, sc = 1.05 + R() * 0.5, q = R();
       const out = Math.max(x0 - px, px - x1, z0 - pz, pz - z1); if (out < 0.4 || skip(px, pz)) continue;
       const near = Math.max(px - x1, pz - z1);
-      if (near > 0 && near < 3.6 && Math.max(x0 - px, z0 - pz) < 0) {
+      if (near > 0 && (near < 3.6 || hides(px, pz, 5.4 * sc)) && Math.max(x0 - px, z0 - pz) < 0) {
         if (q < 0.42) artSprite('river_bush', px, pz, 1.5 + q * 1.6, null, q < 0.2); else if (q < 0.75) artSprite('deco_grass_tuft', px, pz, 0.8, null, q < 0.6); else artSprite('deco_rock', px, pz, 0.7 + q * 0.6, null, q < 0.88);
         continue;
       }
@@ -493,11 +504,39 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return t;
   }
   const spriteMats = {};
+  // 斜放的大東西（穀倉、拱門、推車…）整張圖用同一個前後會排錯：照 farm_art.js 的接地線，把每一段推到自己踩的位置。只改深度，畫面位置不變
+  const artGeo = {};
+  function footGeometry(code, mirror, w) {
+    const D = FARM_ART[code], key = code + mirror + w; if (artGeo[key]) return artGeo[key];
+    const pos = [], uv = [], lift = [], idx = [], X = u => mirror ? 1 - u : u, at = v => -1.4887 * v * w;      // 地面上往後退多少，深度就退多少（鏡頭角度固定）
+    const quad = (u0, u1, v0, v1, d00, d10, d01, d11, l0 = 0, l1 = 0) => { const n = lift.length; [[u0, v0, d00, l0], [u1, v0, d10, l1], [u0, v1, d01, l0], [u1, v1, d11, l1]].forEach(([u, v, d, l]) => { pos.push(X(u) - 0.5, v - 0.5, at(d)); uv.push(X(u), v); lift.push(l * w); }); idx.push(n, n + 1, n + 2, n + 2, n + 1, n + 3); };
+    if (D.cells) D.cells.forEach(([u0, u1, v0, v1, a, b = a]) => quad(u0, u1, v0 + 0.04, v1 + 0.04, a, a, b, b)); else D.line.slice(1).forEach(([u, d], i) => { const [p, q] = D.line[i]; quad(p, u, 0, 1, q, d, q, d, q, d); });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('lift', new THREE.Float32BufferAttribute(lift, 1)); g.setIndex(idx); return artGeo[key] = g;
+  }
+  function slant(m) { m.side = THREE.DoubleSide; m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('mvPosition.xy += rotatedPosition;', 'mvPosition.xy += rotatedPosition; mvPosition.z += position.z;'); }; m.customProgramCacheKey = () => 'slant'; return m; }
+  // 占地換算成地圖座標：畫面往右 1 格＝(x+0.707, z-0.707)；在地面上，畫面往上 1 格＝(x-1.267, z-1.267)
+  function artFoot(A, code, x, z, w, mirror, sp) {
+    const D = FARM_ART[code]; if (!D) return;
+    const at = (u, v) => { const U = ((mirror ? 1 - u : u) - 0.5) * w * 0.7071, V = v * w * 1.2674; return [x + U - V, z - U - V]; };
+    if (D.cells) A.keep.push([...at(0.5, 0.14), w * 0.56]); else for (let u = 0.08; u < 1; u += 0.12) { const i = D.line.findIndex(q => q[0] >= u), [p, q] = [D.line[Math.max(0, i - 1)], D.line[i]], v = q[0] > p[0] ? p[1] + (q[1] - p[1]) * (u - p[0]) / (q[0] - p[0]) : q[1]; A.keep.push([...at(u, v), 0.55]); }      // 腳邊不撒野花、雜草
+    if (!D.foot) return;
+    D.foot.forEach(f => { if (typeof f[0] === 'number') { const [cx, cz] = at(f[0], f[1]), r = f[2]; A.polys.push({ x: cx, z: cz, r, sp, b: [cx - r, cx + r, cz - r, cz + r] }); } else { const p = f.map(q => at(...q)), xs = p.map(q => q[0]), zs = p.map(q => q[1]); A.polys.push({ p, sp, b: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] }); } });
+  }
   // 冬季版：有「代號_winter」的圖就在冬天自動換上，不用改程式
   const winterArt = [], winterDone = {};
+  let winterOn = false;
   function applyWinter(on) {
+    winterOn = on;
     winterArt.forEach(w => { const sh = on && Assets.get(w.code + '_winter'), t = sh ? (w.mirror ? mirrorTex(sh.texture) : sh.texture) : w.base; if (w.m.map !== t) { w.m.map = t; w.m.needsUpdate = true; } });
-    const ha = World._houseArt; if (ha) { const pick = (c, d) => { const sh = on && Assets.get(c); return sh ? (ha.mirror ? mirrorTex(sh.texture) : sh.texture) : d; }; ha.dayNow = pick('farm_house_winter', ha.day); ha.nightNow = pick('farm_house_night_winter', ha.night); }
+    const ha = World._houseArt; if (ha) { const pick = (c, d) => { const sh = on && Assets.get(c); return sh ? (ha.mirror ? mirrorTex(sh.texture) : sh.texture) : d; }; ha.dayNow = pick((ha.code || 'farm_house') + '_winter', ha.day); ha.nightNow = pick((ha.code || 'farm_house') + '_night_winter', ha.night); }
+  }
+  // 住宅升級後，牧場上的小屋換成新外觀。圖另外打包，住進去才載入；還沒有圖就維持原本的小屋。只換圖和大小，碰撞、門口、玩家排的佈局都不動
+  const HOUSE = { house: ['farm_house_medium', 'e2', 6.4], large: ['farm_house_large', 'e3', 7.4] };
+  let houseWant = 'farm_house';
+  async function setHouse(type) {
+    const H = HOUSE[type === 'large' && !Art.have('farm_house_large') ? 'house' : type], ha = World._houseArt, code = H ? H[0] : 'farm_house'; if (!ha || houseWant === code) return; houseWant = code; if (H && (!Art.have(code) || !await Art.need(H[1]).catch(() => false))) { if (houseWant === code) houseWant = ''; if (!Art.have(code)) houseWant = code; return; } if (houseWant !== code) return;
+    const tex = c => { const sh = Assets.get(c); return sh ? (ha.mirror ? mirrorTex(sh.texture) : sh.texture) : null; }, sh = Assets.get(code), w = H ? H[2] : 5.6; if (!sh) return; const old = ha.sp.scale.clone(), M = ha.sp.material, dark = !!ha.night && (M.map === ha.night || M.map === ha.nightNow);
+    ha.code = code; ha.day = tex(code); ha.night = tex(code + '_night') || ha.day; ha.sp.scale.set(w, w / sh.aspect, 1); if (FARM_ART[code]) { const g = ha.sp.geometry; ha.sp.geometry = footGeometry(code, !!ha.mirror, w); ha.sp.children.forEach(m => { if (m.geometry === g) m.geometry = ha.sp.geometry; }); } ha.sp.children.forEach(m => { m.position.x *= old.x / w; m.position.y *= old.y / ha.sp.scale.y; }); applyWinter(winterOn); M.map = dark ? ha.nightNow || ha.night : ha.dayNow || ha.day; M.needsUpdate = true;      // 馬上換，不等下一次更新光線
   }
   // 立牌沿鏡頭推前過，投影要從原本的腳底出發。共用平面和材質，直接取當前季節或動畫格的透明度。
   const shadowPlane = new THREE.PlaneGeometry(1, 1);
@@ -519,6 +558,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         attribute vec3 origin;
         attribute vec4 footprint;
       #endif
+      attribute float lift;      // 斜放的物件：這一段的接地處比圖底高多少（沒有就是 0）
       varying float edgeDistance;
       varying vec2 texCoord;
       void main() {
@@ -527,8 +567,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           vec2 local = (uv - footprint.zw) * footprint.xy;
           vec3 base = origin;
         #else
-          vec2 local = (uv - anchor) * size * vec2(1.0, heightScale);
-          vec3 base = modelMatrix[3].xyz;
+          vec2 local = (uv - anchor) * size; local.y = (local.y - lift) * heightScale;
+          vec3 base = modelMatrix[3].xyz; base.xz -= lift * 1.2674;
         #endif
         vec2 ground = base.xz + vec2(0.7071, -0.7071) * local.x + direction * local.y;
         edgeDistance = base.y > 1.0 ? cliffEdge - ground.y : 1.0;
@@ -601,7 +641,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
   }
   function addSunShadow(sp, { actorRoot, heightScale = 1, inset = 0, bias = DEPTH_BIAS } = {}) {
-    const mesh = new THREE.Mesh(shadowPlane, shadowInk);
+    const own = sp.geometry.attributes.lift && !sp.userData.cells, mesh = new THREE.Mesh(own ? sp.geometry : shadowPlane, shadowInk); if (own) mesh.frustumCulled = false;
     mesh.renderOrder = -2;
     if (actorRoot) {
       mesh.scale.setScalar(sp.scale.y);
@@ -624,10 +664,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const sh = Assets.get(code); if (!sh) return null;
     const own = /^(farm_house|farm_doghouse|forest_dock|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
     const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), litGroup(code), isGlow(code));
+    if (FARM_ART[code] && (own || !spriteMats[key])) slant(material);
     if (!own) spriteMats[key] = material;
     if (!winterArt.some(w => w.m === material) && !/^(farm_house|town_tree)/.test(code) && Art.have(code + '_winter')) winterArt.push({ m: material, code, mirror, base: material.map });
     const sp = new THREE.Sprite(material);
-    sp.center.set(0.5, 0.04); sp.userData.mirror = !!mirror;
+    sp.center.set(0.5, 0.04); sp.userData.mirror = !!mirror; if (FARM_ART[code]) { sp.geometry = footGeometry(code, !!mirror, width); sp.userData.cells = !!FARM_ART[code].cells; }
     sp.scale.set(width, width / sh.aspect, 1);
     const k = 1.4;                       // 同角色：沿攝影機方向推前，避免被地面切到
     sp.position.set(x + k, 0.95 * k, z + k);
@@ -635,7 +676,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (code !== 'waterfall_splash' && code !== 'waterfall_mist') {
       let heightScale = 1;
       if (/^(forest_dock|river_lilypad|river_boat|village_stage)/.test(code)) heightScale = 0.38;
-      else if (/^(deco_rock|deco_log|deco_grass|deco_flowers|river_stones|river_driftwood|town_flowerbed|farm_dog_bowl)/.test(code)) heightScale = 0.65;
+      else if (/^farm_(duck|dog_pool)/.test(code)) heightScale = 0.3;
+      else if (/^(deco_rock|deco_log|deco_grass|deco_flowers|river_stones|river_driftwood|town_flowerbed|farm_dog_bowl|farm_(gazebo|barn|water_trough|pond_bench|firewood|hay_bale|apple_crates|picnic_set|lavender_row|sunflower_row|dog_tunnel|hay_cart|wheelbarrow))/.test(code)) heightScale = 0.65;
       // 房屋和攤位的基座有透視深度，讓影子起點落在屋簷下。
       const inset = /^(house_|farm_house|farm_doghouse|deco_cabin|stall_)/.test(code) ? 0.12 : 0.035;
       if (/^(deco_(rock|grass|log|flowers|bush|stump|mushroom)|river_(bush|fern|reeds|stones)|town_tree)/.test(code)) {
@@ -729,8 +771,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function buildExtras(A, m, ox, oz, withTrees) {
     Layout.extras(m).forEach(o => {
       const x = ox + o.x, z = oz + o.z, sc = o.scale || 1, c = o.collider;
-      if (o.type === 'tree') { if (withTrees) makeTree(A, x, z, sc, c && c.shape === 'circle' ? c.r : (c && c.shape === 'none' ? 0.001 : 0), Layout.mirror(m, o.id)); return; }
-      if (o.type === 'decor') { const sp = prop(m, o.art, x, z, o.w || 2, 0, Layout.mirror(m, o.id), true); if (sp) { A.decor.push(o); const cc = Layout.col(m, o.id, ox, oz); if (cc && cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc); } return; }
+      if (o.type === 'tree') { if (withTrees) makeTree(A, x, z, sc, c && c.shape === 'circle' ? c.r : (c && c.shape === 'none' ? 0.001 : 0), Layout.mirror(m, o.id), { id: o.kind }); return; }
+      if (o.type === 'decor') { const w = o.w || 2, mir = Layout.mirror(m, o.id), sp = prop(m, o.art, x, z, w, 0, mir, true); if (sp) { A.decor.push(o); A.spOf[o.id] = sp; if (m === 'farm') artFoot(A, o.art, x, z, w, mir, sp); if (o.art === 'farm_duck') bobbers.push({ sp, y: sp.position.y, t: x }); const cc = Layout.col(m, o.id, ox, oz); if (cc && cc.kind !== 'none') (cc.kind === 'rect' ? A.rects : A.circles).push(cc); } return; }
       if (o.type === 'rock') { const k = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 * sc), mat(0x9a9a96))); k.position.set(x, 0.4 * sc, z); scene.add(k); rockArt(k, x, z, 0.5 * sc, Layout.mirror(m, o.id)); }
       if (o.type === 'log') { const lg = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.22 * sc, 0.22 * sc, 1.6 * sc, 8), mat(0x7b5230))); lg.rotation.z = Math.PI / 2; lg.rotation.y = -(o.rot || 0) * Math.PI / 180; lg.position.set(x, 0.22 * sc, z); scene.add(lg); logArt(lg, x, z, sc, Layout.mirror(m, o.id)); }
       const cc = Layout.col(m, o.id, ox, oz);
@@ -741,6 +783,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   // 農田：木框、圍籬、標籤、稻草人和碰撞都依階數（FIELD.steps）重建；田塊與作物只增加、不移動
+  let fenceMat = null;      // 農田、牧草地的柵欄共用
   const field = { level: -1, own: null, rect: null, cx: F.x, cz: F.z, hx: 0, hz: 0, crow: null };
   const plotPos = ([c, r]) => [F.x + (c - (F.cols - 1) / 2) * F.tile, F.z + (r - (F.rows - 1) / 2) * F.tile];
   function buildField(A, level) {
@@ -761,8 +804,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (fenceArt) {
       const n = Math.max(2, Math.round(w / 3.25)), post = 0.1, P = w / (n - (n - 1) * post), pw = P * (1 - post);      // 每段重疊一根木樁的寬度
       for (let i = 0; i < n; i++) {
-        const f = new THREE.Mesh(new THREE.PlaneGeometry(P, P / fenceArt.aspect), new THREE.MeshLambertMaterial({ map: fenceArt.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
-        f.castShadow = true;
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(P, P / fenceArt.aspect), fenceMat || (fenceMat = lit(new THREE.MeshBasicMaterial({ map: fenceArt.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }))));
         f.position.set(cx + (i - (n - 1) / 2) * pw, P / fenceArt.aspect / 2, north - 0.1 - i * 0.01); g.add(f);
       }
     } else {
@@ -786,15 +828,43 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 主角離農田邊緣多遠（在裡面是 0）
   const fieldDist = (x, z) => Math.hypot(Math.max(0, Math.abs(x - field.cx) - field.hx), Math.max(0, Math.abs(z - field.cz) - field.hz));
 
+  // 農莊的地形：小路、庭院、池塘、小溪、木柵欄都照 js/farm_map.js 畫
+  function buildTerrain(A) {
+    const M = FARM_MAP; A.brook = [];
+    const bank = () => mat(0xe3d3a4), wm = new THREE.MeshLambertMaterial({ color: 0x4aa8e0 }); waterMats.push(wm); wm.emissive.setRGB(0.012, 0.05, 0.075); const flows = [];
+    M.streams.forEach(s => {
+      const P = s.pts.map(([x, z]) => V3(x, 0, z)), b = ribbon(P, s.w + 0.9, bank(), { y: 0.02, feather: 0.5, jit: 0.3, order: -7 }); tiled(b, 'river_bank', 4, 0xc4c2be); flows.push(ribbon(P, s.w, wm, { y: 0.045, feather: 0.22, jit: 0.16, order: -6 }));
+      const c = new THREE.CatmullRomCurve3(P, false, 'centripetal'); c.getSpacedPoints(Math.ceil(c.getLength() / 0.8)).forEach(p => { A.brook.push(p); A.circles.push({ x: p.x, z: p.z, r: s.w + 0.35 }); });
+    });
+    M.ponds.forEach((e, i) => { tiled(blob(e.x, e.z, e.rx + 1, e.rz + 1, bank(), { y: 0.02, feather: 0.16, jit: 0.16, order: -7, seed: i * 7 }), 'river_bank', 4, 0xc4c2be); flows.push(blob(e.x, e.z, e.rx, e.rz, wm, { y: 0.045, feather: 0.05, jit: 0.14, order: -6, seed: i * 7 })); A.ells.push({ x: e.x, z: e.z, rx: e.rx + 0.5, rz: e.rz + 0.5 }); });
+    if (tileTex(WATER_SEASON[0])) { flows.forEach(f => worldUV(f, 5)); wm.userData.tiled = true; }
+    M.yards.forEach((e, i) => { const m = blob(e.x, e.z, e.rx, e.rz, mat(0xd9bf8f), { y: 0.024, feather: 0.22, jit: 0.16, order: -6, seed: i * 5 + 2 }), YS = 'farm_yard_stone'; if (!(i === 0 && seasonal(m, [YS, YS, YS, YS + '_winter'], 5, 'yard')) && !seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path); });
+    M.paths.forEach(p => pathAlong(p.pts, p.w));
+    M.fences.forEach(f => f.pts.slice(1).forEach((q, i) => fenceLine(A, ...f.pts[i], ...q)));
+    // 池塘上的小碼頭、睡蓮
+    M.docks.forEach(d => { const sp = artSprite('forest_dock', d.x, d.z, d.w, null, !!d.flip); if (!sp) return; sp.center.set(0.5, 0.52); sp.renderOrder = -1; sp.material = sp.material.clone(); sp.material.color = TINTS.scene.c; sp.material.depthTest = sp.material.depthWrite = false; A.frees.push({ x: d.x, z: d.z, hx: d.hx, hz: d.hz }); });
+    M.floats.forEach(([code, x, z, w, flip], i) => { const sp = prop('farm', code, x, z, w, 0, !!flip, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 }); });
+  }
+  // 順著很多點走的小路
+  function pathAlong(pts, w = 2) {
+    const P = pts.map(([x, z]) => V3(x, 0, z)), m = ribbon(P, w / 2, mat(0xd9bf8f), { feather: 0.5, jit: 0.4 }); if (!seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path);
+    const c = new THREE.CatmullRomCurve3(P, false, 'centripetal'), n = Math.ceil(c.getLength() / 1.25), S = c.getSpacedPoints(n), R = rng(Math.round(pts[0][0] * 31 + pts[1][1] * 17) | 0);
+    for (let i = 1; i < n; i++) { const a = S[i - 1], b = S[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, off = (R() < 0.5 ? -1 : 1) * (w / 2 + 0.05 + R() * 0.5), x = S[i].x - (b.z - a.z) / l * off, z = S[i].z + (b.x - a.x) / l * off, q = R(); if (FARM_MAP.yards.some(e => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2 < 0.9)) { R(); R(); } else if (q < 0.7) artSprite('deco_grass_tuft', x, z, 0.5 + R() * 0.4, null, R() < 0.5); else if (q < 0.86) artSprite('deco_rock', x, z, 0.4 + R() * 0.4, null, R() < 0.5); }
+  }
+  // 木柵欄：沿 x 或 z 走都可以，圖貼在直立面上，斜度由鏡頭產生。和立牌一樣沿鏡頭推前，前後遮擋才對
+  function fenceLine(A, x0, z0, x1, z1) {
+    const art = Assets.get('farm_fence'), len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2.9)), lap = 0.1, P = len / (n - (n - 1) * lap), step = P * (1 - lap), ux = (x1 - x0) / len, uz = (z1 - z0) / len, k = 1.4; if (!art || len < 0.5) return;
+    fenceMat = fenceMat || lit(new THREE.MeshBasicMaterial({ map: art.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+    for (let i = 0; i < n; i++) { const d = P / 2 + i * step, h = Math.min(1.05, P / art.aspect), f = new THREE.Mesh(new THREE.PlaneGeometry(P, h), fenceMat); f.position.set(x0 + ux * d + k, h / 2 + 0.95 * k, z0 + uz * d + k + i * 0.002); f.rotation.y = -Math.atan2(uz, ux); scene.add(f); }
+    A.rects.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.abs(x1 - x0) / 2 + 0.2, hz: Math.abs(z1 - z0) / 2 + 0.2 });
+  }
+
   function buildFarmArea() {
     const g = L.ground, A = newArea('farm', [-g.w / 2 + 0.5, g.w / 2 - 0.5, -g.d / 2 + 0.5, g.d / 2 - 0.5]);
     grassMat = mat(CONFIG.GRASS[0]);
     bigGround(0, 0, grassMat, GRASS4, GRASS_TINT);
 
-    // 泥土小路（往拱門與村莊的路一直延伸進樹林，不在地圖邊緣切斷）
-    const beyondGate = V3(L.gate.x, 0, L.gate.z - 16), beyondSign = V3(L.sign.x + 22, 0, L.sign.z + 1);
-    pathBetween(SPOTS.home, V3(F.x + fieldHalf.x - 0.7, 0, F.z + 0.5)); pathBetween(SPOTS.home, SPOTS.gateEnd, undefined, 2.4); pathBetween(SPOTS.home, SPOTS.doghouse);
-    pathBetween(SPOTS.home, SPOTS.sign, undefined, 2.4); pathBetween(SPOTS.gateEnd, beyondGate, undefined, 2.4); pathBetween(SPOTS.sign, beyondSign, undefined, 2.4);
+    buildTerrain(A);
 
     // ---- 農田（大小看存檔，見 buildField）----
     buildField(A, 0);
@@ -834,14 +904,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     addHalo(h.x + 0.5, h.z + 2.0, 0, 0, 4.0);        // 窗戶透出來的光
     addLabel('🏠 小屋', h.x, 4.6, h.z);
 
-    // ---- 通往森林溪流的拱門（北邊）----
-    const gt = L.gate, postMat = mat(0x8a5a33), gateN0 = scene.children.length;
-    [-1.3, 1.3].forEach(dx => { const p = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.3, 2.2, 0.3), postMat)); p.position.set(gt.x + dx, 1.1, gt.z); scene.add(p); });
-    const beam = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.3, 0.35), postMat)); beam.position.set(gt.x, 2.3, gt.z); scene.add(beam);
-    const dark = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2), new THREE.MeshBasicMaterial({ color: 0x1f3b24 })); dark.position.set(gt.x, 1.1, gt.z - 0.1); scene.add(dark);
-    { const sp = artSprite('gate_arch', gt.x, gt.z, 5.4, null, Layout.mirror('farm', 'gate')); if (sp) scene.children.slice(gateN0, scene.children.length - 1).forEach(c => { c.visible = false; }); }
-    addCol(A, 'farm', 'gate', { kind: 'rect', x: gt.x, z: gt.z, hx: 1.6, hz: 0.4 });
-    addLabel('🌲 森林溪流', gt.x, 4.4, gt.z);
+    // ---- 通往森林溪流的入口（北邊）：沒有門，兩側的大樹、蕨類和草叢（佈局檔的 way_*）越走越密，把人引進去 ----
+    addLabel('🌲 森林溪流', L.gate.x, 4.2, L.gate.z);
 
     // ---- 村莊告示牌（東邊）----
     const sg = L.sign;
@@ -855,48 +919,29 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
     // ---- 樹：外圍樹帶 + 小樹林，留出農田擴建區、道路、建築周圍 ----
     const R = rng(11);
-    const segs = [[SPOTS.home, SPOTS.farm], [SPOTS.home, SPOTS.gateEnd], [SPOTS.home, SPOTS.doghouse], [SPOTS.home, SPOTS.sign]];
-    const keepClear = (x, z) => {
-      if (x > F.x - fieldHalf.x - 9 && x < F.x + 9 && z > -11 && z < 11) return true;             // 農田擴建區
-      if (Math.abs(x - L.gate.x) < 4.5 && z < L.gate.z + 9) return true;                          // 拱門前
-      if (Math.hypot(x - L.home.x, z - L.home.z) < 4) return true;
-      if (Math.hypot(x - L.house.x, z - L.house.z) < 5.5) return true;
-      if (Math.hypot(x - L.doghouse.x, z - L.doghouse.z) < 6) return true;
-      if (Math.hypot(x - L.sign.x, z - L.sign.z) < 4) return true;
-      if (Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 5) return true;                            // 許願噴泉預定地
-      return segs.some(([a, b]) => distSeg(x, z, a, b) < 2.7);
-    };
+    const M = FARM_MAP, segs = M.paths.flatMap(p => p.pts.slice(1).map((q, i) => [{ x: p.pts[i][0], z: p.pts[i][1] }, { x: q[0], z: q[1] }]));
+    const inEll = (x, z, e, m = 0) => ((x - e.x) / (e.rx + m)) ** 2 + ((z - e.z) / (e.rz + m)) ** 2 < 1;
+    const wet = (x, z, d) => M.ponds.some(e => inEll(x, z, e, d)) || A.brook.some(p => Math.hypot(p.x - x, p.z - z) < 1.6 + d);
+    const calm = (x, z) => M.calm.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]) || M.yards.some(e => inEll(x, z, e, 0.3)) || wet(x, z, 0.8);      // 整理過的地方不撒石頭和雜草
     const keepClearNear = (x, z) => Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 2.4 || Math.hypot(x - BENCH.x, z - BENCH.z) < 1.8 || Math.hypot(x - L.home.x, z - L.home.z) < 1.5 || LAMPS.some(p => Math.hypot(x - p[0], z - p[1]) < 0.8);
-    const tryTree = (x, z, s) => {
-      if (keepClear(x, z) || !roomFor('farm', x, z, 1.1)) return false;
-      makeTree(A, x, z, s); return true;
-    };
-    const exFarm = Layout.treesExplicit('farm');
-    if (!exFarm) {
-    for (let i = 0; i < 90; i++) {                     // 沿著邊緣往內零星長進來，讓樹林的邊界不是一直線
-      const side = Math.floor(R() * 4), q = (R() - 0.5), d = 1 + R() * R() * 7;
-      const x = side < 2 ? q * g.w : (side === 2 ? -1 : 1) * (g.w / 2 - d), z = side < 2 ? (side ? 1 : -1) * (g.d / 2 - d) : q * g.d;
-      tryTree(x, z, 0.95 + R() * 0.5);
-    }
-    for (let k = 0; k < 24; k++) {                     // 小樹林
-      const cx = (R() - 0.5) * (g.w - 12), cz = (R() - 0.5) * (g.d - 10), n = 2 + Math.floor(R() * 5);
-      for (let i = 0; i < n; i++) tryTree(cx + (R() - 0.5) * 7, cz + (R() - 0.5) * 7, 0.85 + R() * 0.55);
-    }
-    }
-    buildExtras(A, 'farm', 0, 0, exFarm);
+    buildExtras(A, 'farm', 0, 0, true);
     // 花
     const flowerColors = [0xff8fa3, 0xffe066, 0xffffff, 0xb28dff];
     for (let i = 0, n = 0; i < 2400 && n < 300; i++) {
       const x = (R() - 0.5) * (g.w - 3), z = (R() - 0.5) * (g.d - 3);
-      if (noise(x * 0.13, z * 0.13 + 70) < -0.05) continue;          // 花成片開，不是平均撒
-      if (blockedIn('farm', x, z) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.5)) continue;
+      if (noise(x * 0.13, z * 0.13 + 70) < 0.12 || calm(x, z)) continue;          // 花成片開，不是平均撒
+      if (blockedIn('farm', x, z) || kept('farm', x, z) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.5)) continue;
       flower(x, z, 0.09, flowerColors[n % 4], n); n++;
     }
-    const anywhere = R2 => [(R2() - 0.5) * (g.w - 2), (R2() - 0.5) * (g.d - 2)], offPath = d => (x, z) => !segs.some(([a, b]) => distSeg(x, z, a, b) < d) && !keepClearNear(x, z);
-    scatter('farm', 301, [['river_bush', 1.7, 0.5, 34], ['deco_rock', 1.5, 0.5, 14], ['deco_log', 2.1, 0.7, 7], ['river_stones', 1.3, 0.4, 14], ['deco_bush_b', 1.9, 0.5, 22], ['deco_rock_b', 2.0, 0.7, 9], ['deco_rock_c', 1.9, 0.65, 9]], anywhere, offPath(2.4), 3);
-    scatter('farm', 304, [['deco_grass_tuft', 0.75, 0, 230], ['deco_rock', 0.55, 0, 40], ['deco_grass_tall', 1.35, 0, 70]], anywhere, offPath(1.4), 1.3);
-    patches('farm', 305, 30, anywhere, offPath(2)); groundDecals('farm', 306, 60, anywhere, offPath(1.6));
-    forestBelt(A, 306, (x, z) => (Math.abs(x - L.gate.x) < 3 && z < 0) || (Math.abs(z - L.sign.z) < 3 && x > 0));
+    M.meadows.forEach((e, k) => {      // 花田：整片盛開，走得過去
+      for (let i = 0, n = 0; i < e.n * 6 && n < e.n; i++) { const t = R() * 6.283, q = Math.sqrt(R()), x = e.x + Math.cos(t) * q * e.rx, z = e.z + Math.sin(t) * q * e.rz; if (blockedIn('farm', x, z) || kept('farm', x, z) || segs.some(([a, b]) => distSeg(x, z, a, b) < 1.5)) continue; flower(x, z, 0.09, flowerColors[n % 4], n * 2 + k); n++; }
+    });
+    M.rings.forEach(e => { for (let i = 0; i < e.n; i++) { const t = i / e.n * 6.283; flowerSprites.push(artSprite('deco_flowers', e.x + Math.cos(t) * e.r, e.z + Math.sin(t) * e.r, 0.8, null, i % 2 === 0)); } });
+    const anywhere = R2 => [(R2() - 0.5) * (g.w - 2), (R2() - 0.5) * (g.d - 2)], wildPath = d => (x, z) => !segs.some(([a, b]) => distSeg(x, z, a, b) < d) && !keepClearNear(x, z) && !wet(x, z, 0.8), offPath = d => { const f = wildPath(d); return (x, z) => f(x, z) && !calm(x, z); };
+    scatter('farm', 301, [['river_bush', 1.7, 0.5, 20], ['deco_rock', 1.5, 0.5, 6], ['deco_log', 2.1, 0.7, 3], ['river_stones', 1.3, 0.4, 7], ['deco_bush_b', 1.9, 0.5, 14], ['deco_rock_b', 2.0, 0.7, 4], ['deco_rock_c', 1.9, 0.65, 4]], anywhere, offPath(2.4), 3);
+    { const f = wildPath(1.4); scatter('farm', 304, [['deco_grass_tuft', 0.75, 0, 210]], anywhere, (x, z) => f(x, z) && !M.yards.some(e => inEll(x, z, e)), 1.3); }; scatter('farm', 307, [['deco_rock', 0.55, 0, 16], ['deco_grass_tall', 1.35, 0, 60]], anywhere, offPath(1.4), 1.3);
+    patches('farm', 305, 18, anywhere, offPath(2)); groundDecals('farm', 306, 34, anywhere, offPath(1.6));
+    forestBelt(A, 306, (x, z) => segs.some(([a, b]) => distSeg(x, z, a, b) < 2.6) || wet(x, z, 1));
   }
 
   // 出口告示牌（sign_farm）：立在出口左側，取代黃色圓盤
@@ -1347,10 +1392,14 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   // ---------- 尋路（A* + 拉直）：自動走路與小狗都用 ----------
   function rasterize(name, R, off, w, h, pad) {
-    const A = areas[name], [x0, , z0] = A.bounds, cells = new Uint8Array(w * h), circles = A.circles; A.circles = [];
+    const A = areas[name], [x0, , z0] = A.bounds, cells = new Uint8Array(w * h), circles = A.circles, polys = A.polys; A.circles = []; A.polys = [];      // 圓和多邊形只算自己附近的格子
     const bad = (x, z) => blockedIn(name, x, z) || (pad && (blockedIn(name, x + pad, z) || blockedIn(name, x - pad, z) || blockedIn(name, x, z + pad) || blockedIn(name, x, z - pad)));
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (bad(x0 + (i + off) * R, z0 + (j + off) * R)) cells[j * w + i] = 1;
-    A.circles = circles;
+    A.circles = circles; A.polys = polys;
+    for (const o of polys) {
+      const i0 = Math.max(0, Math.floor((o.b[0] - pad - x0) / R - off)), i1 = Math.min(w - 1, Math.ceil((o.b[1] + pad - x0) / R - off)), j0 = Math.max(0, Math.floor((o.b[2] - pad - z0) / R - off)), j1 = Math.min(h - 1, Math.ceil((o.b[3] + pad - z0) / R - off));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = x0 + (i + off) * R, z = z0 + (j + off) * R; if (!cells[j * w + i] && (hitPoly(o, x, z) || pad && (hitPoly(o, x + pad, z) || hitPoly(o, x - pad, z) || hitPoly(o, x, z + pad) || hitPoly(o, x, z - pad)))) cells[j * w + i] = 1; }
+    }
     for (const c of circles) {
       const r = c.r + pad * 0.8, i0 = Math.max(0, Math.floor((c.x - r - x0) / R - off)), i1 = Math.min(w - 1, Math.ceil((c.x + r - x0) / R - off)), j0 = Math.max(0, Math.floor((c.z - r - z0) / R - off)), j1 = Math.min(h - 1, Math.ceil((c.z + r - z0) / R - off));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -1693,6 +1742,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     qilin_crimson: [64, 51], // ⭐ 赤紅麒麟犬
     fox_three: [38, 52, 1.28], // ⭐ 三尾狐犬
   };
+  const dogShoulder = id => { const p = dogMeasurements[id]; return p ? p[0] * (p[2] || 1) : 50; };      // 遊戲裡的肩高（cm），分體型用
   function dogActorHeight(id) {
     const pair = dogMeasurements[id];
     if (!pair) return 1.15;
@@ -1939,7 +1989,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     treeMats.forEach(m => m.color.set(leaf));
     curSeason = seasonIdx;
     if (GRASS4.some(c => c.endsWith(['spring', 'summer', 'autumn', 'winter'][seasonIdx]) && !Assets.get(c)) && Art.have(GRASS4[seasonIdx])) Art.needSeason(seasonIdx).then(ok => { if (ok && curSeason === seasonIdx) applySeason(seasonIdx); });
-    applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3);
+    else if (seasonIdx === 3 && Art.have('farm_barn_winter') && !Assets.get('farm_barn_winter')) Art.needSeason(3).then(ok => { if (ok && curSeason === 3 && Assets.get('farm_barn_winter')) applySeason(3); });      // 農莊冬季包比草地晚到
+    applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3); if (areas.farm) { areas.farm.fine = areas.farm.coarse = null; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }      // 冬天收起來的擺設不擋路，換季要重算
     if (seasonIdx === 3) ['forest', 'village'].forEach(a => { if (areas[a] && !winterDone[a]) Art.needWinter(a).then(ok => { if (ok && !winterDone[a]) { winterDone[a] = true; if (curSeason === 3) applySeason(3); } }); });
     for (const k in treeMatCache) seasonTree(treeMatCache[k]);
     fading.forEach(sp => seasonTree(sp.material));
@@ -2213,7 +2264,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         i++;
       }
     }
-    if (area === 'forest') updateWater(dt);
+    if (area !== 'village') updateWater(dt);      // 農莊的池塘也會流動，鴨子和睡蓮輕輕晃
     if (area === 'farm' && decoObjs.fountain?.crystal) {
       const crystal = decoObjs.fountain.crystal;
       crystal.rotation.y += dt * 0.8;
@@ -2266,11 +2317,12 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
-  return { stats, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+  return { stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
-    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas,
+    setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
     get farmTiles() { return farmTiles; }, fieldDist,
+    setHouse,
     teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
     stop() { stopped = true; } };
 })();

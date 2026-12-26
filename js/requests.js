@@ -25,7 +25,7 @@ const REQ_DEFS = {
 const Requests = {
   any: L => L[Math.floor(Math.random() * L.length)],
   roll: (a, b) => a + Math.floor(Math.random() * (b - a + 1)),
-  day: s => ((s.year - 1) * 12 + s.month - 1) * CONFIG.DAYS_PER_MONTH + s.day,      // 從第 1 年 1 月 1 日算起的第幾天
+  day: s => ((s.year - 1) * CONFIG.MONTHS_PER_YEAR + s.month - 1 + (s.calAdd || 0)) * CONFIG.DAYS_PER_MONTH + s.day,      // 從第 1 年 1 月 1 日算起的第幾天（calAdd：換過曆法的舊存檔補的月數）
   daysLeft: s => CONFIG.DAYS_PER_MONTH * (CONFIG.MONTHS_PER_SEASON - (s.month - 1) % CONFIG.MONTHS_PER_SEASON) - s.day + 1,      // 這一季還有幾天（含今天）
   // 當季拿得到的才問；快換季時不問季節限定的，免得換季後就拿不到
   fits: (s, season) => season === undefined || (season === Wild.season(s) && Requests.daysLeft(s) >= REQ.KEEP),

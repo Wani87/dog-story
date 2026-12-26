@@ -41,7 +41,7 @@ const UI = (() => {
   }
 
   // 選單：options = [{label, value, disabled}]，回傳選到的 value（取消為 null）
-  function choose(title, options) {
+  function choose(title, options, no = '取消') {
     return new Promise(res => {
       Art.fill($('choose-title'), title);
       const list = $('choose-list'); list.innerHTML = '';
@@ -53,7 +53,7 @@ const UI = (() => {
         list.appendChild(b);
       });
       const c = document.createElement('button');
-      c.textContent = '取消'; c.className = 'cancel';
+      c.textContent = no; c.className = 'cancel';
       c.addEventListener('click', () => done(null));
       list.appendChild(c);
       $('choose').classList.remove('hidden');

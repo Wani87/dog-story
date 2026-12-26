@@ -2,7 +2,7 @@
 const CONFIG = {
   SAVE_KEY: 'seasonal_dog_story_save_v1',
   DAYS_PER_MONTH: 15,
-  MONTHS_PER_SEASON: 3,           // 每季 3 個月，一年 12 個月
+  MONTHS_PER_SEASON: 2, MONTHS_PER_YEAR: 8,      // 每季 2 個月（30 天），一年 8 個月。改這裡也要改 state.js 的 newCalendar()，舊存檔才會跟著換算
   SEASONS: ['春', '夏', '秋', '冬'],
   DAY_START: 6,                   // 06:00 起床
   NIGHT_START: 18,                // 18:00 進入晚上

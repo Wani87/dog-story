@@ -25,7 +25,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js'; el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=20261226a'; el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : rej(new Error(name));
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -38,7 +38,7 @@ const Art = (() => {
     // 靜態美術直接共用解碼後的圖片，只有異色犬等需要改像素時才建立畫布。
     const sh = Assets.register(j.name, j.img, j.frames);
     sh.artScale = j.name === 'hero' || j.name.startsWith('outfit_') ? 1.3 : j.name.startsWith('npc_') ? 1.3 : j.name.startsWith('dog') ? 1.45 : 1;   // 留白較多，放大到和佔位圖視覺大小相近
-    if (/^(deco_|decal_|tree_|waterfall_(?!water)|sign_|prop_|town_|river_(?!bank)|farm_(fence|dog_bowl|scarecrow))/.test(j.name)) { sh.texture.generateMipmaps = true; sh.texture.minFilter = THREE.LinearMipmapLinearFilter; }   // 在遊戲裡顯示得很小，縮圖才不會有鋸齒
+    if (/^(deco_|decal_|tree_|waterfall_(?!water)|sign_|prop_|town_|river_(?!bank)|farm_(?!house|tile|yard)|forest_(way|paw))/.test(j.name)) { sh.texture.generateMipmaps = true; sh.texture.minFilter = THREE.LinearMipmapLinearFilter; }   // 在遊戲裡顯示得很小，縮圖才不會有鋸齒
     if (!used.includes(j.name)) used.push(j.name);
   }
   // 一個檔案的內容 -> 圖片工作清單
@@ -101,16 +101,17 @@ const Art = (() => {
   function preload(onProgress = () => {}) {
     if (!M) return Promise.resolve(true);
     let ids = [], season = 0;
-    try { season = Math.floor((JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).month - 1) / CONFIG.MONTHS_PER_SEASON) % 4 || 0; } catch (e) { /* 沒有存檔就是春天 */ }
+    try { const d = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); season = Math.floor((d.month - 1) / (d.cal ? CONFIG.MONTHS_PER_SEASON : 3)) % 4 || 0; /* 沒有 cal 的舊存檔還是一季 3 個月 */ } catch (e) { /* 沒有存檔就是春天 */ }
     const sp = 's' + season;
     try { ids = (JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).dogs || []).map(d => d.id).filter(id => DOG_BY_ID[id]); } catch (e) { /* 沒有存檔或不能讀 */ }
     ids = [...new Set(['shiba_sakura', ...ids])];
-    const total = [...M.parts.core, ...(M.parts[sp] || [])].reduce((a, f) => a + f[1], 0) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
+    const total = [...M.parts.core, ...(M.parts[sp] || []), ...(M.parts.fm || []), ...(season === 3 && M.parts.fw || [])].reduce((a, f) => a + f[1], 0) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
     let got = 0; const add = kb => { got += kb; onProgress(Math.min(1, got / total)); };
-    return Promise.all([need('core', add), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => r[0] && r[1]);
+    const farm = M.parts.fm ? needPart('fm', add) : Promise.resolve(true);      // 農莊的建築、動物、擺設：和 core 同時下載
+    return Promise.all([need('core', add).then(ok => farm.then(f => ok && f)), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => r[0] && r[1]);
   }
   // 某一季的樹與草地（s0～s3）。開場載入當季，其餘在背景載入；換季時還沒好就先沿用上一季的圖
-  function needSeason(i, onFile) { return M && M.parts['s' + i] ? needPart('s' + i, onFile) : Promise.resolve(true); }
+  function needSeason(i, onFile) { if (!M || !M.parts['s' + i]) return Promise.resolve(true); const p = needPart('s' + i, onFile); return i === 3 && M.parts.fw ? Promise.all([p, needPart('fw', onFile)]).then(r => r.every(Boolean)) : p; }
   // 只有森林（f3）或村莊（v3）用到的冬季圖：冬天且去過那張地圖才載入
   const needWinter = area => { const p = { forest: 'f3', village: 'v3' }[area]; return p && M && M.parts[p] ? needPart(p) : Promise.resolve(false); };
   // 開始畫面（tl＝標題字、tw＝橫式背景、tt＝直式背景）：不等其他美術，先載先顯示；轉向時再換另一張
@@ -144,6 +145,7 @@ const Art = (() => {
     town_notice_board: '公佈欄', town_well: '水井', town_cart: '花車', town_crates: '貨物箱堆', town_barrels: '木桶堆', town_dog_statue: '小狗雕像', town_banner: '節慶旗串', town_mailbox: '信箱', town_dog_agility: '訓練器材',
     sign_farm: '回莊園告示牌', farm_dog_bowl: '狗碗', farm_scarecrow: '稻草人', deco_grass_tuft: '草叢', deco_stump: '樹樁', deco_mushroom: '蘑菇叢', deco_grass_tall: '高草叢', deco_rock_b: '扁平大石', deco_rock_c: '石頭群', deco_bush_b: '矮灌木', decal_pebbles: '地面碎石', decal_dirt: '地面泥土', decal_leaves: '地面落葉',
     waterfall_water: '瀑布水幕', waterfall_rock_left: '瀑布左岩', waterfall_rock_right: '瀑布右岩', waterfall_rock_mid: '瀑布水中岩石', waterfall_splash: '瀑布水花',
+    farm_barn: '紅色穀倉', farm_windmill: '木造風車', farm_coop: '雞舍', forest_way_l: '山林入口左側植物群', forest_way_r: '山林入口右側植物群', forest_paw_stone: '腳印指路石', farm_haystack: '乾草堆', farm_hay_bale: '圓形乾草捲', farm_sunflower_row: '向日葵叢', farm_lavender_row: '薰衣草叢', farm_gazebo: '花田涼亭', farm_rose_arch: '玫瑰花拱門', farm_sheep_stand: '綿羊（站）', farm_sheep_graze: '綿羊（吃草）', farm_lamb: '小羊', farm_cow: '乳牛', farm_hen_a: '母雞（站）', farm_hen_b: '母雞（啄食）', farm_chicks: '三隻小雞', farm_duck: '鴨子', farm_water_trough: '飲水槽', farm_milk_cans: '牛奶罐', farm_hay_cart: '乾草推車', farm_beehive: '蜂箱', farm_clothesline: '晒衣繩', farm_picnic_set: '野餐桌椅', farm_firewood: '柴堆', farm_wheelbarrow: '花草手推車', farm_watering_can: '澆水壺', farm_pond_bench: '池邊原木長椅', farm_apple_crates: '蘋果木箱', farm_ladder: '採果梯', farm_dog_tunnel: '小狗隧道', farm_dog_pool: '小狗戲水池', farm_tire_swing: '輪胎鞦韆架', tree_apple_spring: '蘋果樹（春）', tree_apple_summer: '蘋果樹（夏）', tree_apple_autumn: '蘋果樹（秋）', tree_apple_winter: '蘋果樹（冬）', farm_yard_stone: '庭院石地', farm_yard_stone_winter: '庭院石地（冬）',
     farm_tile_dry: '農田土塊（乾）', farm_tile_wet: '農田土塊（濕）',
     fish_trout: '虹鱒（圖示）', fish_eel: '鰻魚（圖示）', item_game: '野味（圖示）', tool_hoe_lv2: '精鋼鋤頭（圖示）', tool_hoe_lv4: '秘銀鋤頭（圖示）'
   };

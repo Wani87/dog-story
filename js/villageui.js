@@ -171,6 +171,24 @@ const VillageUI = (() => {
     }
   }
 
+  // ---------- 伐木工：家具圖紙 ----------
+  // 不花遊戲時間。規則和扣款在 home.js 的 buyPlan()；沒有房子可以看，不能買
+  async function plans() {
+    await HomeUI.load(); let at = 0;
+    for (;;) {
+      const s = Game.s, has = !!Home.def(s), box = el('div', 'v-box wide cf'), L = el('div', 'cf-list'), K = Home.plansFor(), left = K.filter(k => !Home.knows(s, k)).length; let pick = null, done; const act = new Promise(r => { done = r; });
+      box.append(el('h2', '', `家具圖紙　🪙 ${s.gold.toLocaleString()}`), el('div', 'sub', !has ? '要先有自己的房子才能買圖紙。回農莊的小屋選「購買住宅」。' : left ? '買一次就永遠學會，回家選「製作家具」就能做很多件。' : '圖紙都學會了！'));
+      K.forEach(k => {
+        const f = HOME_ITEMS[k], r = HOME_RECIPES[k], ok = Home.knows(s, k), can = has && !ok && s.gold >= r.plan, row = el('div', 'cf-item' + (ok || can ? '' : ' no')), u = HomeUI.thumbOf(k), im = el(u ? 'img' : 'i'); row.dataset.plan = k; if (u) { im.src = u; im.alt = ''; }
+        const mid = el('div', 'cf-mid'), need = el('div', 'cf-need'); mid.append(el('b', '', f.name), el('small', '', `占 ${f.w}×${f.d} 格`)); for (const m in r.items) { const i = Village.itemInfo(m); need.appendChild(el('span', '', `[[${i.code}|${i.emoji}]]${i.name} ×${r.items[m]}`)); } mid.appendChild(need);
+        const side = el('div', 'cf-side'), b = el('button', '', ok ? '已學會' : `🪙 ${r.plan.toLocaleString()}`); b.type = 'button'; b.disabled = !can; b.onclick = () => { pick = k; done('buy'); }; side.append(b); if (has && !ok && !can) side.appendChild(el('small', '', `還差 ${(r.plan - s.gold).toLocaleString()}`)); row.append(im, mid, side); L.appendChild(row);
+      });
+      box.appendChild(L); requestAnimationFrame(() => { L.scrollTop = at; }); const v = await Promise.race([ask(box, [{ label: '返回', value: 'back', cls: 'cancel' }]), act]); at = L.scrollTop; if (v === 'back') return;
+      const f = HOME_ITEMS[pick], c = HOME_RECIPES[pick].plan; if (!await UI.choose(`買下${f.name}的圖紙？\n花 ${c.toLocaleString()} 金幣，剩下 ${(s.gold - c).toLocaleString()} 金幣`, [{ label: '確定購買', value: true }])) continue;
+      const why = await Home.buyPlan(pick); if (why) { Sound.play('error'); UI.toast(`⚠️ ${why}`, 4000); } else { Sound.play('coin'); Game.emit('res'); UI.toast(`學會${f.name}了！回家就能製作`, 2600); }
+    }
+  }
+
   // ---------- 村民委託 ----------
   // 「功能」裡的清單：內容、進度、回禮、剩幾天；小狗尋寶也列在這裡
   function requests() {
@@ -220,6 +238,7 @@ const VillageUI = (() => {
       if (st) { if (!st.ready) box.appendChild(el('div', 'req-line', `[[icon_memory|📖]] ${st.title}：${st.hint}`)); opts.splice(q ? 1 : 0, 0, { label: `[[icon_memory|📖]] ${st.title}`, value: 'story', disabled: !st.ready }); }
       opts.push({ label: '📖 用山產換傳奇小狗消息', value: 'clue' });
       if (isShop) opts.push({ label: '🛒 交易（-1 小時）', value: 'trade', disabled: !Game.canSpend() });
+      if (id === 'lumberjack') opts.push({ label: '家具圖紙', value: 'plans' });
       if (isSmith) opts.push({ label: '🔨 強化工具（-1 小時）', value: 'smith', disabled: !Game.canSpend() });
       opts.push({ label: '返回', value: 'back', cls: 'cancel' });
       const v = await ask(box, opts);
@@ -228,6 +247,7 @@ const VillageUI = (() => {
       if (v === 'story') await story(id);
       if (v === 'req') await deliver(id, q);
       if (v === 'clue') await clueTrade(id);
+      if (v === 'plans') await plans();
       if (v === 'trade' || v === 'smith') {
         Game.spendHours();
         await (v === 'trade' ? grocer(id) : smith());
