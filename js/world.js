@@ -526,6 +526,15 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 冬季版：有「代號_winter」的圖就在冬天自動換上，不用改程式
   const winterArt = [], winterDone = {};
+  function updateCampfire() {
+    const i = Math.floor(performance.now()/120) % 6;
+    const frame = Assets.get('forest_flame'+i+(winterOn ? '_winter' : ''));
+    if (!frame) return;
+    for (const w of winterArt) if (w.code === 'forest_campfire') {
+      const tex = w.mirror ? mirrorTex(frame.texture) : frame.texture;
+      if (w.m.map !== tex) w.m.map = tex;
+    }
+  }
   let winterOn = false;
   function applyWinter(on) {
     winterOn = on;
@@ -1467,21 +1476,33 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // ---------- WASD 移動 ----------
   const keys = { u: false, d: false, l: false, r: false };
   const KEYMAP = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
-  window.addEventListener('keydown', e => { const k = KEYMAP[e.code]; if (k && !e.ctrlKey && !e.metaKey) { keys[k] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); } });
+  window.addEventListener('keydown', e => { const k = KEYMAP[e.code]; if (k && !e.ctrlKey && !e.metaKey) { keys[k] = true; cancelApproach(); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
   window.addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
   window.addEventListener('blur', () => { keys.u = keys.d = keys.l = keys.r = false; });
   const stick = { x: 0, y: 0 };                  // 手機搖桿：-1～1，y 向上為正
-  function setStick(x, y) { stick.x = x; stick.y = y; }
+  let tookOver = false;
+  function cancelApproach() {
+    const h = actors.hero;
+    if (!h?.target || !World.canSteer?.()) return;
+    tookOver = true;
+    h.target = h.path = h.onArrive = null;
+    World.cancelRoute?.();
+  }
+  function setStick(x, y) {
+    stick.x = x; stick.y = y;
+    if (x || y) cancelApproach();
+  }
   const MOVE_SPEED = CONFIG.HERO_SPEED || 4.6;
   function updateManualMove(dt) {
-    if (World.canMove && !World.canMove()) return;
+    if (World.canSteer && !World.canSteer()) return;
     const sx = (keys.r ? 1 : 0) - (keys.l ? 1 : 0) || stick.x, sy = (keys.u ? 1 : 0) - (keys.d ? 1 : 0) || stick.y;
     if (!sx && !sy) return;
     const h = actors.hero, len = Math.hypot(sx, sy), k = 0.7071, slow = Math.min(1, 0.35 + len * 0.7);      // 搖桿推一點就慢慢走
     // 螢幕右 = (1,0,-1)、螢幕上 = (-1,0,-1)（等距攝影機在 +x,+z 方向）
     const wx = (sx / len - sy / len) * k, wz = (-sx / len - sy / len) * k;
     const p = h.root.position, step = MOVE_SPEED * slow * dt;
-    h.target = null; h.path = null; h.onArrive = null; h.pose = null;
+    cancelApproach();
+    h.pose = null;
     const nx = p.x + wx * step, nz = p.z + wz * step;
     if (blocked(p.x, p.z)) { p.x = nx; p.z = nz; }          // 已經卡在障礙物裡（例如務農後站在田裡）：允許自由走出來
     else {
@@ -2369,9 +2390,22 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     updateFocus(dt);
     applyLighting(displayHour);
     updatePops(dt);
-    updateManualMove(dt);
-    updateActor(actors.hero, dt);
+    const hero = actors.hero, pos = hero.root.position, x0 = pos.x, z0 = pos.z;
+    const walking = World.canSteer?.(), target = hero.target;
+    if (!Walk.paused) {
+      updateManualMove(dt);
+      updateActor(hero, dt);
+    }
+    // 接管和抵達優先，保留這幀走過的距離，下一次移動才判定。
+    const moved = Math.hypot(pos.x-x0,pos.z-z0);
+    const previousTier = sniffing.tier;
     updateParty(dt);
+    if (walking && !document.hidden && World.walkTick) {
+      if (tookOver || (target && !hero.target) || sniffing.tier > previousTier) Walk.defer(moved);
+      else World.walkTick(moved,dt);
+    }
+    tookOver = false;
+    if (area === 'forest') updateCampfire();
     DogLife.frame(dt); updateWanderers(dt); updateEmotes(dt);
     if (area === 'farm') updateLifeFx(dt);
     fadeTrees(dt);

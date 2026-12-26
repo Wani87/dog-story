@@ -51,7 +51,7 @@ const CROPS = {
   sunflower:   { name: '向日葵', emoji: '🌻', color: '#f5b921', price: 24, grow: 4, season: 1, boost: 1, tip: '旁邊的作物會長得更快' },
   sweetpotato: { name: '地瓜',   emoji: '🍠', color: '#a8385a', price: 20, grow: 4, season: 2, fatten: 4, tip: '熟了先不收，會越長越多' },
   radish:      { name: '白蘿蔔', emoji: '🥬', color: '#f1efe2', price: 15, grow: 2, season: 3, noBug: true, tip: '不怕蟲害' },
-  starberry:   { name: '星莓',   emoji: '🫐', color: '#3c62c9', price: 90, grow: 6, tip: '種子買不到，要靠小狗挖掘或巡山才找得到' }
+  starberry:   { name: '星莓',   emoji: '🫐', color: '#3c62c9', price: 90, grow: 6, tip: '種子買不到，要靠小狗挖掘、巡山或散步奇遇才找得到' }
 };
 const FARM = {
   RIPE_GROWTH: 2,        // 作物沒寫 grow 時的預設成長點數
@@ -109,7 +109,6 @@ const PATROL = {
   BASE_EXTRA_CHANCE: 0.5,  // 基礎有 50% 多一件掉落
   LOOT: [ { id: 'forage', w: 45 }, { id: 'wood', w: 35 }, { id: 'ore', w: 20 } ],
   TIER_W: [60, 30, 10],      // 普通 / 稀有 / 傳說 的掉落比例
-  SPECIALTY_MULT: 2,         // 帶有巡山專長的小狗：稀有、傳說掉落率翻倍
   SEASON_MULT: 1.5           // 季節加成：春夏木材、秋冬礦物 的稀有/傳說掉落率 ×1.5
 };
 // 巡山材料（存在背包 inventory 裡，key 就是 id）

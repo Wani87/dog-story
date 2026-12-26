@@ -40,14 +40,14 @@ const DOG_RULES = {
 // 性格詞條（領養時隨機賦予）與異色機率
 const TRAITS = {
   greedy:   { name: '貪吃', icon: '🍖', desc: '餵食時信賴度 +50%' },
-  diligent: { name: '勤奮', icon: '💪', desc: '務農與巡山能力 +15%' },
-  keen:     { name: '敏銳', icon: '👁️', desc: '釣魚能力 +20%' },
-  lucky:    { name: '幸運', icon: '🍀', desc: '比賽臨場發揮上限提高（自己操作 25%、自動 15%）；野生小狗遇見率 ×1.5' }
+  diligent: { name: '勤奮', icon: '💪', desc: '務農與巡山工作能力 +5%' },
+  keen:     { name: '敏銳', icon: '👁️', desc: '釣魚能力 +5%' },
+  lucky:    { name: '幸運', icon: '🍀', desc: '比賽臨場發揮上限提高（自己操作 25%、自動 15%）；野生小狗遇見率 ×1.5，散步傳說權重 3%' }
 };
 const SHINY_CHANCE = 0.05;
 // 隊伍：最多帶 5 隻。能力加成合併方式＝「遞減加總」：
-// 每一項能力各自由高到低排序，第 1 名算 100%、第 2 名 50%、第 3 名 30%、第 4 名 20%、第 5 名 10%
-const PARTY = { MAX: 5, WEIGHTS: [1, 0.5, 0.3, 0.2, 0.1] };
+// 每一項能力各自由高到低排序，第 1 名算 100%、其後依序 30%、15%、10%、5%
+const PARTY = { MAX: 5, WEIGHTS: [1, .30, .15, .10, .05] };
 
 // 值日小狗：每天早上先幫忙照顧一部分農田。每隻顧「務農能力 × PER」塊（四捨五入，最少 1 塊），留守的多顧 HOME 塊
 const HELP = { SLOTS: 3, PER: 6, HOME: 1 };
@@ -55,6 +55,101 @@ const HELP = { SLOTS: 3, PER: 6, HOME: 1 };
 const TRAIL = { STEPS: [30, 45], BONUS: [0.03, 0.10], SURE: 60,      // 91 隻時的數值：第 30 天約 12 隻、一年約 75 隻，用 dev_tools/pace.js 估
   TEXT: ['🐾 地上有新的小腳印…好像有誰來過', '🐾 草叢裡傳來小小的叫聲…牠就在附近！'], SHORT: ['🐾 有新腳印', '🐾 草叢有叫聲'] };
 
+const WORK = {
+  shiba_sakura: {"farm":0.12,"saveSeed":0.04},
+  akita_leaf: {"farm":0.14,"pest":0.1},
+  moon_dog: {"grow":0.1,"pest":0.16,"farm":0.07},
+  bichon_clover: {"saveSeed":0.08,"farm":0.06},
+  maltese_spring: {"pest":0.18,"saveSeed":0.03},
+  bichon_strawberry: {"repeat":0.09,"farm":0.06},
+  pug_bee: {"farm":0.16},
+  corgi_watermelon: {"repeat":0.08,"pest":0.1},
+  bernese_barrel: {"farm":0.12,"grow":0.04},
+  pomeranian_xmas: {"saveSeed":0.07,"grow":0.03},
+  qilin_crimson: {"farm":0.18,"pest":0.14,"saveSeed":0.03},
+  westie_lily: {"pest":0.2},
+  schnauzer_tulip: {"saveSeed":0.06,"pest":0.1},
+  chihuahua_flower: {"grow":0.06,"saveSeed":0.03},
+  bichon_rabbit: {"grow":0.06,"farm":0.04},
+  boston_soda: {"grow":0.05,"pest":0.08},
+  chihuahua_pineapple: {"repeat":0.1,"saveSeed":0.02},
+  samoyed_sailor: {"pest":0.16,"farm":0.06},
+  dachshund_shell: {"saveSeed":0.09},
+  kai_chestnut: {"farm":0.15,"repeat":0.03},
+  bulldog_pumpkin: {"repeat":0.12},
+  akita_ginkgo: {"grow":0.07},
+  pomeranian_squirrel: {"saveSeed":0.07,"farm":0.08},
+  pyrenees_snow: {"pest":0.18,"grow":0.03},
+  bichon_snowman: {"grow":0.05,"repeat":0.05},
+  shihtzu_gingerbread: {"repeat":0.08,"saveSeed":0.05},
+  yorkie_newyear: {"saveSeed":0.06,"grow":0.04},
+  spirit_sakura: {"repeat":0.14,"grow":0.05,"farm":0.08},
+  spirit_sun: {"grow":0.09,"farm":0.12,"repeat":0.05},
+  spirit_pumpkin: {"saveSeed":0.12,"repeat":0.08,"pest":0.1},
+  poodle_wreath: {"fishBox":0.03,"fishRarity":0.06},
+  corgi_straw: {"slow":0.05,"fishBox":0.02},
+  samoyed_snow: {"slow":0.07,"line":0.04},
+  rainbow_hound: {"fishRarity":0.16,"fishBox":0.03,"line":0.05},
+  beagle_spring: {"fishRarity":0.12,"fishBox":0.01},
+  pomeranian_spring: {"fishBox":0.04,"line":0.03},
+  maltese_strawberry: {"fishRarity":0.14},
+  jrt_sailor: {"fishBox":0.04,"slow":0.02},
+  cavalier_beret: {"fishRarity":0.1,"line":0.05},
+  schnauzer_earmuff: {"line":0.09,"fishBox":0.02},
+  unicorn_crystal: {"fishBox":0.05,"line":0.08,"fishRarity":0.06},
+  fox_three: {"fishRarity":0.15,"patrol":0.08,"slow":0.04},
+  papillon_daisy: {"fishBox":0.04,"fishRarity":0.04},
+  cocker_cherry: {"extraFish":0.05,"fishRarity":0.06},
+  shiba_rain: {"line":0.08,"slow":0.03},
+  labrador_sprout: {"extraFish":0.06,"fishBox":0.01},
+  dalmatian_wave: {"slow":0.08},
+  labrador_rescue: {"line":0.12},
+  bullterrier_dive: {"fishRarity":0.11,"slow":0.03},
+  poodle_mango: {"slow":0.06,"fishRarity":0.05},
+  scottie_mushroom: {"fishRarity":0.09,"extraFish":0.04},
+  cocker_caramel: {"fishBox":0.03,"extraFish":0.03},
+  rottweiler_coffee: {"extraFish":0.06,"line":0.03},
+  beagle_harvest: {"extraFish":0.08},
+  malamute_aurora: {"fishRarity":0.12,"slow":0.03},
+  newfoundland_hearth: {"line":0.1,"slow":0.02},
+  poodle_cocoa: {"line":0.08,"extraFish":0.03},
+  frenchie_penguin: {"slow":0.06,"extraFish":0.03},
+  spirit_ocean: {"extraFish":0.09,"fishRarity":0.1,"fishBox":0.02},
+  spirit_frost: {"slow":0.1,"line":0.06,"fishBox":0.02},
+  retriever_sun: {"patrol":0.14,"guard":0.06},
+  collie_basket: {"grade":0.12,"patrol":0.07},
+  husky_scarf: {"lead":0.05,"guard":0.08},
+  thunder_wolf: {"lead":0.07,"patrol":0.14,"guard":0.06},
+  shiba_bandana: {"lead":0.04,"patrol":0.08},
+  dachshund_spring: {"grade":0.1,"guard":0.06},
+  frenchie_goggles: {"guard":0.14,"lead":0.02},
+  beagle_acorn: {"grade":0.14,"patrol":0.06},
+  pomeranian_pinecone: {"patrol":0.12,"star":0.01},
+  deer_forest: {"grade":0.16,"guard":0.1,"star":0.01},
+  dachshund_plaid: {"grade":0.12,"lead":0.03},
+  clockwork_astral: {"lead":0.06,"star":0.02,"grade":0.08},
+  sheltie_lavender: {"guard":0.12,"star":0.01},
+  chow_peach: {"guard":0.16},
+  collie_apple: {"lead":0.05,"grade":0.06},
+  oldenglish_cotton: {"guard":0.12,"patrol":0.07},
+  italiangreyhound_lemon: {"lead":0.06},
+  basset_hawaii: {"star":0.02,"grade":0.05},
+  husky_ice: {"patrol":0.15,"lead":0.02},
+  aussie_surf: {"star":0.02,"guard":0.05},
+  roughcollie_wheat: {"grade":0.1,"star":0.01},
+  saintbernard_maple: {"guard":0.15,"patrol":0.04},
+  doberman_forest: {"grade":0.17},
+  cardigan_yam: {"patrol":0.17},
+  retriever_reindeer: {"star":0.02,"patrol":0.06},
+  saintbernard_santa: {"guard":0.12,"grade":0.08},
+  gsd_cedar: {"lead":0.05,"star":0.01},
+  japanesespitz_ice: {"star":0.03},
+  spirit_butterfly: {"star":0.03,"guard":0.1,"grade":0.06},
+  spirit_maple: {"guard":0.2,"lead":0.04,"grade":0.08},
+  spirit_galaxy: {"patrol":0.2,"grade":0.1,"star":0.01},
+};
+const WORK_CAP = {"farm":0.35,"saveSeed":0.2,"pest":0.45,"grow":0.18,"repeat":0.28,"fishBox":0.08,"fishRarity":0.3,"slow":0.15,"line":0.2,"extraFish":0.15,"patrol":0.4,"grade":0.35,"lead":0.1,"guard":0.35,"star":0.05};
+const WORK_NAME = {"farm":"加收","saveSeed":"省種","pest":"防蟲","grow":"促長","repeat":"續收","fishBox":"框寬","fishRarity":"尋魚","slow":"緩游","line":"穩線","extraFish":"加魚","patrol":"拾取","grade":"鑑材","lead":"領路","guard":"護包","star":"尋星"};
 const Dogs = {
   rollExtras() {
     const keys = Object.keys(TRAITS);
@@ -94,12 +189,24 @@ const Dogs = {
     s.activeDogId = s.party[0];
     return null;
   },
+  workStats(s, id) {
+    const d = this.owned(s, id), out = {};
+    const base = 1 + Math.min(10, Math.floor(d.trust / 10)) * .03
+      + .05 * [d.honor, s.flags?.moodDog === id, Surprise.celebrating(s, id)].filter(Boolean).length;
+    for (const [key, value] of Object.entries(WORK[id])) {
+      const trait = ['fishBox','fishRarity','slow','line','extraFish'].includes(key) ? 'keen' : 'diligent';
+      out[key] = value * Math.min(1.5, base + (d.trait === trait ? .05 : 0));
+    }
+    return out;
+  },
   partyStats(s) {
-    const keys = ['farm', 'fishRarity', 'fishBox', 'patrol'], out = {};
-    const all = s.party.map(id => this.stats(s, id));
-    keys.forEach(k => {
-      out[k] = all.map(x => x[k]).sort((a, b) => b - a).reduce((sum, v, i) => sum + v * PARTY.WEIGHTS[i], 0);
-    });
+    const all = (s.party || []).map(id => this.workStats(s, id)), out = {};
+    for (const [k, cap] of Object.entries(WORK_CAP)) {
+      const values = all.map(d => d[k] || 0).sort((a,b) => b-a);
+      out[k] = Math.min(cap, values.reduce((n,v,i) => n + v * PARTY.WEIGHTS[i], 0));
+    }
+    const f = Math.max(1, (out.fishBox/.08 + out.slow/.15 + out.line/.20)/1.5);
+    for (const k of ['fishBox','slow','line']) out[k] /= f;
     return out;
   },
   addDog(s, id, extras) {

@@ -13,11 +13,7 @@ const DogUI = (() => {
     return c;
   }
   function statText(st) {
-    const o = [];
-    if (st.farm) o.push(`務農 +${Math.round(st.farm * 100)}%`);
-    if (st.fishRarity) o.push(`釣魚稀有 +${Math.round(st.fishRarity * 100)}%`);
-    if (st.fishBox) o.push(`判定框 +${Math.round(st.fishBox * 100)}%`);
-    if (st.patrol) o.push(`巡山掉落 +${Math.round(st.patrol * 100)}%`);
+    const o = Object.keys(WORK_NAME).filter(k => st[k]).map(k => WORK_NAME[k] + ' +' + +(st[k]*100).toFixed(2) + '%');
     return o.join('　') || '—';
   }
   function open(html) { $('panel-body').innerHTML = ''; $('panel-body').appendChild(html); $('panel').classList.remove('hidden'); }
@@ -33,7 +29,7 @@ const DogUI = (() => {
       box.appendChild(el('div', 'enc-name', (Dogs.isShiny(extras) ? '✨異色　' : '') + (def.legend ? '⭐ 傳奇犬　' : '') + def.name));
       if (extras.trait) box.appendChild(el('div', 'enc-sub', `性格：${TRAITS[extras.trait].icon}${TRAITS[extras.trait].name}（${TRAITS[extras.trait].desc}）`));
       box.appendChild(el('div', 'enc-sub', `${SEASON_ICON[def.season]}　${TRIGGER_NAMES[def.trigger]}時出現`));
-      box.appendChild(el('div', 'enc-sub', statText(def.stats)));
+      box.appendChild(el('div', 'enc-sub', statText(WORK[def.id])));
       const b = el('button', 'ok', '🐾 收服！');
       b.onclick = () => { close(); res(); };
       box.appendChild(b);
@@ -68,7 +64,7 @@ const DogUI = (() => {
       info.appendChild(el('b', '', mine ? Dogs.prefix(mine) + (def.legend ? '⭐ ' : '') + def.name : '？？？'));
       info.appendChild(el('div', 'sub', `${SEASON_ICON[def.season]}　${mine || s.hints[def.id] ? TRIGGER_NAMES[def.trigger] : '？？'}${def.legend ? '　傳奇' : ''}`));
       if (mine) {
-        info.appendChild(el('div', 'sub', statText(Dogs.stats(s, def.id))));
+        info.appendChild(el('div', 'sub', statText(Dogs.workStats(s, def.id))));
         info.appendChild(el('div', 'sub', `性格：${Dogs.traitText(mine)}　${TRAITS[mine.trait] ? TRAITS[mine.trait].desc : ''}`));
         const bar = el('div', 'trust'); const f = el('i'); f.style.width = mine.trust + '%'; bar.appendChild(f); info.appendChild(bar);
         info.appendChild(el('div', 'sub', `信賴度 ${mine.trust}/100` + (mine.honor ? '　👑 榮譽小狗' : '')));
@@ -91,7 +87,28 @@ const DogUI = (() => {
       grid.appendChild(card);
     });
     box.appendChild(grid);
-    box.appendChild(el('p', 'hint', `最多帶 ${PARTY.MAX} 隻小狗隨行：能力加成採「遞減加總」（每項能力由高到低算 100%、50%、30%、20%、10%）。留在家的小狗白天在莊園散步，晚上睡在狗屋旁。值日的小狗每天早上會先幫忙澆水、捉蟲，隨行和留守都可以，留守的多顧 ${HELP.HOME} 塊；改了之後從隔天早上開始。`));
+    box.appendChild(el('p', 'hint', `隊伍合計（已套上限）：${statText(Game.bonuses())}。最多帶 ${PARTY.MAX} 隻小狗隨行：能力加成採「遞減加總」（每項能力由高到低算 100%、30%、15%、10%、5%）。留在家的小狗白天在莊園散步，晚上睡在狗屋旁。值日的小狗每天早上會先幫忙澆水、捉蟲，隨行和留守都可以，留守的多顧 ${HELP.HOME} 塊；改了之後從隔天早上開始。`));
+    const rules = el('details', 'hint');
+    rules.appendChild(el('summary', '', '工作能力說明與上限'));
+    rules.appendChild(el('p', '', '每 10 點信賴加 3%，榮譽、對應性格、好心情和相遇紀念日各加 5%，個體最多加 50%。框寬、緩游與穩線共用上限，合計超過各自上限的 1.5 倍時同比縮小。'));
+    for (const line of [
+      "加收（35%） 每格收成多一份，農具翻倍後才加，最多一份。",
+      "省種（20%） 播種後退回一顆同種種子，每格只判一次，排除星莓及特殊種子。",
+      "防蟲（45%） 每晚新蟲害機率相對降低，原本 30% 最低降至 16.5%。",
+      "促長（18%） 正常成長的第一晚有機會多長一天，每次播種一次，不影響再生或受蟲害作物。",
+      "續收（28%） 可再生作物第二次起額外收一份。與加收合算上限 45%，只擲一次。",
+      "框寬（8%） 增加判定框寬度的百分點，含釣竿總寬最多 35%。",
+      "尋魚（30%） 非普通魚的抽選權重相對提高，與釣竿加總後最多提高 50%，不保證稀有魚。",
+      "緩游（15%） 魚的移動速度相對降低，傳說魚效果減半。",
+      "穩線（20%） 離框時進度流失速率相對降低，未開始操作時無效。",
+      "加魚（15%） 成功釣起普通魚時多一尾同種魚，不重複計入任務或觸發事件。",
+      "拾取（40%） 山腳多抽一次原掉落表，至多一次。",
+      "鑑材（35%） 巡山抽到木材或礦石時，稀有與傳說品級權重相對提高，取代原巡山犬固定倍率。",
+      "領路（10%） 深林、山頂小遊戲的把握值增加百分點，仍須手動操作。",
+      "護包（35%） 失手且原應掉物時，有機會保住一件，仍結束巡山。",
+      "尋星（5%） 山頂成功後星莓種子機率增加百分點，在「拚」倍率之後加算，總機率最多 25%。"
+    ]) rules.appendChild(el('p', '', line));
+    box.appendChild(rules);
     show();
   }
 
@@ -366,7 +383,7 @@ const DogUI = (() => {
         box.appendChild(el('div', 'sub', `性格：${Dogs.traitText(d)}　${TRAITS[d.trait] ? TRAITS[d.trait].desc : ''}`));
         const bar = el('div', 'trust big'); const f = el('i'); f.style.width = d.trust + '%'; bar.appendChild(f); box.appendChild(bar);
         box.appendChild(el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, id)} 點`));
-        box.appendChild(el('div', 'sub', statText(Dogs.stats(s, id))));
+        box.appendChild(el('div', 'sub', statText(Dogs.workStats(s, id))));
         const row = el('div', 'care-row');
         if (Game.isNight()) { const pet = el('button', '', '🤚 摸摸（免費）'); pet.onclick = () => pat(id, render); row.appendChild(pet); }
         const inP = Dogs.inParty(s, id);

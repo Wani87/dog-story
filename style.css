@@ -509,3 +509,29 @@ body.in-home #toast { z-index: 13; } body.in-home #panel { z-index: 14; } body.i
 .lv-slots.many { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width: 620px) and (orientation: portrait) { .home-who.two { font-size: 12px; } #home .home-tools button { padding: 0 12px; } }
 @media (orientation: landscape) and (max-height: 520px) { .lv-slots.many { max-height: none; } .home-who.two { grid-template-columns: 1fr; font-size: 12px; line-height: 1.35; } #home .home-tabs button { min-height: 38px; } #home-panel { overflow-y: auto; } }
+
+.walk-card {
+  position:fixed; z-index:85; box-sizing:border-box; width:min(85vw,340px);
+  border-radius:20px; color:#492d19; padding:12px; background:#fffaebf5;
+  font:600 14px/1.45 system-ui,sans-serif; text-align:center;
+  box-shadow:0 4px 20px #49320c44; border:2px solid #fff;
+}
+aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-50%); animation:walk-in .35s ease-out}
+.walk-card > img {display:block; object-fit:contain; width:100%;height:min(22vh,165px)}
+.walk-card > strong,.walk-card > span,.walk-card > b {display:block}
+.walk-card > strong {font-size:18px}
+.walk-card > b {color:#854106; margin-top:4px}
+.walk-card.special {border-color:#91d974}
+.walk-card.rare {border-color:#80cbff; box-shadow:0 0 26px #53baff}
+.walk-card.legend {border:3px solid #ffd15b;box-shadow:0 0 40px #ffc94d;max-height:95dvh;overflow:auto}
+.walk-card.legend::backdrop {background:#23180988}
+.walk-card.legend > img {height:min(40vh,300px)}
+.walk-card button {margin-top:10px}
+@media(max-height:500px) and (orientation:landscape) {
+  aside.walk-card {top:15%;width:min(49vw,340px)}
+  .walk-card {padding:8px;font-size:13px}
+  .walk-card > img,.walk-card.legend > img {float:left; width:35%;height:28vh;margin-right:6px}
+}
+@keyframes walk-in {from {opacity:0; transform:translate(-50%,15px)}}
+
+.walk-card > b > span {display:inline-block; white-space:nowrap; margin:0 5px}

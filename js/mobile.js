@@ -41,7 +41,7 @@ const Mobile = (() => {
       const r = base.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / (R * 0.72), y = (e.clientY - r.top - R) / (R * 0.72);
       const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
       knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
-      World.setStick(m < 0.18 ? 0 : x, m < 0.18 ? 0 : -y);
+      World.setStick(m <= 0.18 ? 0 : x, m <= 0.18 ? 0 : -y);
     };
     const end = e => { if (e && e.pointerId !== id) return; id = null; knob.style.transform = ''; base.classList.remove('on'); World.setStick(0, 0); };
     base.addEventListener('pointerdown', e => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { base.setPointerCapture(id); } catch (x) { /* 沒有也能用 */ } base.classList.add('on'); move(e); });

@@ -3,9 +3,8 @@ const Patrol = {
   run(bonus, season = 0) {
     let n = 1;
     if (Math.random() < PATROL.BASE_EXTRA_CHANCE) n++;
-    const b = bonus.patrol || 0;                       // 小狗額外掉落率（隊伍加總後可能 >100%：整數部分保證額外掉落）
-    n += Math.floor(b) + (Math.random() < b - Math.floor(b) ? 1 : 0);
-    const specialty = b > 0 ? PATROL.SPECIALTY_MULT : 1;
+    if (Math.random() < (bonus.patrol || 0)) n++;
+    const specialty = 1 + (bonus.grade || 0);
     const total = PATROL.LOOT.reduce((a, l) => a + l.w, 0);
     const got = {};
     for (let i = 0; i < n; i++) {
@@ -33,7 +32,6 @@ const Patrol = {
 // 畫面在 js/patrolui.js，這裡只有規則。
 const TRIP = {
   BASE: [0.65, 0.45], CAP: [0.95, 0.90],       // 第二、三段的基本成功率與上限
-  PARTY: 0.15,                                 // 隊伍巡山能力每 100% 增加的成功率
   SAFE: { p: 0.15, n: 1 }, BOLD: { p: -0.10, n: 2, rare: 2.5 }, DOG: { p: 0.20, n: 1 },      // 穩、拚、小狗專長
   FORAGE: 0.6, PEAK_RARE: 1.5,                 // 山產比例；山頂稀有材料的比重倍數
   FOLLOW: 3, FOLLOW_DOG: 4,                    // 跟著腳印走：這趟遇到小狗的機率倍數（自己走／巡山犬帶路）
@@ -103,7 +101,7 @@ const Trip = {
     const got = []; let g = Patrol.run(bonus, season);
     for (const k in g) { s.inventory[k] = (s.inventory[k] || 0) + g[k]; for (let i = 0; i < g[k]; i++) got.push(k); }
     s.flags.tripOpen = true;                  // 途中關掉遊戲時，讀檔會補扣這 1 小時
-    return { got, first: g, power: bonus.patrol || 0, season, stage: 0, mult: 1, used: [], over: false };
+    return { got, first: g, bonus, power: bonus.lead || 0, season, stage: 0, mult: 1, used: [], over: false };
   },
   // 下一段會遇到的事件；同一天遇過的先不再出現，全部遇過才重來
   nextEvent(s, t) {
@@ -122,7 +120,7 @@ const Trip = {
   },
   // 這個事件現在能選的做法：[{ key, t, p 成功率, n 件數, dog }]
   options(s, t, ev) {
-    const i = t.stage, chance = o => Math.max(0.05, Math.min(TRIP.CAP[i], TRIP.BASE[i] + TRIP.PARTY * t.power + o.p)), id = Trip.dogFor(s, ev.dog.need), out = [];
+    const i = t.stage, chance = o => Math.max(0.05, Math.min(TRIP.CAP[i], TRIP.BASE[i] + t.power + o.p)), id = Trip.dogFor(s, ev.dog.need), out = [];
     if (id) out.push(ev.track ? { key: 'dog', t: ev.dog.t, dog: id, follow: TRIP.FOLLOW_DOG } : { key: 'dog', t: ev.dog.t, dog: id, p: chance(TRIP.DOG), n: TRIP.DOG.n });
     out.push({ key: 'safe', t: ev.safe.t, p: chance(TRIP.SAFE), n: TRIP.SAFE.n });
     out.push(ev.track ? { key: 'bold', t: ev.bold.t, follow: TRIP.FOLLOW } : { key: 'bold', t: ev.bold.t, p: chance(TRIP.BOLD), n: TRIP.BOLD.n, rare: TRIP.BOLD.rare });
@@ -134,7 +132,7 @@ const Trip = {
     let x = Math.random() * PATROL.LOOT.reduce((a, l) => a + l.w, 0), pick = PATROL.LOOT[0].id;
     for (const l of PATROL.LOOT) { x -= l.w; if (x <= 0) { pick = l.id; break; } }
     if (pick === 'forage') return Wild.seasonForage(t.season);
-    const k = (t.power > 0 ? PATROL.SPECIALTY_MULT : 1) * ((pick === 'wood') === (t.season < 2) ? PATROL.SEASON_MULT : 1) * rare, w = PATROL.TIER_W.map((v, i) => v * (i ? k : 1));
+    const k = (1 + (t.bonus.grade || 0)) * ((pick === 'wood') === (t.season < 2) ? PATROL.SEASON_MULT : 1) * rare, w = PATROL.TIER_W.map((v, i) => v * (i ? k : 1));
     let r = Math.random() * w.reduce((a, c) => a + c, 0), tier = 0; for (; tier < 2; tier++) if ((r -= w[tier]) <= 0) break;
     return pick + '_' + ['common', 'rare', 'legend'][tier];
   },
@@ -144,12 +142,12 @@ const Trip = {
     if (o.follow) { t.mult = Math.max(t.mult, o.follow); t.stage++; t.over = t.stage >= 2; return { ok: true, follow: true, text: line('ok'), items: [] }; }
     if (win) {
       const items = []; for (let i = 0; i < o.n; i++) items.push(Trip.find(t, (o.rare || 1) * (t.stage === 1 ? TRIP.PEAK_RARE : 1)));
-      if (Math.random() < TRIP.STAR_SEED[t.stage] * (o.key === 'bold' ? 2 : 1)) items.push('seed_starberry');
+      if (Math.random() < Math.min(.25, TRIP.STAR_SEED[t.stage] * (o.key === 'bold' ? 2 : 1) + (t.stage ? t.bonus.star || 0 : 0))) items.push('seed_starberry');
       items.forEach(k => { s.inventory[k] = (s.inventory[k] || 0) + 1; t.got.push(k); });
       t.stage++; t.over = t.stage >= 2; return { ok: true, text: line('ok'), items };
     }
     let lost = null;
-    if (t.got.length > 1) { lost = t.got.splice(Math.floor(Math.random() * t.got.length), 1)[0]; s.inventory[lost]--; if (!s.inventory[lost]) delete s.inventory[lost]; }
+    if (t.got.length > 1 && Math.random() >= (t.bonus.guard || 0)) { lost = t.got.splice(Math.floor(Math.random() * t.got.length), 1)[0]; s.inventory[lost]--; if (!s.inventory[lost]) delete s.inventory[lost]; }
     t.over = true; return { ok: false, text: line('no'), items: [], lost };
   }
 };

@@ -11,14 +11,15 @@ const Farming = {
   idleSeeds(s) { return Object.keys(CROPS).filter(c => (s.inventory['seed_' + c] || 0) > 0 && !this.inSeason(s, c)); },
 
   // 在第 i 塊種一顆；種不了（不是空地、沒種子、不是當季）回傳 false
-  plant(s, i, crop) {
+  plant(s, i, crop, bonus = Dogs.partyStats(s)) {
     if (!s.farm[i] || s.farm[i].state !== 'empty' || (s.inventory['seed_' + crop] || 0) <= 0 || !this.inSeason(s, crop)) return false;
     s.inventory['seed_' + crop]--;
+    if (SHOP.seeds[crop] && Math.random() < bonus.saveSeed) s.inventory['seed_' + crop]++;
     s.farm[i] = { state: 'sown', crop, growth: 0, bug: false, farmed: false };
     return true;
   },
   // 播種：把空地種滿（受種子數量限制），回傳種了幾塊
-  sow(s, crop) { return this.empty(s).filter(i => this.plant(s, i, crop)).length; },
+  sow(s, crop, bonus = Dogs.partyStats(s)) { return this.empty(s).filter(i => this.plant(s, i, crop, bonus)).length; },
   // 旁邊（上下左右）的田：[塊的編號]
   beside(s, i) {
     const P = FIELD.plots(FIELD.level(s.farm.length)); if (!P[i]) return [];
@@ -53,18 +54,20 @@ const Farming = {
   // 還會越長越多的作物（地瓜還沒長到最大）
   growing(s, i) { const t = s.farm[i]; return t.state === 'ready' && (t.fat || 0) < (CROPS[t.crop].fatten || 0); },
   // 採第 i 塊：回傳 { crop, n 個數, again 還會再長 }。bumper＝大豐收，多 1 份；extra＝連採多的份數
-  pick(s, i, farmBonus = 0, bumper = false, extra = 0) {
+  pick(s, i, farmBonus = Dogs.partyStats(s), bumper = false, extra = 0) {
     const t = s.farm[i]; if (!t || t.state !== 'ready') return null;
     const c = t.crop, C = CROPS[c];
-    let n = FARM.HARVEST_YIELD + (t.fat || 0) + (bumper ? 1 : 0) + Math.floor(farmBonus) + (Math.random() < farmBonus - Math.floor(farmBonus) ? 1 : 0);   // 小狗務農加成：額外產量
+    let n = FARM.HARVEST_YIELD + (t.fat || 0) + (bumper ? 1 : 0);
     if (Math.random() < TOOLS.hoe.double[s.tools.hoe - 1]) n *= 2;                                                       // 秘銀農具：雙倍收成
+    const rate = typeof farmBonus === 'number' ? farmBonus : farmBonus.farm + (t.cut ? farmBonus.repeat : 0);
+    if (Math.random() < Math.min(.45, rate)) n++;
     n += extra; s.inventory['crop_' + c] = (s.inventory['crop_' + c] || 0) + n;
     const again = C.times > 1 && (t.cut || 0) + 1 < C.times;      // 草莓：收完留在田裡再長
     s.farm[i] = again ? { state: 'sown', crop: c, growth: this.need(c) - C.regrow, bug: false, farmed: false, cut: (t.cut || 0) + 1 } : { state: 'empty' };
     return { crop: c, n, again };
   },
   // 一次收全部：回傳 { crop: 數量 }。list 沒給就是所有成熟的
-  harvest(s, farmBonus = 0, bumper = false, list = this.ready(s)) {
+  harvest(s, farmBonus = Dogs.partyStats(s), bumper = false, list = this.ready(s)) {
     const got = {};
     for (const i of list) { const r = this.pick(s, i, farmBonus, bumper); if (r) got[r.crop] = (got[r.crop] || 0) + r.n; }
     return got;
@@ -78,12 +81,15 @@ const Farming = {
   },
   // 睡覺時結算成長
   nightly(s) {
+    const bonus = Dogs.partyStats(s);
     const near = s.farm.map((t, i) => t.state === 'sown' ? this.boost(s, i) : 0);
     s.farm.forEach((t, i) => {
       if (t.state === 'ready' && this.growing(s, i)) t.fat = (t.fat || 0) + 1;
       if (t.state !== 'sown') return;
-      if (!t.farmed && !t.bug && !CROPS[t.crop].noBug && Math.random() < FARM.BUG_CHANCE) t.bug = true;
-      if (!t.bug) t.growth += ((t.farmed ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
+      if (!t.farmed && !t.bug && !CROPS[t.crop].noBug && Math.random() < FARM.BUG_CHANCE * (1 - bonus.pest)) t.bug = true;
+      const early = !t.cut && !t.firstNight && !t.growth && !t.bug && Math.random() < bonus.grow;
+      t.firstNight = true;
+      if (!t.bug) t.growth += (early ? 2 : 1) * ((t.farmed ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
       t.farmed = false;
       if (t.growth >= this.need(t.crop)) t.state = 'ready';
     });

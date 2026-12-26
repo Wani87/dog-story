@@ -15,7 +15,7 @@ const CONTEST = {
   OPP_BASE: 20, OPP_PER_STREAK: 4, OPP_PER_MONTH: 0.5,   // 對手強度：隨連勝與月份溫和提升
   OPP_NAMES: ['隔壁村的柴犬', '山下的牧羊犬', '商隊的哈士奇', '鎮上的柯基', '路過的黃金獵犬', '神祕的黑犬'],
   OPP_DOGS: ['shiba_sakura', 'collie_basket', 'husky_scarf', 'corgi_straw', 'retriever_sun', 'bernese_barrel'],      // 對手的圖，順序對應 OPP_NAMES
-  RODS: { BOX: 0.5, RARE_MULT: 2, LEGEND_DOG_MULT: 2 }   // 傳奇釣竿效果
+  RODS: { BOX: 0.05, SEARCH: 0.20, LEGEND_DOG_MULT: 2 }   // 傳奇釣竿效果
 };
 
 const Contest = {

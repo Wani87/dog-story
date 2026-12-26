@@ -141,7 +141,7 @@ const ContestUI = (() => {
     if (r.perf !== null) lines.push(`臨場表現　${stars(r.perf)}　分數 +${Math.round(r.pct * 100)}%`);
     if (r.win) {
       lines.push(`🥇 勝利！獎金 🪙${r.gold}`);
-      if (r.newHonor) lines.push(`👑 ${DOG_BY_ID[id].name} 獲得「榮譽小狗」稱號，全能力永久提升 20%！`);
+      if (r.newHonor) lines.push(`👑 ${DOG_BY_ID[id].name} 獲得「榮譽小狗」稱號，工作能力永久提升 5%！`);
       lines.push(`目前連勝：${r.streak} / ${CONTEST.WIN_TARGET}`);
     } else {
       lines.push(`獲得參賽獎金 🪙${r.gold}`);
@@ -153,7 +153,7 @@ const ContestUI = (() => {
     await asking(res => { ok.onclick = () => res(true); });
     close();
     if (r.rod) Sound.play('fanfare');
-    if (r.rod) await UI.showOverlay('[[rod_4|🎣]] 傳奇釣竿！', `連續 ${CONTEST.WIN_TARGET} 個月拿下小狗大賽冠軍！\n村長親手頒給你終極神器「傳奇釣竿」：\n釣魚判定框大幅加寬，稀有魚與傳奇犬出現率翻倍！`, '太棒了');
+    if (r.rod) await UI.showOverlay('[[rod_4|🎣]] 傳奇釣竿！', `連續 ${CONTEST.WIN_TARGET} 個月拿下小狗大賽冠軍！\n村長親手頒給你終極神器「傳奇釣竿」：\n判定框 +5 個百分點，非普通魚權重 +20%，傳奇犬出現率翻倍！`, '太棒了');
     Game.emit('res');
     return true;
   }

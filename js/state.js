@@ -96,7 +96,12 @@ const Game = (() => {
   function hydrate(data) {
     const prev = state;
     if (data && Number(data.version) > SAVE_VERSION) throw Object.assign(new Error('這份存檔來自比較新的遊戲版本'), { newer: true });
-    try { fill(data); } catch (e) { state = prev; throw e; }
+    try {
+      fill(data);
+      const w = state.walk;
+      if (w && (!Array.isArray(w.seen) || !Number.isFinite(w.left) || !Number.isFinite(w.meters)
+        || w.left < 0 || w.left > 60 || w.meters < 0 || w.meters > 21)) delete state.walk;
+    } catch (e) { state = prev; throw e; }
   }
   // 這個版本不認識的小狗先收在 state.strayDogs（選填欄位），等程式認得牠時再放回來，不會弄丟
   function sortStrays() {
@@ -322,7 +327,7 @@ const Game = (() => {
   }
   // 隊伍能力合併（遞減加總，見 dogs.js 的 PARTY）
   function bonuses() {
-    if (!state.party.length) return { fishBox: 0, fishRarity: 0, patrol: 0, farm: 0 };
+
     return Dogs.partyStats(state);
   }
   const hasDog = () => state.party.length > 0;

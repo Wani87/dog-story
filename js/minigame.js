@@ -1,7 +1,7 @@
 // 釣魚資料與「橫向拉竿小遊戲」。物理與輸入分開：createState / step 是純函式，介面層另外接。
 const Fishing = {
   rollFish(rarityBonus = 0, rareMult = 1, season = null) {        // season 沒給就只有全年的魚
-    const w = RARITY.map((r, i) => r.weight * (1 + rarityBonus * i * 3) * (i > 0 ? rareMult : 1));
+    const w = RARITY.map((r, i) => r.weight * (i > 0 ? 1 + Math.min(.5, rarityBonus) : 1));
     let x = Math.random() * w.reduce((a, b) => a + b, 0), rar = 0;
     for (let i = 0; i < w.length; i++) { x -= w[i]; if (x <= 0) { rar = i; break; } }
     const pool = FISH.filter(f => f.rarity === rar && (f.season === undefined || f.season === season)), wt = f => f.season === undefined ? 1 : FISHING.SEASON_WEIGHT;
@@ -11,8 +11,8 @@ const Fishing = {
   },
   // 小遊戲參數：判定框寬度與魚速。guide＝隊伍裡會提醒的釣魚犬 id（沒有就是 null）
   params(fish, bonus, guide = null) {
-    return { fish, boxWidth: Math.min(0.6, FISHING.BOX_BASE + (bonus.fishBox || 0)),
-             speed: RARITY[fish.rarity].speed, swim: fish.swim || 'calm', stages: fish.fight || null, guide };
+    return { fish, boxWidth: Math.min(0.35, FISHING.BOX_BASE + (bonus.fishBox || 0)),
+             slow: (bonus.slow || 0) * (fish.rarity === 3 ? .5 : 1), line: bonus.line || 0, speed: RARITY[fish.rarity].speed, swim: fish.swim || 'calm', stages: fish.fight || null, guide };
   },
   // 隊伍裡最會釣魚的小狗；沒有會釣魚的就是 null
   guide(s) {
@@ -69,7 +69,7 @@ const Fishing = {
     if (st.result) return st;
     const p = st.p;
     st.time += dt; st.warned = st.changed = false;
-    this.swim(st, dt);
+    this.swim(st, dt * (1 - (p.slow || 0)));
     const half = p.boxWidth / 2;
     st.box = Math.min(1 - half, Math.max(half, input.x));
     const inside = Math.abs(st.fish - st.box) <= half;
@@ -80,7 +80,7 @@ const Fishing = {
       if (st.time >= p.timed) st.result = 'end';
       return st;
     }
-    st.progress += (inside && !input.idle ? FISHING.GAIN * (SWIM[st.style].gain || 1) : -FISHING.LOSS) * dt;
+    st.progress += (inside && !input.idle ? FISHING.GAIN * (SWIM[st.style].gain || 1) : -FISHING.LOSS * (input.idle ? 1 : 1 - (p.line || 0))) * dt;
     if (p.stages) {      // 過了的段落不會掉回去
       const n = p.stages.length; while (st.stage < n - 1 && st.progress >= (st.stage + 1) / n) st.stage++;
       if (st.stage) st.progress = Math.max(st.progress, st.stage / n);

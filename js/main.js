@@ -1,8 +1,21 @@
 // 入口：把 Game（資料）、World（場景）、UI（介面）接起來
 (function () {
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const goTo = spot => new Promise(r => World.heroGoTo(spot, r));
-  const goToPos = pos => new Promise(r => World.heroGoToPos(pos, r));
+  // 只有玩家發起的接近路段允許手動接管。回傳 false 逐層取消。
+  let route = null;
+  function navigate(move, goal, interruptible = true) {
+    return new Promise(resolve => {
+      const finish = (arrived = true) => {
+        if (interruptible && route !== finish) return;
+        if (interruptible) route = null;
+        resolve(arrived);
+      };
+      if (interruptible) route = finish;
+      move(goal,finish);
+    });
+  }
+  const goTo = (spot, allow) => navigate(World.heroGoTo,spot,allow);
+  const goToPos = (pos, allow) => navigate(World.heroGoToPos,pos,allow);
   const syncWild = () => { if (World.syncWild(Game.s.wild, Game.s.hunt && Game.s.hunt.spot)) Game.save(); };      // 挖掘點、山產
   // 現在該播哪首背景音樂（曲子在 js/audioManager.js）。標題曲在進遊戲後再播 12 秒（剛好 8 小節），換地圖就提早結束
   let titleEnd = 0, fishEnd = 0, contestOn = false;
@@ -30,7 +43,7 @@
     if (World.area !== 'farm') await leaveArea();
     if (name === 'farm') return;
     await readyArea(name);
-    await goTo(name === 'forest' ? 'gate' : 'sign');
+    if (!await goTo(name === 'forest' ? 'gate' : 'sign')) return false;
     await UI.fade(400, 200, 500, () => { World.enterArea(name); setArea(name); });
     if (name === 'forest' && !Game.isNight()) await seasonal('forest');
   }
@@ -52,8 +65,8 @@
         if (!Farming.empty(s).length) { UI.toast('農田已經沒有空地了'); return false; }
         const seeds = Farming.seeds(s);
         if (!seeds.length) { UI.toast(Farming.idleSeeds(s).length ? '背包裡的種子不是這一季的。村莊的雜貨商有賣當季的種子' : '背包裡沒有種子。晚上到村莊找雜貨商買吧'); return false; }
-        await travelTo('farm');
-        await goTo('farm');
+        if (await travelTo('farm') === false) return false;
+        if (!await goTo('farm')) return false;
         World.setHeroPose('farm');
         const got = await FieldUI.sow(); if (!got) return false;      // 一次可以種好幾種，合起來 1 小時（js/fieldui.js）
         Game.emit('inv');
@@ -70,8 +83,8 @@
         if (all.every(i => s.farm[i].farmed) && !await UI.choose('今天的作物都照顧好了，還要在田裡多待一會兒嗎？', [{ label: '🐾 找找看有沒有小狗 -1h', value: true }])) return false;
         const cap = TOOLS.hoe.cap[s.tools.hoe - 1];
         const list = Farming.tendTargets(s, cap);
-        await travelTo('farm');
-        await goTo('farm');
+        if (await travelTo('farm') === false) return false;
+        if (!await goTo('farm')) return false;
         World.dogBounce(2.2);
         const phases = [['耕田', '⛏️'], ['澆水', '💧'], ['捉蟲', '🐛']];
         for (let k = 0; k < 3; k++) {
@@ -79,12 +92,12 @@
           const p = World.tilePos(idx);
           UI.toast(`${phases[k][0]}中…`, 900);
           World.setHeroPose(null);
-          await goToPos(new THREE.Vector3(p.x, 0, p.z + 0.9));
+          await goToPos(new THREE.Vector3(p.x, 0, p.z + 0.9), false);
           World.setHeroPose('farm');
           list.forEach(i => { const q = World.tilePos(i); World.pop(phases[k][1], q.x, q.z, 1.0, 0.65); });
           await wait(480);
         }
-        World.setHeroPose(null); await goTo('farm');          // 走出田地（避免站在田裡被擋住）
+        World.setHeroPose(null); await goTo('farm', false);          // 走出田地（避免站在田裡被擋住）
         const bugged = list.filter(i => s.farm[i].bug).length;
         Farming.tend(s, list); Game.save(); sync(); Sound.play('sparkle');
         if (bugged) await Moments.sad(['react_farm_bug'], { quiet: true, sub: `抓掉 ${bugged} 處蟲害` });
@@ -97,10 +110,10 @@
       async run() {
         const s = Game.s, list = Farming.ready(s);
         if (!list.length) { UI.toast('還沒有成熟的作物'); return false; }
-        await travelTo('farm');
-        await goTo('farm');
+        if (await travelTo('farm') === false) return false;
+        if (!await goTo('farm')) return false;
         World.setHeroPose('farm');
-        const bumper = Math.random() < FARM.BUMPER, r = await FieldUI.harvest({ bonus: Game.bonuses().farm, bumper }); if (!r) return false;      // 滑動採收（js/fieldui.js）
+        const bumper = Math.random() < FARM.BUMPER, r = await FieldUI.harvest({ bonus: Game.bonuses(), bumper }); if (!r) return false;      // 滑動採收（js/fieldui.js）
         const got = r.got; Sound.play('coin'); Game.emit('inv');
         if (bumper) await Moments.show('react_farm_bumper', { item: 'crop_' + Object.keys(got).sort((a, b) => got[b] - got[a])[0], sub: `每塊田都多收了 1 份` });
         else { const n = Object.values(got).reduce((a, b) => a + b, 0); if (n >= 24 && Fun.take(s, 'react_harvest_heavy', 1, 3)) await Moments.show('react_harvest_heavy', { quiet: true, sub: `一口氣收了 ${n} 個` }); }
@@ -112,29 +125,30 @@
     },
     fish: {
       async run() {
-        await travelTo('forest');
-        await goTo('stream'); fishEnd = Infinity; paintBgm();
+        if (await travelTo('forest') === false) return false;
+        if (!await goTo('stream')) return false;
+        fishEnd = Infinity; paintBgm();
+        const bonus = Game.bonuses();
+        const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
+        const lv = Game.s.tools.rod - 1;
+        bonus.fishBox += rod ? CONTEST.RODS.BOX : TOOLS.rod.boxBonus[lv];     // 釣竿等級：判定框
+        bonus.fishRarity += rod ? CONTEST.RODS.SEARCH : TOOLS.rod.rarityBonus[lv];               // 非普通魚抽選權重
         World.setHeroPose('fish'); World.dogBounce(0.8);
         UI.toast('拋竿…', 1500); Sound.play('cast');
         await wait(1500 + Math.random() * 800);
         if (Math.random() > FISHING.BITE_CHANCE) { UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
         Sound.play('bite');
-        const bonus = Game.bonuses();
-        const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
-        const lv = Game.s.tools.rod - 1;
-        bonus.fishBox += rod ? CONTEST.RODS.BOX : TOOLS.rod.boxBonus[lv];     // 釣竿等級：判定框
-        bonus.fishRarity += rod ? 0 : TOOLS.rod.rarityBonus[lv];               // 釣竿等級：稀有魚機率
-        const fish = Fishing.rollFish(bonus.fishRarity, rod ? CONTEST.RODS.RARE_MULT : 1, Game.seasonIndex());
+        const fish = Fishing.rollFish(bonus.fishRarity, 1, Game.seasonIndex());
         const legend = fish.rarity === 3, key = 'fish_' + fish.id;
         if (legend) await Moments.show('react_fish_legend_meet');      // 點一下才開始拉竿，不會措手不及
         const ok = await FishGame.play(Fishing.params(fish, bonus, Fishing.guide(Game.s)));
         if (ok) {
           const rec = FishLog.record(Game.s, fish);
-          Game.addItem('fish_' + fish.id, 1); Sound.play('win');
+          const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.addItem(key, count); Sound.play('win');
           World.dogBounce(1.5);
           if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
           else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
-          UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
+          UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}${count === 2 ? " ×2" : ""}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
           const nt = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]); if (nt) Titles.autoWear(Game.s, nt.id);
           for (const t of rec.titles) { await wait(900); Sound.play('fanfare'); await UI.showOverlay(t === FISH_LEGEND_TITLE ? '👑 獲得傳奇稱號' : '🏆 獲得稱號', `「${t}」` + (t === FISH_LEGEND_TITLE ? '\n所有魚種的釣魚王，瀑布潭的魚都認得你了！' : `\n累計釣到 ${FishLog.get(Game.s, fish.id).n} 隻${fish.name}`)); }
         } else {
@@ -149,8 +163,8 @@
     patrol: {
       async run(quick) {
         if (!Game.hasDog()) { UI.toast('🔒 需要小狗協助才能巡山'); return false; }
-        await travelTo('forest');
-        await goTo('trail');
+        if (await travelTo('forest') === false) return false;
+        if (!await goTo('trail')) return false;
         World.setHeroVisible(false);
         try { encounterMult = await PatrolUI.play(quick === true); } finally { World.setHeroVisible(true); }
         World.actors.hero.root.position.copy(World.SPOTS.trail); tripBack = true;
@@ -159,9 +173,9 @@
     },
     patrolquick: { run: () => ACTIONS.patrol.run(true) },
     // 前往村莊：免費。聊天免費；交易/強化在 NPC 面板裡進入時才花 1 小時
-    village: { async run() { await travelTo('village'); UI.toast('🏘️ 村莊市集：' + (Mobile.on ? '點村民就能對話' : '點擊 NPC 或下方按鈕')); return false; } },
+    village: { async run() { if (await travelTo('village') === false) return false; UI.toast('🏘️ 村莊市集：' + (Mobile.on ? '點村民就能對話' : '點擊 NPC 或下方按鈕')); return false; } },
     // 陪伴小狗：開面板不花時間，每次互動才花 1 小時（面板內自行扣時）
-    dogcare: { async run(dogId) { await travelTo('farm'); await goTo('doghouse'); await DogUI.care(dogId); return false; } }
+    dogcare: { async run(dogId) { if (await travelTo('farm') === false) return false; if (!await goTo('doghouse')) return false; await DogUI.care(dogId); return false; } }
   };
 
   // 哪些行動會遇到野生小狗：播種、收成也算務農（值日小狗分擔照顧之後，務農型的狗才不會變難遇到）
@@ -266,7 +280,7 @@
 
   // ---------- WASD 走動 + 靠近提示 ----------
   const MODALS = ['moment', 'start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'field-overlay', 'fn-sheet'];
-  const modalOpen = () => MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const modalOpen = () => Walk.paused || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
   const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山冒險', patrolquick: '⛰️ 快速巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
   const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
   // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
@@ -359,9 +373,10 @@
     if (Busy.is() || !d) return;
     if (!Game.hasDog()) { UI.toast('🔒 泥土有點硬，要有小狗幫忙才挖得開'); return; }
     Busy.set(true);
-    const id = s.party[0], name = DOG_BY_ID[id].name, r = Wild.dig(s); Game.save();      // 先收好並存檔，再播動畫
+    const id = s.party[0], name = DOG_BY_ID[id].name;
     try {
-      await goToPos(new THREE.Vector3(d.x + 0.9, 0, d.z + 0.5));
+      if (!await goToPos(new THREE.Vector3(d.x + 0.9, 0, d.z + 0.5))) return;
+      const r = Wild.dig(s); Game.save();
       UI.toast(`${name}：沙沙沙…`, 1800); World.dogBounce(1.8);
       for (let i = 0; i < 3; i++) { World.pop('⛏️', d.x, d.z, 0.7, 0.6); await wait(480); }
       if (r.key === WILD.GEM.id) { await Moments.show('react_gem', { dog: id, item: r.key, sub: '全遊戲只有一顆的寶物' }); Titles.autoWear(s, 'gem'); UI.toast(`🏆 獲得稱號「${WILD.GEM.title}」！`, 4500); }
@@ -373,9 +388,10 @@
   async function digHunt() {
     const s = Game.s; if (Busy.is() || !s.hunt || !s.hunt.spot) return;
     Busy.set(true);
-    const p = s.hunt.spot, id = s.party[0], name = DOG_BY_ID[id].name, r = Wild.digHunt(s); Game.save();
+    const p = s.hunt.spot, id = s.party[0], name = DOG_BY_ID[id].name;
     try {
-      await goToPos(new THREE.Vector3(p.x + 0.9, 0, p.z + 0.5)); World.setHeroPose('farm'); World.dogBounce(1.8);
+      if (!await goToPos(new THREE.Vector3(p.x + 0.9, 0, p.z + 0.5))) return;
+      const r = Wild.digHunt(s); Game.save(); World.setHeroPose('farm'); World.dogBounce(1.8);
       for (let i = 0; i < 4; i++) { World.pop('⛏️', p.x, p.z, 0.7, 0.6); Sound.play('dig'); await wait(420); }
       World.setHeroPose(null); World.pop('✨', p.x, p.z, 1.1, 0.9);
       const it = Village.itemInfo(r.key), w = Moments.treasure(s, [r.key]);
@@ -389,7 +405,7 @@
   async function enterForest() {
     if (Busy.is()) return;
     Busy.set(true);
-    try { await travelTo('forest'); } catch (e) { return; } finally { Busy.set(false); }
+    try { if (await travelTo('forest') === false) return false; } catch (e) { return; } finally { Busy.set(false); }
     UI.toast('🌲 森林溪流：在碼頭釣魚、在步道巡山');
   }
   // 莊園裡的小狗：晚上可以摸摸（免費，每隻每晚加一次信賴度）與互動選單
@@ -429,12 +445,12 @@
     const g = Surprise.today(s, 'gift'), an = Surprise.today(s, 'anniv');      // 收禮、紀念日的主角演出在 goToSleep 先播，這裡是文字
     if (s.flags.newPals) { const L = s.flags.newPals.filter(p => p.every(id => DOG_BY_ID[id])); if (L.length) Q.push([`[[icon_friendship|🐾]] ${L.slice(0, 2).map(p => p.map(id => DOG_BY_ID[id].name).join('和')).join('、')}${L.length > 2 ? '等' : ''}變成熟伴了！在莊園會更常一起玩`, 4200]); }
     if (g && DOG_BY_ID[g.dog]) { const it = g.key && Village.itemInfo(g.key); Q.push([g.key ? `🎁 ${DOG_BY_ID[g.dog].name}叼來一份早安禮物：[[${it.code}|${it.emoji}]]${it.name} ×1` : `🎁 ${DOG_BY_ID[g.dog].name}叼來了${SURPRISE.JOKE[g.joke]}`, 4000]); }
-    if (an) { const L = an.ids.map(id => DOG_BY_ID[id].name); Q.push([`💖 相遇紀念日！${L.slice(0, 3).join('、')}${L.length > 3 ? `等 ${L.length} 隻` : ''}來到這裡滿一年了，今天全能力 +10%`, 4400]); World.dogBounce(2); }
+    if (an) { const L = an.ids.map(id => DOG_BY_ID[id].name); Q.push([`💖 相遇紀念日！${L.slice(0, 3).join('、')}${L.length > 3 ? `等 ${L.length} 隻` : ''}來到這裡滿一年了，今天工作能力 +5%`, 4400]); World.dogBounce(2); }
     if (Surprise.seasonFirst(s)) { const o = Outfits.current(s), si = Game.seasonIndex(s); Q.push([`${['🌸', '☀️', '🍁', '❄️'][si]} ${SURPRISE.SEASON[si]}${Outfits.ensure(s).sel === 'auto' ? `\n換上了「${o.name}」` : ''}`, 4000]); }
     if (Surprise.seasonFirst(s)) { const c = Object.keys(CROPS).find(k => CROPS[k].season === Game.seasonIndex(s)); if (c) Q.push([`🛒 ${CONFIG.SEASONS[CROPS[c].season]}天到了！雜貨商開始賣[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}種子：${CROPS[c].tip}`, 4200]); }
     if (s.flags.newReq && NPCS[s.flags.newReq]) Q.push([`📜 ${NPCS[s.flags.newReq].name}有事想拜託你，晚上到村莊看看（「功能」裡的委託可以看內容）`, 3800]);
     if (s.hunt && s.hunt.spot && s.hunt.day === Wild.dayKey(s)) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
-    if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（全能力 +10%）`, 3200]);
+    if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（工作能力 +5%）`, 3200]);
     if (dg && Game.hasDog()) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
     if (Home.def(s) && !bedOf(s) && !s.flags.bedTip) { s.flags.bedTip = true; Game.save(); Q.push(['🏡 在家裡擺一張單人床，之後每天早上都會在床邊醒來', 4200]); }
     clearTimeout(newsTimer);
@@ -505,7 +521,7 @@
   async function goToSleep() {
     Busy.set(true); let left = null;
     await leaveArea();
-    await goTo('home');
+    if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
     else if (Game.isNight()) await seasonal('night');
     await UI.fade(500, 500, 700, () => {
@@ -594,6 +610,12 @@
     });
     document.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => visitNpc(b.dataset.npc)));
     World.canMove = () => !Busy.is() && !modalOpen();
+    World.canSteer = () => (!!route || !Busy.is()) && !modalOpen();
+    World.cancelRoute = () => {
+      document.querySelectorAll('.tap-ring').forEach(el => el.remove());
+      route?.(false);
+    };
+    World.walkTick = (meters, dt) => Walk.step(meters,dt,World.area);
     World.onHunt = (k, id) => { if (HUNT_SAY[k] && DOG_BY_ID[id]) UI.toast(HUNT_SAY[k](DOG_BY_ID[id].name), 3000); };
     setInterval(updatePrompt, 120);
     window.addEventListener('keydown', onInteractKey);
@@ -612,7 +634,7 @@
     // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置
     document.getElementById('btn-unstick').addEventListener('click', () => {
       ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); ContestUI.abort(); CraftUI.abort(); LiveUI.abort(); MoveUI.abort(); HomeUI.abort();
-      World.unstick(); World.setHeroPose(null);
+      World.cancelRoute(); World.unstick(); World.setHeroPose(null);
       Busy.set(false);
       UI.toast('已幫你脫困！如果還是不對，請用「功能」裡的 💾 複製存檔碼後重新整理頁面', 4000);
     });

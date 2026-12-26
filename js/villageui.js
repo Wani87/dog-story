@@ -123,7 +123,7 @@ const VillageUI = (() => {
           const row = el('div', 'v-item col');
           if (id === 'rod' && s.flags.legendRod) {
             row.appendChild(elH('b', '', `${I('rod_4', '🎣✨')} 傳奇釣竿（已裝備・Lv.4）`));
-            row.appendChild(el('span', 'sub', '判定框 +50%，魚王與傳奇水系小狗出現率翻倍')); box.appendChild(row); continue;
+            row.appendChild(el('span', 'sub', '判定框 +5 個百分點，非普通魚權重 +20%，傳奇水系小狗出現率翻倍')); box.appendChild(row); continue;
           }
           row.appendChild(elH('b', '', `${I(id + '_' + lv, T.icon)} ${T.names[lv - 1]}　Lv.${lv}${lv >= T.maxLv ? (id === 'rod' ? '（可鍛造的最高級）' : '（已滿級）') : ''}`));
           row.appendChild(el('span', 'sub', `目前：${T.desc(lv)}`));
@@ -164,7 +164,7 @@ const VillageUI = (() => {
           box.appendChild(row);
         }
       }
-      box.appendChild(el('p', 'hint', '材料可以在白天巡山取得：帶有巡山專長的小狗，稀有與傳說材料掉落率翻倍。'));
+      box.appendChild(el('p', 'hint', '材料可以在白天巡山取得：帶有鑑材能力的小狗，稀有與傳說材料權重最多提高 35%。'));
       const redo = new Promise(r => box.addEventListener('redo', () => r('redo'), { once: true }));
       const v = await Promise.race([ask(box, [{ label: '離開', value: 'back', cls: 'cancel' }]), redo]);
       if (v === 'back') return;

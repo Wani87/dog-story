@@ -30,14 +30,14 @@ const BagUI = (() => {
       const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
       o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
       if (c.tip && c.season !== undefined) o.use.push(`特色：${c.tip}`); if (c.season !== undefined) { o.tag = `持有 ${n}・${CONFIG.SEASONS[c.season]}天限定`; o.from.push(`只有${CONFIG.SEASONS[c.season]}天才買得到、種得下去；沒種完可以留到明年`); }
-      if (!SHOP.seeds[k.slice(5)]) { o.rarity = '珍稀'; o.from.push('買不到。讓小狗在挖掘點挖挖看，或在巡山冒險的深林、山頂碰運氣'); }
+      if (!SHOP.seeds[k.slice(5)]) { o.rarity = '珍稀'; o.from.push('買不到。讓小狗在挖掘點挖挖看，或在巡山冒險的深林、山頂和散步奇遇中碰運氣'); }
     } else if (kind === 'crop') { o.use.push(feed(DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
     else if (kind === 'fish') {
       const f = FISH.find(f => f.id === k.slice(5)); o.rarity = RARITY[f.rarity].name; o.use.push(feed(DOG_RULES.FEED_FISH));
-      o.from.push('白天在森林溪流的瀑布碼頭釣魚'); if (f.season !== undefined) o.from.push(`${CONFIG.SEASONS[f.season]}天限定，其他季節釣不到`); if (f.rarity > 0) o.from.push('越稀有越難遇到：強化釣竿、帶上有釣魚專長的小狗，機會更高');
+      o.from.push('白天在森林溪流的瀑布碼頭釣魚'); if (f.season !== undefined) o.from.push(`${CONFIG.SEASONS[f.season]}天限定，其他季節釣不到`); if (f.rarity > 0) o.from.push('越稀有越難遇到：強化釣竿、帶上有尋魚能力的小狗，機會更高');
     } else if (kind === 'mat') {
       const m = MATERIALS[k]; o.rarity = m.rarity; o.from.push('白天帶小狗到森林巡山');
-      if (m.tier > 0) o.from.push(`${m.kind === 'wood' ? '春、夏' : '秋、冬'}比較容易找到；帶有巡山專長的小狗，機會再提高`);
+      if (m.tier > 0) o.from.push(`${m.kind === 'wood' ? '春、夏' : '秋、冬'}比較容易找到；帶有鑑材能力的小狗，機會再提高`);
       o.recipes = recipes(s, k); if (!o.recipes.length) o.use.push('需要它的工具和裝飾都已經完成了');
     } else if (k.startsWith('forage_')) {
       const f = FORAGE[k.slice(7)], sn = CONFIG.SEASONS[f.season];
@@ -53,7 +53,7 @@ const BagUI = (() => {
     const out = [];
     for (const t in TOOLS) {
       const T = TOOLS[t], lv = s.tools[t], legend = t === 'rod' && s.flags.legendRod, i = legend ? 3 : lv - 1;
-      const o = { key: 'gear_' + t, kind: 'gear', code: t + '_' + (i + 1), emoji: T.icon, name: legend ? '傳奇釣竿' : T.names[i], n: 0, tag: 'Lv.' + (i + 1), rarity: ['普通', '稀有', '珍稀', '傳說'][i], text: TOOL_TEXT[t][i] || '', use: [legend ? `判定框 +${Math.round(CONTEST.RODS.BOX * 100)}%，稀有魚與傳奇小狗更容易出現` : T.desc(lv)], from: [], sell: [] };
+      const o = { key: 'gear_' + t, kind: 'gear', code: t + '_' + (i + 1), emoji: T.icon, name: legend ? '傳奇釣竿' : T.names[i], n: 0, tag: 'Lv.' + (i + 1), rarity: ['普通', '稀有', '珍稀', '傳說'][i], text: TOOL_TEXT[t][i] || '', use: [legend ? `判定框 +${Math.round(CONTEST.RODS.BOX * 100)} 個百分點，非普通魚權重 +20%，傳奇犬出現率翻倍` : T.desc(lv)], from: [], sell: [] };
       if (!legend && lv < T.maxLv) { const c = T.cost[lv]; o.next = { name: T.names[lv], desc: T.desc(lv + 1), gold: c.gold, items: c.items }; } else if (t === 'rod' && !legend) o.from.push('更高一級的傳奇釣竿，要靠小狗大賽連勝才能得到');
       out.push(o);
     }
