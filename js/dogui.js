@@ -80,8 +80,8 @@ const DogUI = (() => {
         hb.onclick = () => { const msg = Dogs.toggleHelper(s, def.id); if (msg) { UI.toast(msg); return; } Game.save(); dex(onChange); };
         info.appendChild(hb);
         const mb = el('button', 'mem', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(def.id, () => dex(onChange)); info.appendChild(mb);
-      } else if (def.legend) {
-        info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + def.clue : '線索：尚未聽說（去村莊問問 NPC）'));
+      } else if (def.legend || s.hints[def.id]) {
+        info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（去村莊問問 NPC）'));
       }
       card.appendChild(info);
       grid.appendChild(card);

@@ -28,6 +28,7 @@ const SHOP = {
   seeds: { tomato: 12, corn: 15, pumpkin: 28, strawberry: 40, sunflower: 22, sweetpotato: 20, radish: 12 },      // 當季限定的只在那一季上架（CROPS.season）；星莓買不到
   treat: 60,            // 高級狗零食
   CLUE_CHANCE: 0.1,     // 每次聊天聽到傳奇犬情報的機率（每位 NPC 每天最多給一次）
+  WILD_CLUE: 0.2,       // 沒聽到傳奇犬時，聽到這一季一般犬情報的機率（和上面共用每天一次）
   CHAT_PER_DAY: 2,      // 每位 NPC 每天可以聊幾次
   SELL_ALL: true
 };
@@ -155,7 +156,7 @@ const Village = {
   },
   // 今天還能和這位村民聊幾次
   chatLeft(s, npcId) { const c = (s.flags.chats || {})[npcId]; return Math.max(0, SHOP.CHAT_PER_DAY - (c && c.day === this.dayKey(s) ? c.n : 0)); },
-  // 聊天：次數用完回傳 null，否則回傳 { text, clue: dogId|null }。聽到傳奇犬情報會記錄到 s.hints（圖鑑線索欄）
+  // 聊天：次數用完回傳 null，否則回傳 { text, clue: dogId|null }。聽到小狗情報會記錄到 s.hints（圖鑑線索欄）
   chat(s, npcId) {
     const key = this.dayKey(s), n = NPCS[npcId], left = this.chatLeft(s, npcId);
     if (!left) return null;
@@ -172,6 +173,11 @@ const Village = {
       const pre = n.pre[Math.floor(Math.random() * n.pre.length)];
       const extra = n.kind === 'season' ? `${SEASON_NAME[d.season]}天好像會有特別的小狗出現！\n` : '';
       return { text: `${pre}\n${extra}「${d.clue}」`, clue: d.id, isNew };
+    }
+    const near = DOGS.filter(d => !d.legend && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && match(d));
+    if (s.flags.clueDay[npcId] !== key && near.length && Math.random() < SHOP.WILD_CLUE) {
+      const d = near[Math.floor(Math.random() * near.length)]; s.flags.clueDay[npcId] = key; Dogs.addHint(s, d.id);
+      return { text: `${n.pre[Math.floor(Math.random() * n.pre.length)]}\n${Dogs.clueText(d)}`, clue: d.id, isNew: true };
     }
     const lines = NPC_LINES[npcId];
     return { text: lines[Math.floor(Math.random() * lines.length)], clue: null };

@@ -24,10 +24,10 @@ const DOGS = [
 const DOG_BY_ID = Object.fromEntries(DOGS.map(d => [d.id, d]));
 const TRIGGER_NAMES = { farm: '務農', fish: '釣魚', patrol: '巡山' };
 const DOG_RULES = {
-  BASE_CHANCE: 0.01,       // 基礎遇見率（每隻一般犬）
-  WILD_CAP: 0.01,          // 同一季、同一種工作的一般犬加起來最多這麼高：狗變多也不會幾天就收集完
-  LEGEND_BASE: 0.005,      // 傳奇犬沒有情報時的基礎遇見率
-  HINT_CHANCE: 0.20,       // 有情報且季節/動作符合時
+  WILD_CHANCE: 0.05,       // 一般犬遇見率：同一季、同一種工作的一般犬加起來算，狗變多也不會幾天就收集完
+  WILD_HINT: 0.10,         // 其中有聽過情報的：合計提高到這麼高，而且遇到的就是有情報的那幾隻
+  LEGEND_BASE: 0.001,      // 傳奇犬沒有情報時的遇見率（每隻）
+  HINT_CHANCE: 0.03,       // 傳奇犬有情報且季節/動作符合時（每隻）
   STARTER: 'shiba_sakura', // 第一天務農必遇見
   CABIN_BONUS: 3,          // 原木小狗屋：每日上限額外 +3
   DAILY_CAP: 15,           // 每隻小狗每天互動可獲得的信賴度上限
@@ -219,7 +219,7 @@ const Dogs = {
     s.activeDogId = s.party[0] || id;
     return d;
   },
-  // 情報（Step 4 的 NPC 聊天會呼叫）：記錄傳奇犬線索
+  // 情報（Step 4 的 NPC 聊天會呼叫）：記錄小狗線索（傳奇犬、一般犬都用 s.hints）
   addHint(s, id) { s.hints[id] = true; },
 
   // ---------- 值日 ----------
@@ -238,6 +238,8 @@ const Dogs = {
   },
 
   // ---------- 遇見野生小狗 ----------
+  // 圖鑑和聊天用的線索文字：傳奇犬有自己的句子，一般犬由季節和工作組成
+  clueText(d) { return d.clue || `${CONFIG.SEASONS[d.season]}天${{ farm: '務農', fish: '釣魚', patrol: '巡山' }[d.trigger]}的時候，有人在${{ farm: '田邊', fish: '溪邊', patrol: '山路上' }[d.trigger]}看過「${d.name}」。`; },
   // 這一季、這種工作還沒遇過的一般犬
   wildPool(s, action, seasonIdx) { return DOGS.filter(d => !d.legend && !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx); },
   // 線索到哪一階：-1 沒有、0 腳印、1 叫聲
@@ -260,9 +262,9 @@ const Dogs = {
       return DOG_BY_ID[DOG_RULES.STARTER];
     }
     const pool = DOGS.filter(d => !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx);
-    const wild = pool.filter(d => !d.legend).length, base = Math.min(DOG_RULES.BASE_CHANCE, DOG_RULES.WILD_CAP / Math.max(1, wild));
+    const wild = pool.filter(d => !d.legend), known = wild.filter(d => s.hints[d.id]);      // 有情報的一般犬會先遇到
     for (const d of pool) {
-      let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : base;
+      let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : !known.length ? DOG_RULES.WILD_CHANCE / wild.length : s.hints[d.id] ? DOG_RULES.WILD_HINT / known.length : 0;
       if (d.legend && action === 'fish' && s.flags.legendRod) p *= CONTEST.RODS.LEGEND_DOG_MULT;   // 傳奇釣竿
       if (s.party.some(pid => (this.owned(s, pid) || {}).trait === 'lucky')) p *= 1.5;                                                   // 幸運性格
       if (Math.random() < p * mult) { if (!d.legend && s.trail) s.trail[action] = 0; return d; }
