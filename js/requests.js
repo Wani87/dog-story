@@ -3,6 +3,7 @@
 //   key＝要交的東西；trust＝帶一隻信賴度夠的小狗來；season＝帶一隻那個季節的小狗來。until＝最後一天（連續天數）
 const REQ = {
   MAX: 3, KEEP: 3, NEW: 0.7,      // 同時幾件、留幾天、每天早上多一件的機率
+  FORAGE_GOLD: 78,                // 雜貨商收山產，一份多少金幣（山產不能直接賣）
   MULT: 1.3,                      // 可以賣錢的東西，照售價的幾倍收
   TRUST: 50                       // 訓練師想看的信賴度
 };
@@ -12,7 +13,7 @@ const REQ_DEFS = {
     make: s => Requests.pay(Requests.any(Object.keys(CROPS).filter(c => SHOP.seeds[c] && Requests.fits(s, CROPS[c].season))), 'crop_', 3, 6) },
   fisher:     { line: ['我的魚簍還是空的…能不能分我 {n} 條{物}？', '老朋友要來作客，想請他吃{物}，{n} 條就好。'], thanks: '喔！這條的精神真好。你的手藝比我年輕時強。',
     make: s => Requests.pay(Requests.any(FISH.filter(f => f.rarity < 2 && Requests.fits(s, f.season)).map(f => f.id)), 'fish_', 1, 2) },
-  merchant:   { line: ['鎮上的餐館在找山裡的野味，幫我湊 {n} 份好嗎？'], thanks: '太好了，趕得上今晚的馬車！', make: s => s.dogs.length ? Requests.pay('', 'game', 2, 2) : null },
+  merchant:   { line: ['鎮上的餐館在找山裡的{物}，幫我湊 {n} 份好嗎？'], thanks: '太好了，趕得上今晚的馬車！', make: s => s.dogs.length && Requests.daysLeft(s) >= REQ.KEEP ? { key: Wild.seasonForage(Wild.season(s)), n: 2, gold: REQ.FORAGE_GOLD * 2 } : null },
   lumberjack: { line: ['斧頭柄裂了，想找 {n} 根{物}來修。', '我想幫小狗們做張新床，需要 {n} 根{物}。'], thanks: '敲起來聲音很清脆，好木頭！這包飼料給你家小狗。', make: s => s.dogs.length ? { key: 'wood_common', n: Requests.roll(3, 5), gift: ['feed', 2] } : null },
   blacksmith: { line: ['爐火燒得正旺，就差 {n} 塊{物}。'], thanks: '嗯，好料！來，這盒零食是客人送的，給小狗吃吧。', make: s => s.dogs.length ? { key: 'ore_common', n: 3, gift: ['treat', 1] } : null },
   mayor:      { line: ['老夫年輕時常上山採{物}，好想再嚐嚐，有 {n} 份就夠了。'], thanks: '就是這個味道…作為謝禮，老夫告訴你一件事。',

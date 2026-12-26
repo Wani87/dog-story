@@ -327,7 +327,7 @@ const DogUI = (() => {
         right.appendChild(el('div', 'care-h', '🍖 食物'));
         const foods = el('div', 'care-foods');
         const opts = Dogs.feedOptions(s, sel);
-        if (!opts.length) foods.appendChild(el('div', 'sub', '背包裡沒有可以餵的東西（作物、魚、野味、山產）'));
+        if (!opts.length) foods.appendChild(el('div', 'sub', '背包裡沒有可以餵的東西（作物、魚、山產）'));
         opts.forEach(o => {
           const it = el('div', 'care-item');
           const ico = el('span', 'ci-ico'); const m = /^(.*?)\s(.*)$/.exec(o.label);

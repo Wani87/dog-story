@@ -1,5 +1,5 @@
 const Patrol = {
-  // 回傳掉落 { 背包key: 數量 }（野味 game 或六種材料）；bonus.patrol 是小狗巡山加成，season 是季節 0~3
+  // 回傳掉落 { 背包key: 數量 }（當季山產或六種材料）；bonus.patrol 是小狗巡山加成，season 是季節 0~3
   run(bonus, season = 0) {
     let n = 1;
     if (Math.random() < PATROL.BASE_EXTRA_CHANCE) n++;
@@ -11,7 +11,8 @@ const Patrol = {
     for (let i = 0; i < n; i++) {
       let x = Math.random() * total, pick = PATROL.LOOT[0].id;
       for (const l of PATROL.LOOT) { x -= l.w; if (x <= 0) { pick = l.id; break; } }
-      if (pick !== 'game') {
+      if (pick === 'forage') pick = Wild.seasonForage(season);
+      else {
         const seasonal = (pick === 'wood') === (season === 0 || season === 1) ? PATROL.SEASON_MULT : 1;
         const w = PATROL.TIER_W.map((v, t) => v * (t > 0 ? specialty * seasonal : 1));
         let r = Math.random() * w.reduce((a, c) => a + c, 0), tier = 0;
@@ -23,12 +24,12 @@ const Patrol = {
     }
     return got;
   },
-  name(k) { return k === 'game' ? '🍖 野味' : `[[${k}|${MATERIALS[k].icon}]] ` + MATERIALS[k].name + '（' + MATERIALS[k].rarity + '）'; }
+  name(k) { return k.startsWith('forage_') ? `[[${k}|${FORAGE[k.slice(7)].emoji}]] ${FORAGE[k.slice(7)].name}` : `[[${k}|${MATERIALS[k].icon}]] ` + MATERIALS[k].name + '（' + MATERIALS[k].rarity + '）'; }
 };
 
 // ---------- 巡山小冒險 ----------
 // 第一段（山腳）＝上面的 Patrol.run，一定成功；第二段（深林）、第三段（山頂）各遇到一個事件，選一種做法。
-// 成功：得到東西（FORAGE 的比例是當季山產，其餘是材料或野味）；失手：掉 1 件就回家，手上至少留 1 件。
+// 成功：得到東西（FORAGE 的比例是當季山產，其餘照 PATROL.LOOT 抽）；失手：掉 1 件就回家，手上至少留 1 件。
 // 畫面在 js/patrolui.js，這裡只有規則。
 const TRIP = {
   BASE: [0.65, 0.45], CAP: [0.95, 0.90],       // 第二、三段的基本成功率與上限
@@ -129,10 +130,10 @@ const Trip = {
   },
   // 找到一件東西的背包代號
   find(t, rare = 1) {
-    if (Math.random() < TRIP.FORAGE) { const k = Object.keys(FORAGE).filter(x => FORAGE[x].season === t.season); return 'forage_' + k[Math.floor(Math.random() * k.length)]; }
+    if (Math.random() < TRIP.FORAGE) return Wild.seasonForage(t.season);
     let x = Math.random() * PATROL.LOOT.reduce((a, l) => a + l.w, 0), pick = PATROL.LOOT[0].id;
     for (const l of PATROL.LOOT) { x -= l.w; if (x <= 0) { pick = l.id; break; } }
-    if (pick === 'game') return pick;
+    if (pick === 'forage') return Wild.seasonForage(t.season);
     const k = (t.power > 0 ? PATROL.SPECIALTY_MULT : 1) * ((pick === 'wood') === (t.season < 2) ? PATROL.SEASON_MULT : 1) * rare, w = PATROL.TIER_W.map((v, i) => v * (i ? k : 1));
     let r = Math.random() * w.reduce((a, c) => a + c, 0), tier = 0; for (; tier < 2; tier++) if ((r -= w[tier]) <= 0) break;
     return pick + '_' + ['common', 'rare', 'legend'][tier];

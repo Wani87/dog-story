@@ -10,7 +10,7 @@ const BagUI = (() => {
   function order() {
     const o = [];
     for (const c in CROPS) o.push('seed_' + c); for (const c in CROPS) o.push('crop_' + c);
-    FISH.forEach(f => o.push('fish_' + f.id)); for (const m in MATERIALS) o.push(m); for (const f in FORAGE) o.push('forage_' + f); o.push('game', 'feed', WILD.GEM.id, 'treat'); return o;
+    FISH.forEach(f => o.push('fish_' + f.id)); for (const m in MATERIALS) o.push(m); for (const f in FORAGE) o.push('forage_' + f); o.push('feed', WILD.GEM.id, 'treat'); return o;
   }
   const buyers = k => Object.keys(NPCS).filter(id => NPCS[id].shop && NPCS[id].shop.sell !== false && Village.sellPrice(k, id) > 0).map(id => ({ name: NPCS[id].name, price: Village.sellPrice(k, id) }));
   const sellers = k => Object.keys(NPCS).filter(id => NPCS[id].shop).map(id => ({ id, b: (NPCS[id].shop.buy || []).find(b => b.key === k) })).filter(x => x.b).map(x => ({ name: NPCS[x.id].name, price: x.b.price }));
@@ -39,11 +39,10 @@ const BagUI = (() => {
       const m = MATERIALS[k]; o.rarity = m.rarity; o.from.push('白天帶小狗到森林巡山');
       if (m.tier > 0) o.from.push(`${m.kind === 'wood' ? '春、夏' : '秋、冬'}比較容易找到；帶有巡山專長的小狗，機會再提高`);
       o.recipes = recipes(s, k); if (!o.recipes.length) o.use.push('需要它的工具和裝飾都已經完成了');
-    } else if (k === 'game') { o.use.push(feed(DOG_RULES.FEED_GAME)); o.from.push('白天帶小狗到森林巡山'); }
-    else if (k.startsWith('forage_')) {
+    } else if (k.startsWith('forage_')) {
       const f = FORAGE[k.slice(7)], sn = CONFIG.SEASONS[f.season];
       o.use.push(`晚上餵小狗：${sn}季的小狗信賴度 +${DOG_RULES.FEED_FORAGE_SEASON}，其他小狗 +${DOG_RULES.FEED_FORAGE}（共用每隻每天 ${cap} 點上限）`, `拿 ${WILD.CLUE_COST} 份給村民，換一則還沒聽過的傳奇小狗消息`);
-      o.from.push(`${sn}天的山林和莊園空地，每天早上會重新長出來`);
+      o.from.push(`${sn}天的山林和莊園空地，每天早上會重新長出來`, '白天帶小狗到森林巡山');
     } else if (k === 'feed') { o.use.push(feed(DOG_RULES.FEED_PET)); o.from.push('讓小狗在挖掘點挖挖看'); }
     else if (k === WILD.GEM.id) { o.rarity = '極稀有'; o.use.push('無法販賣。到「衣櫃」兌換「紅塵客棧」特殊服裝（兌換後這顆會用掉）'); o.from.push('讓小狗在挖掘點挖挖看，全遊戲只有一顆，機會極小'); const tt = Titles.worn(s); if (tt) o.use.push('🏆 稱號：' + tt.name); }
     else if (k === 'treat') o.use.push(`晚上餵小狗，信賴度 +${DOG_RULES.TREAT_GAIN}，而且不受每天的上限限制`);

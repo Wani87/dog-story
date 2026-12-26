@@ -10,7 +10,7 @@ const Game = (() => {
       year: 1, month: 1, day: 1, cal: 2,   // month: 1~8（每季 2 個月），day: 1~15；cal：曆法版本，見 newCalendar()
       hour: C.DAY_START,
       gold: C.START_GOLD,
-      inventory: {},               // key: seed_x / crop_x / fish_x / game
+      inventory: {},               // key: seed_x / crop_x / fish_x
       farm: Array.from({ length: C.LAYOUT.farm.cols * C.LAYOUT.farm.rows }, () => ({ state: 'empty' })),
       dogs: [],                    // [{id, trust, honor}]
       activeDogId: null,           // 隊長（= party[0]）
@@ -129,6 +129,8 @@ const Game = (() => {
       state.inventory.ore_common = (state.inventory.ore_common || 0) + (state.ore || 0);
     }
     delete state.wood; delete state.ore;
+    // 2026-12-26 移除野味：手上的照原本的收購價換成金幣（soldGame＝還沒告訴玩家的金額），雜貨商還沒交的委託會由 Requests.ensure 拿掉
+    if (state.inventory.game !== undefined) { const g = Math.max(0, Math.floor(Number(state.inventory.game) || 0)) * 60; delete state.inventory.game; if (g) { state.gold += g; state.flags.soldGame = (state.flags.soldGame || 0) + g; } }
     if (!state.deco) state.deco = {};
     giveStartSeeds();
     Contest.ensure(state);
@@ -240,7 +242,7 @@ const Game = (() => {
   }
   function giveStartSeeds() {
     if (state.flags.seedsGiven) return;
-    for (const k in START_SEEDS) { const key = (k in MATERIALS || k === 'treat' || k === 'game' || k.includes('_')) ? k : 'seed_' + k; state.inventory[key] = (state.inventory[key] || 0) + START_SEEDS[k]; }
+    for (const k in START_SEEDS) { if (k === 'game') continue; const key = (k in MATERIALS || k === 'treat' || k.includes('_')) ? k : 'seed_' + k; state.inventory[key] = (state.inventory[key] || 0) + START_SEEDS[k]; }
     state.flags.seedsGiven = true;
   }
   function newGame() {

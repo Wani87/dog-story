@@ -25,7 +25,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=20261226d'; el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=20261226e'; el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : rej(new Error(name));
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);

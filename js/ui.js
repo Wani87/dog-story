@@ -67,7 +67,6 @@ const UI = (() => {
     for (const k in CROPS) if (inv['crop_' + k]) lines.push(`${I('crop_' + k, CROPS[k].emoji)} ${CROPS[k].name} × ${inv['crop_' + k]}`);
     FISH.forEach(f => { if (inv['fish_' + f.id]) lines.push(`${I('fish_' + f.id, f.emoji)} ${f.name}（${RARITY[f.rarity].name}） × ${inv['fish_' + f.id]}`); });
     for (const k in MATERIALS) if (inv[k]) lines.push(`${I(k, MATERIALS[k].icon)} ${MATERIALS[k].name}（${MATERIALS[k].rarity}） × ${inv[k]}`);
-    if (inv.game) lines.push(`${I('game', '🍖')} 野味 × ${inv.game}`);
     if (inv.treat) lines.push(`${I('treat', '🦴')} 高級狗零食 × ${inv.treat}`);
     if (s.flags.legendRod) lines.unshift(`${I('rod_4', '🎣')} 傳奇釣竿（已裝備）`);
     return lines.length ? lines.map(l => `<div class="inv-row">${l}</div>`).join('') : '背包是空的';
@@ -78,7 +77,6 @@ const UI = (() => {
     for (const k in CROPS) if (inv['crop_' + k]) lines.push(`${CROPS[k].emoji} ${CROPS[k].name} × ${inv['crop_' + k]}`);
     FISH.forEach(f => { if (inv['fish_' + f.id]) lines.push(`${f.emoji} ${f.name}（${RARITY[f.rarity].name}） × ${inv['fish_' + f.id]}`); });
     for (const k in MATERIALS) if (inv[k]) lines.push(`${MATERIALS[k].icon} ${MATERIALS[k].name}（${MATERIALS[k].rarity}） × ${inv[k]}`);
-    if (inv.game) lines.push(`🍖 野味 × ${inv.game}`);
     if (s.flags.legendRod) lines.unshift('🎣✨ 傳奇釣竿（已裝備）');
     return lines.length ? lines.join('\n') : '背包是空的';
   }

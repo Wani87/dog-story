@@ -641,6 +641,7 @@
     const startEl = document.getElementById('start-overlay');
     const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
       if (!chosen) setTimeout(() => World.measureFps(ms => { if (ms > 45 && !chosen && World.quality === 'std') { World.setQuality('eco'); paintQ(); UI.toast('偵測到畫面較慢，已切換成省電模式（在「功能」裡可改回）', 5000); } }), 2500);
+      if (Game.s.flags.soldGame) { UI.toast(`野味不再收購了，背包裡的已經幫你換成 🪙${Game.s.flags.soldGame}`, 6000); delete Game.s.flags.soldGame; Game.save(); }
       if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用「功能」裡的 💾 複製存檔碼備份', 5000); };
     startEl.addEventListener('click', go);
     window.addEventListener('keydown', e => { if (!startEl.classList.contains('hidden') && (e.code === 'Enter' || e.code === 'Space')) go(); });

@@ -107,7 +107,7 @@ const FISHING = {
 };
 const PATROL = {
   BASE_EXTRA_CHANCE: 0.5,  // 基礎有 50% 多一件掉落
-  LOOT: [ { id: 'game', w: 45 }, { id: 'wood', w: 35 }, { id: 'ore', w: 20 } ],
+  LOOT: [ { id: 'forage', w: 45 }, { id: 'wood', w: 35 }, { id: 'ore', w: 20 } ],
   TIER_W: [60, 30, 10],      // 普通 / 稀有 / 傳說 的掉落比例
   SPECIALTY_MULT: 2,         // 帶有巡山專長的小狗：稀有、傳說掉落率翻倍
   SEASON_MULT: 1.5           // 季節加成：春夏木材、秋冬礦物 的稀有/傳說掉落率 ×1.5
@@ -121,5 +121,4 @@ const MATERIALS = {
   ore_rare:    { name: '閃耀星銀礦', icon: '✨', kind: 'ore', tier: 1, rarity: '稀有' },
   ore_legend:  { name: '秘銀水晶礦', icon: '🔮', kind: 'ore', tier: 2, rarity: '傳說' }
 };
-const ITEM_NAMES = { game: '野味' };
 const START_SEEDS = { tomato: 5, corn: 4, pumpkin: 2 };

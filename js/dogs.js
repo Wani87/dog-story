@@ -31,7 +31,7 @@ const DOG_RULES = {
   STARTER: 'shiba_sakura', // 第一天務農必遇見
   CABIN_BONUS: 3,          // 原木小狗屋：每日上限額外 +3
   DAILY_CAP: 15,           // 每隻小狗每天互動可獲得的信賴度上限
-  PLAY: 5, PET: 1, FEED_CROP: 6, FEED_FISH: 8, FEED_GAME: 10,
+  PLAY: 5, PET: 1, FEED_CROP: 6, FEED_FISH: 8,
   FEED_FORAGE: 7, FEED_FORAGE_SEASON: 15,   // 山產：一般／和小狗同一季
   FEED_PET: 12,            // 寵物飼料（小狗挖到的）
   TREAT_GAIN: 12           // 高級狗零食（Step 4 販售），可突破每日上限
@@ -191,7 +191,6 @@ const Dogs = {
     for (const k in FORAGE) if (inv['forage_' + k]) { const same = DOG_BY_ID[dogId].season === FORAGE[k].season; o.push({ key: 'forage_' + k, label: `[[forage_${k}|${FORAGE[k].emoji}]] ${FORAGE[k].name}${same ? '（牠的季節）' : ''}`, n: inv['forage_' + k], gain: Wild.feedGain(dogId, k) }); }
     for (const k in CROPS) if (inv['crop_' + k]) o.push({ key: 'crop_' + k, label: `[[crop_${k}|${CROPS[k].emoji}]] ${CROPS[k].name}`, n: inv['crop_' + k], gain: DOG_RULES.FEED_CROP });
     FISH.forEach(f => { if (inv['fish_' + f.id]) o.push({ key: 'fish_' + f.id, label: `[[fish_${f.id}|${f.emoji}]] ${f.name}`, n: inv['fish_' + f.id], gain: DOG_RULES.FEED_FISH }); });
-    if (inv.game) o.push({ key: 'game', label: '🍖 野味', n: inv.game, gain: DOG_RULES.FEED_GAME });
     return o;
   }
 };

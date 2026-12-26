@@ -27,7 +27,6 @@ const NPC_CLUE_PREFIX = ['對了，我偷偷告訴你…', '你有聽說嗎？',
 const SHOP = {
   seeds: { tomato: 12, corn: 15, pumpkin: 28, strawberry: 40, sunflower: 22, sweetpotato: 20, radish: 12 },      // 當季限定的只在那一季上架（CROPS.season）；星莓買不到
   treat: 60,            // 高級狗零食
-  gamePrice: 60,        // 野味收購價
   CLUE_CHANCE: 0.1,     // 每次聊天聽到傳奇犬情報的機率（每位 NPC 每天最多給一次）
   CHAT_PER_DAY: 2,      // 每位 NPC 每天可以聊幾次
   SELL_ALL: true
@@ -83,13 +82,12 @@ const Village = {
     let p = 0;
     if (key.startsWith('crop_')) p = CROPS[key.slice(5)] ? CROPS[key.slice(5)].price : 0;
     else if (key.startsWith('fish_')) { const f = FISH.find(f => f.id === key.slice(5)); p = f ? f.price : 0; }
-    else if (key === 'game') p = SHOP.gamePrice;
     return Math.round(p * m);
   },
   sellables(s, npcId) {
     return Object.keys(s.inventory).filter(k => s.inventory[k] > 0 && this.sellPrice(k, npcId) > 0);
   },
-  // 商品資訊（名稱、圖示代號、emoji）；key：seed_x / crop_x / fish_x / game / treat / 材料 id
+  // 商品資訊（名稱、圖示代號、emoji）；key：seed_x / crop_x / fish_x / treat / 材料 id
   itemInfo(key) {
     if (key.startsWith('seed_') && CROPS[key.slice(5)]) { const c = CROPS[key.slice(5)]; return { name: c.name + '種子', code: key, emoji: c.emoji }; }
     if (key.startsWith('crop_') && CROPS[key.slice(5)]) { const c = CROPS[key.slice(5)]; return { name: c.name, code: key, emoji: c.emoji }; }
@@ -98,7 +96,6 @@ const Village = {
     if (key.startsWith('forage_') && FORAGE[key.slice(7)]) { const f = FORAGE[key.slice(7)]; return { name: f.name, code: key, emoji: f.emoji }; }
     if (key === WILD.GEM.id) return { name: WILD.GEM.name, code: key, emoji: WILD.GEM.emoji };
     if (key === 'feed') return { name: '寵物飼料', code: 'item_feed', emoji: '🥣' };
-    if (key === 'game') return { name: '野味', code: 'game', emoji: '🍖' };
     if (key === 'treat') return { name: '高級狗零食（可突破每日信賴度上限）', code: 'treat', emoji: '🦴' };
     return { name: key, code: key, emoji: '📦' };
   },

@@ -86,10 +86,10 @@ const VillageUI = (() => {
       box.appendChild(el('h4', '', '出售'));
       const sell = el('div', 'v-list');
       const sk = Village.sellables(s, npcId);
-      if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚、野味）'));
+      if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚）'));
       sk.forEach(k => {
         const have = s.inventory[k], price = Village.sellPrice(k, npcId);
-        let name = k === 'game' ? `${I('game', '🍖')} 野味` : k.startsWith('crop_') ? `${I(k, CROPS[k.slice(5)].emoji)} ${CROPS[k.slice(5)].name}` : (f => `${I('fish_' + f.id, f.emoji)} ${f.name}`)(FISH.find(f => f.id === k.slice(5)));
+        let name = k.startsWith('crop_') ? `${I(k, CROPS[k.slice(5)].emoji)} ${CROPS[k.slice(5)].name}` : (f => `${I('fish_' + f.id, f.emoji)} ${f.name}`)(FISH.find(f => f.id === k.slice(5)));
         const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　🪙${price}`));
         const b1 = el('button', '', '賣 1'); b1.onclick = () => { Village.sell(s, k, 1); refreshHud(); box.dispatchEvent(new Event('redo')); };
         const b2 = el('button', '', `全賣 +${have * price}`); b2.onclick = () => { Village.sell(s, k, have); refreshHud(); box.dispatchEvent(new Event('redo')); };

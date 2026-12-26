@@ -797,6 +797,40 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     });
   }
 
+  // 待開墾的土地：圍欄裡還沒擴建到的格子鋪淺色土，放石頭、樹樁、雜草和農具；下一次會擴建到的格子顏色較深、已經整理乾淨。
+  // 全部在開場做好一次，擴建時只切換顯示（看不見的就不擋路，見 hitPoly），不影響存檔
+  const RESERVE_TOP = FIELD.steps.length - 1;
+  // 農具：[代號, x, z, 寬, 擴建到第幾階就收起來, 左右翻轉]，座標從農田的東北角算（往西、往南）
+  const RESERVE_PROPS = [['farm_haystack', 13.35, 4, 2.5, 5], ['farm_hay_bale', 12, 9.2, 1.9, 5], ['farm_firewood', 9.2, 9.4, 1.8, 3], ['farm_apple_crates', 6, 10, 1.6, 4], ['farm_hay_cart', 2.4, 9.7, 2.7, 2]];
+  let reserve = null;
+  function buildReserve(A) {
+    const E = F.x + fieldHalf.x, N = F.z - fieldHalf.z, [mc, mr] = FIELD.steps[RESERVE_TOP], T = F.tile, H = [], soil = k => { const m = mat(0xd9bf8f); m.color.multiplyScalar(k); return m; };
+    reserve = { items: [], steps: [], clear: soil(0.62), rough: soil(0.8) };
+    const strip = (x0, x1, z0, z1, m, o) => { const L = []; for (let k = 0; k <= 8; k++) L.push(V3(x0 + (x1 - x0) * k / 8, 0, (z0 + z1) / 2)); return ribbon(L, (z1 - z0) / 2, m, o); };
+    const dirt = (mesh, k) => { if (!seasonal(mesh, DIRT4, 4, DIRT_TINT, k)) tiled(mesh, 'path_dirt', 4, new THREE.Color(TINT.path).multiplyScalar(k)); };
+    const base = strip(E - mc * T - 0.9, E + 0.4, N - 0.4, N + mr * T + 0.9, mat(0xd9bf8f), { y: 0.026, feather: 0.4, jit: 0.1, order: -7 }); dirt(base, 1); reserve.base = base;
+    const show = (sp, off) => { if (sp) { sp.userData.field = true; reserve.items.push({ sp, off }); } return sp; }, all = FIELD.plots(RESERVE_TOP);
+    const solid = (sp, x, z, r) => { if (sp) A.polys.push({ x, z, r, sp, b: [x - r, x + r, z - r, z + r] }); };
+    for (let lv = 1, from = FIELD.size(0); lv <= RESERVE_TOP; from = FIELD.size(lv), lv++) {
+      const pos = [], al = [], idx = [];      // 同一階的格子合成一片，少畫幾次
+      all.slice(from, FIELD.size(lv)).forEach((q, i) => {
+        const [x, z] = plotPos(q), h = T / 2 - 0.13, m = strip(x - h, x + h, z - h, z + h, reserve.rough, { feather: 0.12, jit: 0.08, fade: false }), g = m.geometry, b = pos.length / 3, c = g.attributes.color;
+        pos.push(...g.attributes.position.array); for (let k = 0; k < c.count; k++) al.push(c.getW(k)); g.index.array.forEach(k => idx.push(k + b)); scene.remove(m); g.dispose();
+        const near = RESERVE_PROPS.some(o => Math.hypot(E - o[1] - x, N + o[2] - z) < o[3] * 0.62), t = from + i, k = near || q[1] === 0 ? 4 : (t * 7 + 2) % 6;      // 最北邊一排是稻草人站的地方，只長草
+        const put = (code, dx, dz, w, r = 0, flip = false) => { const sp = show(artSprite(code, x + dx, z + dz, w, null, flip), lv - 1); if (r) solid(sp, x + dx, z + dz, r); };
+        if (near) return;
+        if (k === 0) put('deco_rock', 0, 0, 0.95, 0.35); else if (k === 1) put('deco_stump', 0, 0, 1.2, 0.4); else if (k === 2) { put('deco_grass_tuft', -0.3, 0, 0.95); put('deco_grass_tuft', 0.45, 0.3, 0.7, 0, true); } else if (k === 3) put('deco_rock_b', 0, 0, 1, 0.35); else put('deco_grass_tuft', 0, 0, 0.9, 0, t % 2 === 0);
+      });
+      const m = softMesh(pos.map((v, i) => i % 3 === 1 ? 0.034 : v), al, idx, reserve.rough, -6); worldUV(m, 4); reserve.steps[lv] = m; H.push(m);
+    }
+    dirt(H[0], 0.8); reserve.clear.transparent = reserve.clear.vertexColors = true; reserve.clear.depthWrite = false; reserve.clear.side = THREE.DoubleSide; H[0].material = reserve.clear; dirt(H[0], 0.62); H[0].material = reserve.rough;
+    RESERVE_PROPS.forEach(([code, dx, dz, w, off, flip]) => { const x = E - dx, z = N + dz, sp = show(artSprite(code, x, z, w, null, !!flip), off); if (sp) artFoot(A, code, x, z, w, !!flip, sp); });
+  }
+  function syncReserve(level) {
+    reserve.base.visible = level < RESERVE_TOP; reserve.steps.forEach((m, lv) => { m.visible = lv > level; m.material = lv === level + 1 ? reserve.clear : reserve.rough; });
+    reserve.items.forEach(o => { o.sp.visible = level < o.off; }); batchesDirty = shadowDirty = true;
+  }
+
   // 農田：木框、圍籬、標籤、稻草人和碰撞都依階數（FIELD.steps）重建；田塊與作物只增加、不移動
   let fenceMat = null;      // 農田、牧草地的柵欄共用
   const field = { level: -1, own: null, rect: null, cx: F.x, cz: F.z, hx: 0, hz: 0, crow: null };
@@ -838,6 +872,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (!field.label) { addLabel('🌾 農田', cx, 1.8, north - 0.6); field.label = labels[labels.length - 1]; } else field.label.position.x = cx;
     A.circles = A.circles.filter(q => q !== field.crow); field.crow = { x: cx - w / 2 - 1.1, z: F.z - 1.4, r: 0.35 }; if (Assets.get('farm_scarecrow')) { artSprite('farm_scarecrow', field.crow.x, field.crow.z, 3.1, g); A.circles.push(field.crow); }
     (first ? scene : areaGroup.farm).add(g);
+    if (!reserve) buildReserve(A); syncReserve(level);
     if (!first) { buildCropSprites(); A.fine = A.coarse = null; if (curSeason !== undefined) applySeason(curSeason); shadowDirty = true; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }
   }
   // 主角離農田邊緣多遠（在裡面是 0）

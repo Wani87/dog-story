@@ -25,6 +25,7 @@ const WILD = {
 };
 const Wild = {
   season: s => Math.floor((s.month - 1) / CONFIG.MONTHS_PER_SEASON) % 4,
+  seasonForage(season) { const k = Object.keys(FORAGE).filter(x => FORAGE[x].season === season); return 'forage_' + k[Math.floor(Math.random() * k.length)]; },      // 當季山產隨便一種的背包代號
   dayKey: s => `${s.year}-${s.month}-${s.day}`,
   between: ([a, b]) => a + Math.floor(Math.random() * (b - a + 1)),
   pick(w) { const k = Object.keys(w); let x = Math.random() * k.reduce((a, i) => a + w[i], 0); for (const i of k) { x -= w[i]; if (x < 0) return i; } return k[k.length - 1]; },
