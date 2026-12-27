@@ -183,5 +183,5 @@ const CloudSave = (() => {
     draw();
   }
   boot();
-  return { panel, sync, meta, usable, RULE };
+  return { panel, sync, meta, usable, RULE, get busy() { return !!(running || leaving); } };
 })();

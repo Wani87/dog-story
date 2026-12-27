@@ -103,6 +103,16 @@ const Game = (() => {
   }
   // 有變動才寫入：放著沒動的舊分頁，不會把別的分頁比較新的進度蓋掉
   function flush() { if (state && !recovery && !committing && JSON.stringify(state) !== last) api.save(); }
+  // 只在玩家選擇更新時確認落盤。沿用平時的存檔路徑，不強制重寫閒置分頁。
+  async function flushForUpdate() {
+    if (!state || recovery || trial || committing) return false;
+    flush();
+    const raw = JSON.stringify(state);
+    if (last !== raw) return false;
+    try { if (localStorage.getItem(C.SAVE_KEY) === raw) return true; } catch { /* 檢查鏡像 */ }
+    const record = db && await idbGet();
+    return record?.raw === raw && !committing && !trial && !recovery && JSON.stringify(state) === raw;
+  }
   function autosave() {
     window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', flush);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
@@ -432,7 +442,7 @@ const Game = (() => {
   const hasDog = () => state.party.length > 0;
 
   const api = {
-    summary, preview, get backupOK(){return backupOK;}, exportCode, importCode, flush, get storageOK() { return storageOK; },
+    summary, preview, get backupOK(){return backupOK;}, exportCode, importCode, flush, flushForUpdate, get storageOK() { return storageOK; },
     prime, get recovery() { return recovery; }, get rescued() { return rescued; }, get importError() { return importError; }, backups, keepCopy, resolveRecovery, onStorageFail: fn => failFns.push(fn),
     count, addItem, activeDog, bonuses, hasDog,
     init, newGame, save, commit, onChange, emit,

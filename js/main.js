@@ -685,6 +685,84 @@
     UI.refresh(s);
   }
 
+  // Pages 以首頁的資源版本為準。下次發布只要照常遞增 ?v=YYYYMMDDa 即可。
+  function watchUpdates() {
+    if (!['wani87.github.io','localhost','127.0.0.1'].includes(location.hostname) || window.self !== window.top) return;
+    const latest = text => {
+      let version = 0;
+      for (const [,day,suffix] of text.matchAll(/\?v=(\d{8})([a-z]{0,3})(?=["'&\s]|$)/g)) {
+        let n = 0;
+        for (const c of suffix) n = n * 26 + c.charCodeAt(0) - 96;
+        version = Math.max(version, Number(day) * 20000 + n);
+      }
+      return version;
+    };
+    const current = latest([...document.querySelectorAll('script[src],link[rel="stylesheet"]')].map(e=>e.src || e.href).join('\n'));
+    if (!current) return;
+    const here = new URL(location.href);
+    if (here.searchParams.has('_farmUpdate')) {
+      here.searchParams.delete('_farmUpdate');
+      history.replaceState(history.state,'',here);
+    }
+    const minute = 60000;
+    let checking = false, pending = 0, snooze = 0, lastCheck = 0, showing = false;
+    const syncing = () => typeof CloudSave !== 'undefined' && CloudSave.busy;
+    const safe = () => !document.hidden && !Busy.is() && !modalOpen() && !Game.recovery && !syncing()
+      && !HomeUI.isOpen && !document.querySelector('.cloud-pick,.ask-box,#secret');
+    async function readVersion() {
+      const url = new URL('index.html',location.href);
+      url.searchParams.set('_check', Math.floor(Date.now()/minute));
+      const controller = new AbortController(), timer = setTimeout(()=>controller.abort(),10000);
+      try {
+        const res = await fetch(url,{cache:'no-store',signal:controller.signal});
+        if (!res.ok) return 0;
+        const html = await res.text();
+        if (!html.includes('<title>四季牧犬物語</title>') || !html.includes('</html>')) return 0;
+        return latest(html);
+      } finally { clearTimeout(timer); }
+    }
+    async function check() {
+      if (checking || showing || document.hidden || Date.now()-lastCheck < 30000) return;
+      checking = true; lastCheck = Date.now();
+      try {
+        const v = await readVersion();
+        if (v) pending = v > current ? v : 0;
+      } catch { /* 斷線時保留遊戲，稍後再檢查 */ }
+      finally { checking = false; }
+      offer();
+    }
+    async function offer() {
+      if (!pending || checking || showing || Date.now()<snooze || !safe()) return;
+      showing = true;
+      Busy.set(true);
+      try {
+        const yes = await UI.choose('遊戲已更新！\n要儲存目前進度並載入新版嗎？',
+          [{label:'儲存並重新整理',value:true}],'稍後提醒（10 分鐘後）');
+        snooze = Date.now() + 10*minute;
+        if (!yes) return;
+        UI.toast('正在確認版本與進度…');
+        if (await readVersion() <= current) throw Error('version');
+        if (syncing() || document.hidden || modalOpen() || HomeUI.isOpen) {
+          snooze = Date.now()+minute;
+          UI.toast('請稍候，遊戲會在操作完成後再提醒。'); return;
+        }
+        if (!await Game.flushForUpdate()) {
+          UI.toast('無法確認存檔，已取消重新整理。請先備份存檔碼。',5000); return;
+        }
+        const url = new URL(location.href);
+        url.searchParams.set('_farmUpdate',pending);
+        location.replace(url);
+      } catch { UI.toast('暫時無法載入新版，請確認網路連線後再試。',4000); }
+      finally { Busy.set(false); showing = false; }
+    }
+    setTimeout(check,15000);
+    setInterval(check,5*minute);
+    setInterval(offer,2000);
+    document.addEventListener('visibilitychange',check);
+    window.addEventListener('online',check);
+    window.addEventListener('pageshow',check);
+  }
+
   function start() {
     Assets.init();
     Art.watchLabels();
@@ -752,6 +830,7 @@
     World.walkTick = (meters, dt) => Walk.step(meters,dt,World.area);
     World.onHunt = (k, id) => { if (HUNT_SAY[k] && DOG_BY_ID[id]) UI.toast(HUNT_SAY[k](DOG_BY_ID[id].name), 3000); };
     Meadow.forest=enterForest;
+    watchUpdates();
     setInterval(()=>{updatePrompt();Meadow.scene(Busy.is()||modalOpen())},120);
     window.addEventListener('keydown', onInteractKey);
     document.getElementById('btn-stage').addEventListener('click', () => stageAction());
