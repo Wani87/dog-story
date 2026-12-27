@@ -685,6 +685,64 @@
     UI.refresh(s);
   }
 
+  function openReleaseHistory() {
+    if (Busy.is() || document.getElementById('release-history')) return;
+    const current = JSON.parse(document.getElementById('farm-release').textContent);
+    const releases = [current,...(current.history || [])];
+    const categories = {added:'新增',changed:'調整',fixed:'修正'};
+    function add(parent,type,text) {
+      const el=document.createElement(type);
+      if (text) el.textContent=text;
+      parent.append(el);
+      return el;
+    }
+    const dialog=add(document.body,'dialog');
+    dialog.id='release-history';
+    dialog.setAttribute('aria-labelledby','history-heading');
+    const head=add(dialog,'header'), name=add(head,'div');
+    add(name,'h2','更新紀錄').id='history-heading';
+    add(name,'span','目前版本 v'+current.version);
+    const close=add(head,'button','✕');
+    close.setAttribute('aria-label','關閉更新紀錄');
+    close.onclick=()=>dialog.close();
+    const filters=add(dialog,'nav'), list=add(dialog,'section');
+    filters.setAttribute('aria-label','篩選更新類別');
+    list.setAttribute('aria-label','歷次版本');
+    function show(key) {
+      for (const b of filters.children) b.setAttribute('aria-pressed',String(b.dataset.filter===key));
+      list.replaceChildren();
+      let first=true;
+      for (const item of releases) {
+        const kinds=Object.keys(categories).filter(k=>(!key || key===k) && item[k]?.length);
+        if (!kinds.length) continue;
+        const entry=add(list,'details'), summary=add(entry,'summary');
+        entry.open=first; first=false;
+        const info=add(summary,'div');
+        add(info,'small',[item.date,item.version && 'v'+item.version].filter(Boolean).join('  ·  '));
+        add(info,'strong',item.title || '版本更新');
+        for (const k of kinds) for (const line of item[k]) {
+          const row=add(entry,'p');
+          add(row,'b',categories[k]).className=k;
+          add(row,'span',line);
+        }
+      }
+      if(first) add(list,'p','這個類別目前沒有紀錄。');
+      list.scrollTop=0;
+    }
+    for(const [key,label] of Object.entries({'':'全部',...categories})) {
+      const b=add(filters,'button',label);
+      b.dataset.filter=key; b.onclick=()=>show(key);
+    }
+    show('');
+    dialog.addEventListener('keydown',e=>e.stopPropagation());
+    dialog.addEventListener('close',()=>{
+      dialog.remove(); Busy.set(false);
+      document.getElementById(document.body.classList.contains('touch')?'dock-more':'fn-btn')?.focus({preventScroll:true});
+    },{once:true});
+    dialog.showModal();
+    Busy.set(true);
+  }
+
   // Pages 以首頁的資源版本為準。下次發布只要照常遞增 ?v=YYYYMMDDa 即可。
   function watchUpdates() {
     if (!['wani87.github.io','localhost','127.0.0.1'].includes(location.hostname) || window.self !== window.top) return;
@@ -716,7 +774,7 @@
       let notes = {};
       try { const data = JSON.parse(raw); if (label && data?.version===label) notes=data; } catch {}
       const lines = key => Array.isArray(notes[key]) ? notes[key].filter(t=>typeof t==='string' && t.trim()).slice(0,8) : [];
-      return {version,label,added:lines('added'),fixed:lines('fixed')};
+      return {version,label,added:lines('added'),changed:lines('changed'),fixed:lines('fixed')};
     }
     if (refreshed) pending = release(current,document.getElementById('farm-release')?.textContent,assets);
     async function readVersion() {
@@ -765,7 +823,7 @@
       add(summary,'strong',installed?'已更新至新版':'有新版本可用');
       add(summary,'span','v'+pending.label);
       const body=add(details,'div');
-      for (const [label,list] of [['新增',pending.added],['修正',pending.fixed]]) {
+      for (const [label,list] of [['新增',pending.added],['調整',pending.changed],['修正',pending.fixed]]) {
         for (const text of list) {
           const row=add(body,'p');
           add(row,'b',label);add(row,'span',text);
@@ -898,6 +956,7 @@
       Busy.set(false);
       UI.toast('已幫你脫困！如果還是不對，請用' + Meadow.path('save') + ' 複製存檔碼後重新整理頁面', 4000);
     });
+    document.getElementById('btn-history').addEventListener('click',openReleaseHistory);
     document.getElementById('btn-save').addEventListener('click', () => { if (!Busy.is()) SaveUI.open(); });
     document.getElementById('btn-data').addEventListener('click', () => { if (!Busy.is()) GameData.openPanel(); });
     document.getElementById('btn-layout').addEventListener('click', () => { if (!Busy.is()) Layout.openPanel(); });

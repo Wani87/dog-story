@@ -927,3 +927,32 @@ body.touch .dex-bar .dex-tabs{gap:2px}
   #farm-update details>div { max-height:13vh }
   #farm-update button { min-height:34px }
 }
+
+/* 更新紀錄：固定版號與篩選列，只捲動紀錄。 */
+#release-history {
+  width:min(530px,94vw); max-height:86vh; max-height:86dvh; padding:0;
+  color:#503720; background:#fff8e9; border:2px solid #956036; border-radius:20px;
+  box-shadow:0 12px 45px #311d1355; font-size:15px; text-align:left;
+}
+#release-history[open]{display:flex;flex-direction:column}
+#release-history::backdrop{background:#28190680}
+#release-history header{display:flex;align-items:center;justify-content:space-between;padding:15px 18px 10px}
+#release-history h2{margin:0 0 3px;font-size:21px}
+#release-history header span{color:#406337;font-size:14px;font-weight:700}
+#release-history button{border:0;border-radius:12px;min-height:44px;min-width:44px;color:inherit;background:#f2e6cf;font-weight:700}
+#release-history nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 14px 12px;border-bottom:1px solid #e8d4b2}
+#release-history [aria-pressed=true]{background:#416839;color:#fff}
+#release-history section{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:4px 14px 14px}
+#release-history details{margin-top:9px;border:1px solid #e4cfad;border-radius:13px;background:#fffdf6}
+#release-history details[open]{padding-bottom:5px;border-color:#b89154}
+#release-history summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;padding:11px 14px}
+#release-history summary::-webkit-details-marker{display:none}
+#release-history summary::after{content:"＋";font-size:18px;color:#835629}
+#release-history details[open] summary::after{content:"−"}
+#release-history small{display:block;font-size:13px;color:#785739;margin-bottom:3px}
+#release-history p{display:flex;gap:8px;align-items:baseline;margin:0 12px 9px;line-height:1.55}
+#release-history b{flex:none;padding:1px 6px;border-radius:7px;background:#e0edd2;color:#35532d;font-size:13px}
+#release-history b.fixed{background:#fbe0cc;color:#823c1f}
+#release-history b.changed{background:#dfebf1;color:#305370}
+.readable #release-history{font-size:18px}
+@media(max-height:470px){#release-history{max-height:95dvh}#release-history header{padding:5px 14px}#release-history nav{padding-bottom:5px}}
