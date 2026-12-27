@@ -15,7 +15,7 @@ const WILD = {
   DIG_FOREST: 0.5,                                  // 出現在山林的比例，其餘在莊園
   DIG_LOOT: { wood: 28, ore: 22, seed: 20, feed: 15, none: 15 },      // 挖到什麼（比重）
   DIG_TIER: [65, 27, 8],                            // 木材、礦石的普通／稀有／傳說比重
-  DIG_SEEDS: [['tomato', 'corn'], ['pumpkin', 'season'], ['starberry']],      // 種子由普通到稀有；season＝當季限定的那一種
+  DIG_SEEDS: [['tomato', 'corn'], ['pumpkin', 'season'], ['starberry']],      // 種子由普通到稀有；season＝當季限定的隨便一種
   DIG_SEED_TIER: [50, 30, 20],                      // 種子的普通／稀有／傳說比重
   DIG_AMOUNT: [[1, 3], [1, 2], [1, 1]],             // 各稀有度一次挖到幾個
   HUNT: { EVERY: 3, NEAR: [20, 10, 4, 1.5], KEEN: 1.5, HELP: 60, LEAD: 7 },      // 小狗尋寶：隔幾天一次、離寶物多近會有反應、「敏銳」隊長的距離倍數、走幾秒還找不到就帶路、一次帶多遠
@@ -44,7 +44,7 @@ const Wild = {
     const k = 'forage_' + it.id; s.inventory[k] = (s.inventory[k] || 0) + 1; return k;
   },
   // 從清單挑一種種子；'season' 換成當季限定的作物
-  seedOf(s, list) { list = [].concat(list); const c = list[Math.floor(Math.random() * list.length)]; return c !== 'season' ? c : Object.keys(CROPS).find(k => CROPS[k].season === this.season(s)) || list[0]; },
+  seedOf(s, list) { list = [].concat(list); const c = list[Math.floor(Math.random() * list.length)]; if (c !== 'season') return c; const L = Object.keys(CROPS).filter(k => CROPS[k].season === this.season(s)); return L[Math.floor(Math.random() * L.length)] || list[0]; },
   // ---------- 小狗尋寶：地上沒有標記，跟著隊長的反應找。沒找到就一直留著，找到之後隔 EVERY 天再來 ----------
   // 每天早上呼叫；時間到了就在莊園或山林藏一個（位置由 World.syncWild 找空地）
   hunt(s) {

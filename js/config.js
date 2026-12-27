@@ -43,6 +43,9 @@ const LIGHT_KEYS = [
 // grow：成熟需要的成長點數（沒照顧每晚 +1，照顧過 +2）。season：0 春 1 夏 2 秋 3 冬，只有那一季買得到、種得下去（已經種下的會繼續長）；沒寫＝全年
 // 特色：times／regrow＝種一次收幾次、收完再長幾點；boost＝旁邊（上下左右）的其他作物每晚多長幾點；
 //       fatten＝成熟後不收，每晚每塊多 1 個，最多多幾個；noBug＝不會有蟲害。tip 是給玩家看的說明
+//       feed＝餵小狗的信賴度（沒寫用 DOG_RULES.FEED_CROP）；enrich＝收完那塊田變肥，下一種作物（不含同樣會養地的）第一晚多長幾點；
+//       hardy＝沒照顧也和照顧過長得一樣快
+//       save：2＝2026-12-27 新增的作物。種下去時存檔版本會改成 2，舊程式看不懂就不會寫壞它（見 state.js 的 SAVE_VERSION）
 const CROPS = {
   tomato:  { name: '番茄', emoji: '🍅', color: '#e0392b', price: 14, grow: 2 },
   corn:    { name: '玉米', emoji: '🌽', color: '#f2c230', price: 20, grow: 3 },
@@ -51,6 +54,10 @@ const CROPS = {
   sunflower:   { name: '向日葵', emoji: '🌻', color: '#f5b921', price: 24, grow: 4, season: 1, boost: 1, tip: '旁邊的作物會長得更快' },
   sweetpotato: { name: '地瓜',   emoji: '🍠', color: '#a8385a', price: 20, grow: 4, season: 2, fatten: 4, tip: '熟了先不收，會越長越多' },
   radish:      { name: '白蘿蔔', emoji: '🥬', color: '#f1efe2', price: 15, grow: 2, season: 3, noBug: true, tip: '不怕蟲害' },
+  pea: { name:'豌豆', emoji:'🫛', color:'#90bd49', price:13, grow:2, season:0, enrich:1, save:2, tip:'長得快，收完田會變肥，下一種作物長得更快' },
+  watermelon: { name:'西瓜', emoji:'🍉', color:'#569a46', price:32, grow:6, season:1, save:2, tip:'長得慢但賣價高，種在向日葵旁能快一點' },
+  carrot: { name:'胡蘿蔔', emoji:'🥕', color:'#ef8536', price:18, grow:3, season:2, feed:9, save:2, tip:'小狗最愛吃，餵牠時信賴度加得比較多' },
+  cabbage: { name:'冬甘藍', emoji:'🥬', color:'#93be80', price:20, grow:5, season:3, hardy:true, noBug:true, save:2, tip:'不用照顧也長得一樣快，也不怕蟲害' },
   starberry:   { name: '星莓',   emoji: '🫐', color: '#3c62c9', price: 90, grow: 6, tip: '種子買不到，要靠小狗挖掘、巡山或散步奇遇才找得到' }
 };
 const FARM = {

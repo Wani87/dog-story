@@ -15,6 +15,7 @@ const Art = (() => {
   // 美術拆成 js/art/*.js（見 tools/split_art.py）：core＝開場的莊園、forest、village，小狗每隻一個檔。
   // 用 <script> 載入，雙擊 index.html（file://）和網頁版都能用。
   const M = typeof ART_MANIFEST === 'undefined' ? null : ART_MANIFEST;
+  if (M && !M.parts.core.some(([name])=>name==='promise_crops')) M.parts.core.push(['promise_crops',295]);
   const used = [];                       // 已套用美術的 sheet 名稱
   const files = {};                      // 檔名 -> Promise
   const partP = {}, dogP = {}, dogOK = {};
@@ -25,7 +26,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "secret1": "20261226i", "spirit1": "20261226j", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227i", "secret1": "20261226i", "spirit1": "20261226j", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);

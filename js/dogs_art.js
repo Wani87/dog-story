@@ -27,7 +27,7 @@
   add('pomeranian_xmas',   '聖誕博美',       3, 'farm',   { farm: 0.3 }, 'christmas-pomeranian');
   add('schnauzer_earmuff', '耳罩迷你雪納瑞', 3, 'fish',   { fishBox: 0.1, fishRarity: 0.08 }, 'earmuff-miniature-schnauzer');
   add('dachshund_plaid',   '格紋臘腸犬',     3, 'patrol', { patrol: 0.36 }, 'plaid-dachshund');
-  // 傳說小狗（美術新增）。線索會由村莊 NPC 聊天透露，遇見機率比照其他傳說犬
+  // 傳說小狗（美術新增）。線索用山產或完成委託向村民換，遇見機率比照其他傳說犬
   const addL = (id, name, season, trigger, stats, art, clue) => DOGS.push({ id, name, season, trigger, legend: true, acc: '', c: P, stats, art, clue });
   addL('unicorn_crystal',  '水晶獨角獸犬', 3, 'fish',   { fishRarity: 0.28, fishBox: 0.1 }, 'crystal-unicorn-puppy', '冬天結冰的瀑布潭邊，有人看到水晶般的光芒一閃而過…');
   addL('clockwork_astral', '星軌發條犬',   1, 'patrol', { patrol: 0.7 }, 'astral-clockwork-puppy', '夏夜的山頂，傳來齒輪轉動般的細微聲響…');

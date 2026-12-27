@@ -49,7 +49,8 @@ const Game = (() => {
   // 主存檔讀不出來時不會自動蓋掉：recovery 不是 null 期間 save() 一律不寫入，等玩家在還原畫面選擇。
   // SAVE_VERSION：這支程式看得懂的存檔版本。只加選填欄位不用加；舊程式讀了會出錯或弄丟東西的改動才加 1。遇到更新的版本一律不寫入（recovery.newer）。
   // trial：匯入／還原時先試載，成功才寫入；rescued：這次開啟時有一份存檔讀不出來，已改用另一份。
-  const SAVE_VERSION = 1;
+  // 2（2026-12-27）：種過新作物的存檔才會變成 2（farming.js 的 plant），沒種過的維持 1，換回舊版也能玩。
+  const SAVE_VERSION = 2;
   let storageOK = true, last = '', bakDay = '', recovery = null, trial = false, rescued = null, importError = '';
   let backupOK=true;
   const BAKS = ['_bak', '_bak2', '_bak3'], failFns = [];
@@ -106,7 +107,7 @@ const Game = (() => {
   function hydrate(data) {
     const prev = state;
     if (data && Number(data.version) > SAVE_VERSION) throw Object.assign(new Error('這份存檔來自比較新的遊戲版本'), { newer: true });
-    if (!data || (data.version!==undefined && data.version!==1) ||
+    if (!data || (data.version!==undefined && data.version!==1 && data.version!==2) ||
         !Number.isSafeInteger(data.gold) || data.gold<0 ||
         !Number.isInteger(data.year) || data.year<1 ||
         !Number.isInteger(data.month) || data.month<1 || data.month>12 ||
@@ -169,6 +170,7 @@ const Game = (() => {
     if (!Array.isArray(data.party)) state.party = null;
     Dogs.fixParty(state);
     Dogs.presets(state);
+    VillageDays.restore(state);
     for (const k of ['morningOff','eveningOff']) if (state.flags[k]!==true) delete state.flags[k];
     for (const k of ['newsDate','ripeSeen','storySeen']) if(typeof state.flags[k]!=='string'||state.flags[k].length>5000)delete state.flags[k];
     state.grew=Array.isArray(state.grew)?[...new Set(state.grew)].filter(id=>Dogs.owned(state,id)):[];
@@ -182,7 +184,8 @@ const Game = (() => {
     state.dogs.forEach(d => FieldSkill.restore(d));
     WorkSkill.restore(state);
     Pals.restore(state);
-    state.dogs.forEach(d => TwigStory.restore(d));
+    Yearbook.restore(state);
+    state.dogs.forEach(d => {TwigStory.restore(d);PromiseBook.restore(d);});
     if (state.helpers && !Array.isArray(state.helpers)) state.helpers = null;
     if (!state.trail || typeof state.trail !== 'object') state.trail = {};
     if (!data.found && state.dogs.length) { state.found = {}; for (const k in MATERIALS) state.found[k] = 1; state.metSince = [state.year, state.month, state.day]; }      // 更新前的存檔：材料當作都找過；以前沒有記相遇日期，之後的紀念日從這天算
@@ -213,6 +216,8 @@ const Game = (() => {
         hydrate(JSON.parse(c.raw));
         try {
           const key=C.SAVE_KEY+'_comfort';
+          const previous=C.SAVE_KEY+'_promise';
+          if (!localStorage.getItem(previous) && !state.farm.some(t=>['pea','carrot','watermelon','cabbage'].includes(t.crop))) localStorage.setItem(previous,c.raw);
           if (!localStorage.getItem(key)) localStorage.setItem(key,c.raw);
         } catch {backupOK=false;}
         last = JSON.stringify(state); bakDay = `${state.year}-${state.month}-${state.day}`;
@@ -261,11 +266,11 @@ const Game = (() => {
   // 備份清單：[{ key, label, raw }]，讀得出來的才列出
   function backups() {
     const out = [];
-    for (const b of [...BAKS, '_bakhome','_comfort']) {
+    for (const b of [...BAKS, '_bakhome','_comfort','_promise']) {
       try {
         const raw = localStorage.getItem(C.SAVE_KEY + b); if (!raw) continue;
         const d = JSON.parse(raw); if (!d || !Array.isArray(d.farm) || !Array.isArray(d.dogs)) continue;
-        out.push({ key: b, raw, label: `${b === '_comfort' ? '首次更新前　' : b === '_bakhome' ? '升級住宅前　' : ''}第${d.year}年 第${d.month}月${d.day}日（${d.dogs.length} 隻小狗、${d.gold || 0} 金幣）` });
+        out.push({ key: b, raw, label: `${b === '_promise' ? '四季新作物更新前　' : b === '_comfort' ? '首次更新前　' : b === '_bakhome' ? '升級住宅前　' : ''}第${d.year}年 第${d.month}月${d.day}日（${d.dogs.length} 隻小狗、${d.gold || 0} 金幣）` });
       } catch (e) { /* 壞掉的備份不列出 */ }
     }
     return out;

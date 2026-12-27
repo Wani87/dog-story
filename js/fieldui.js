@@ -63,15 +63,15 @@ const FieldUI = (() => {
 
   // 播種。回傳 { 作物: 幾塊 }，一顆都沒種就是 null
   function sow() {
-    const s = Game.s, bonus = Game.bonuses(), got = {}; let n = 0, ending = false, cur = Farming.seeds(s).includes(s.flags.lastSeed) ? s.flags.lastSeed : Farming.seeds(s)[0];      // 先選上次種的，種子用完或不是當季就換第一種
+    const s = Game.s, bonus = Game.bonuses(), got = {}; let n = 0, ending = false, cur = Farming.seeds(s).includes(s.flags.lastSeed) && s.flags.lastSeed!=='starberry' ? s.flags.lastSeed : Farming.seeds(s).find(c=>c!=='starberry') || Farming.seeds(s)[0];      // 先選上次種的，種子用完或不是當季就換第一種
    
     const top = el('div', 'fd-top'), title = el('b'), tip = el('div', 'fd-tip'), chips = el('div', 'fd-chips'), bottom = el('div', 'fd-bottom'), row = el('div', 'fd-row'), autoB = el('button', 'main', ''), endB = el('button', '', '');
     top.append(title, tip); row.append(autoB, endB); bottom.append(chips, row);
     const can = i => !ending && !!cur && s.farm[i] && s.farm[i].state === 'empty' && (s.inventory['seed_' + cur] || 0) > 0;
     const about = c => { const C = CROPS[c], nt = Farming.nights(c, s.tools.hoe); return `${C.name}：每天照顧 ${nt.tended} 晚成熟${C.tip && c !== 'starberry' ? '，' + C.tip : ''}`; };
     const paint = () => {
-      const E = Farming.empty(s).length, S = Farming.seeds(s); if (!S.includes(cur)) cur = S[0];
-      Art.fill(title, `🌱 播種　空地 ${E} 塊`); tip.textContent = cur ? about(cur) + '。手指滑過空地就會種下' : '';
+      const E = Farming.empty(s).length, S = Farming.seeds(s); if (!S.includes(cur)) cur = S.find(c=>c!=='starberry') || S[0];
+      Art.fill(title, Farming.supply(s).text); tip.textContent = (s.inventory.seed_starberry ? '星莓 '+s.inventory.seed_starberry+' 顆另計。' : '') + (cur ? about(cur) + '。手指滑過空地就會種下' : '') + (s.farm.some(t => t.state === 'empty' && t.rich) ? '。深色的是肥田，長得更快' : '');
       chips.innerHTML = ''; S.concat(Farming.idleSeeds(s)).forEach(c => { const ok = S.includes(c), b = el('button', 'fd-seed' + (c === cur ? ' on' : ''), `[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name} ×${s.inventory['seed_' + c]}`); if (!ok) { b.disabled = true; b.appendChild(el('small', '', `${CONFIG.SEASONS[CROPS[c].season]}天才能種`)); } b.onclick = () => { cur = c; paint(); }; chips.appendChild(b); });
       autoB.textContent = cur ? `全部種${CROPS[cur].name}` : '沒有種子了'; autoB.disabled = !cur || !E; endB.textContent = n ? '種好了' : '取消';
     };
@@ -85,7 +85,9 @@ const FieldUI = (() => {
       const finish = async ms => { if (ending) return; ending = true; quit = null; if (ms) await wait(ms); close(); clearTimeout(saveT); Game.save(); res(n ? got : null); };
       quit = () => finish(0);
       endB.onclick = () => finish(0);
-      autoB.onclick = async () => { const c = cur; autoB.disabled = endB.disabled = true; for (const i of Farming.empty(s)) { if (ending || cur !== c || !can(i)) break; put(i); autoB.disabled = endB.disabled = true; await wait(Math.min(110, 1300 / s.farm.length)); } if (!ending) paint(); };
+      autoB.onclick = async () => { const c = cur;
+        if(c==='starberry' && !await SaveUI.ask('星莓種子無法購買，確定要用星莓種滿空田嗎？'))return;
+        autoB.disabled = endB.disabled = true; for (const i of Farming.empty(s)) { if (ending || cur !== c || !can(i)) break; put(i); autoB.disabled = endB.disabled = true; await wait(Math.min(110, 1300 / s.farm.length)); } if (!ending) paint(); };
     });
   }
   return { harvest, sow, abort: () => { if (quit) quit(); } };

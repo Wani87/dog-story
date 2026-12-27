@@ -1,4 +1,4 @@
-// 村莊介面：NPC 選單、聊天、雜貨商、鐵匠
+// 村莊介面：NPC 選單（自動對話、委託、交易）、雜貨商、鐵匠
 const VillageUI = (() => {
   const $ = id => document.getElementById(id);
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
@@ -29,20 +29,6 @@ const VillageUI = (() => {
   }
   const refreshHud = () => { Sound.play('coin'); Game.save(); Game.emit('res'); };
 
-  async function chat(id) {
-    let again = true;
-    while (again) {
-      const r = Village.chat(Game.s, id); if (!r) return;
-      Game.save();
-      const box = el('div', 'v-box');
-      const head = el('div', 'v-head'); head.appendChild(portrait(id)); head.appendChild(el('b', '', NPCS[id].name)); box.appendChild(head);
-      box.appendChild(el('div', 'v-bubble', r.text));
-      if (r.clue) box.appendChild(el('div', 'v-clue', r.isNew ? '📖 新線索已記錄到「🐾 圖鑑」！' : '📖（這條線索你已經知道了）'));
-      const v = await ask(box, [{ label: `再聊聊（今天還有 ${Village.chatLeft(Game.s, id)} 次）`, value: 'again', disabled: !Village.chatLeft(Game.s, id) }, { label: '返回', value: 'back', cls: 'cancel' }]);
-      again = v === 'again';
-    }
-  }
-
   // ---------- 用山產換傳奇小狗消息（每位村民都可以，消息種類依各自的專長） ----------
   async function clueTrade(id) {
     for (let told = null; ;) {
@@ -69,9 +55,32 @@ const VillageUI = (() => {
       const buy = el('div', 'v-list');
       const items = [];
       const C = k => k.startsWith('seed_') && CROPS[k.slice(5)] || {};      // 當季限定的種子只在那一季上架
-      (SH.buy || []).filter(b => C(b.key).season === undefined || C(b.key).season === Wild.season(s)).forEach(b => { const inf = Village.itemInfo(b.key); items.push({ note: C(b.key).season === undefined ? '' : `${CONFIG.SEASONS[C(b.key).season]}天限定・${C(b.key).tip}`, key: b.key, label: `${I(inf.code, inf.emoji)} ${inf.name}`, price: b.price, own: s.inventory[b.key] || 0 }); });
+      (SH.buy || []).filter(b => C(b.key).season === undefined || C(b.key).season === Wild.season(s)).forEach(b => { const inf = Village.itemInfo(b.key); items.push({ note: C(b.key).season === undefined ? C(b.key).tip || '' : `${CONFIG.SEASONS[C(b.key).season]}天限定・${C(b.key).tip}`, key: b.key, label: `${I(inf.code, inf.emoji)} ${inf.name}`, price: b.price, own: s.inventory[b.key] || 0 }); });
       if (!items.length) buy.appendChild(el('div', 'sub', '這裡沒有販售商品'));
       const btns = [];
+      const seeds=items.filter(it=>it.key.startsWith('seed_') && it.key!=='seed_starberry' && it.price>0);
+      if(seeds.length){
+        const supply=Farming.supply(s), refill=el('div','refill'), select=el('select');
+        select.setAttribute('aria-label','補貨品種');
+        seeds.forEach(it=>select.add(new Option(Village.itemInfo(it.key).name+' · '+it.price,it.key)));
+        const detail=el('small'), button=el('button','ok','補足空田');
+        function quote(){
+          const it=seeds[select.selectedIndex], gap=Farming.supply(s).gap;
+          const n=Math.min(gap,Math.floor(s.gold/it.price)), total=n*it.price;
+          detail.textContent=`買 ${n} 顆，共 ${total} 金幣，剩 ${s.gold-total} 金幣`+(gap>n?`，仍缺 ${gap-n} 顆`:'');
+          button.disabled=!n;
+          return {it,n};
+        }
+        select.onchange=quote;quote();
+        button.onclick=async()=>{
+          const {it,n}=quote();
+          if(!n||s!==Game.s||!box.isConnected||!await SaveUI.ask(Village.itemInfo(it.key).name+' · '+detail.textContent+'，確定購買？')||s!==Game.s||!box.isConnected)return;
+          if(Village.buy(s,it.key,n,it.price)){button.disabled=true;Game.save();refreshHud();box.dispatchEvent(new Event('redo'));}
+        };
+        refill.append(el('b','',supply.text),el('small','',`星莓保留 ${s.inventory.seed_starberry||0} 顆，過季種子另計`));
+        if(supply.gap)refill.append(select,button,detail);
+        box.append(refill);
+      }
       items.forEach(it => {
         const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${it.label}　🪙${it.price}　持有 ${it.own}` + (it.note ? `<small class="v-note">${it.note}</small>` : '')));
         [1, 5].forEach(n => {
@@ -201,7 +210,7 @@ const VillageUI = (() => {
       t.append(el('b', '', NPCS[q.npc].name), el('div', '', Requests.ask(q)), el('div', 'req-need', (ok ? '✔ ' : '') + Requests.need(s, q)), el('div', 'req-gift', '回禮：' + Requests.reward(q)));
       row.append(t, el('span', 'req-left', Requests.left(s, q) > 1 ? `還有 ${Requests.left(s, q)} 天` : '今天為止')); box.appendChild(row);
     });
-    box.appendChild(el('p', 'hint', '晚上到村莊找村民說話就能交件，不花時間。可以不接，過期也沒關係。' + (R.done ? `目前完成了 ${R.done} 件。` : '')));
+    box.appendChild(el('p', 'hint', '晚上到村莊找村民就能交件，不花時間。完成後，偶爾會聽到傳奇小狗的消息。可以不接，過期也沒關係。' + (R.done ? `目前完成了 ${R.done} 件。` : '')));
     const h = s.hunt && s.hunt.spot, n = s.hunt ? s.hunt.next - Requests.day(s) : 0;
     box.appendChild(el('h4', '', '🐾 小狗尋寶'));
     box.appendChild(el('div', 'sub', !s.party.length ? '有小狗之後，牠會帶你找寶物。' : h ? `${DOG_BY_ID[s.party[0]].name}聞到${h.a === 'forest' ? '山林' : '莊園'}裡有寶物。帶牠走走看：歪頭、低頭聞、叫出聲，越激動就越近。不急，找到之前都會在。` : n > 0 ? `再過 ${n} 天，牠會聞到新的寶物。` : '明天早上，牠會聞到新的寶物。'));
@@ -217,33 +226,43 @@ const VillageUI = (() => {
   async function deliver(id, q) {
     const s = Game.s, r = Requests.deliver(s, q); if (!r) return; refreshHud(); Sound.play(r.dog ? 'heart' : 'win');
     const box = el('div', 'v-box'), head = el('div', 'v-head'); head.appendChild(portrait(id)); head.appendChild(el('b', '', NPCS[id].name)); box.appendChild(head);
-    box.appendChild(el('div', 'v-bubble', REQ_DEFS[id].thanks + (r.clue ? `\n「${DOG_BY_ID[r.clue].clue}」` : '')));
+    box.appendChild(el('div', 'v-bubble', REQ_DEFS[id].thanks + (r.clue ? `${r.extra ? '\n對了，還有一件事想告訴你…' : ''}\n「${DOG_BY_ID[r.clue].clue}」` : '')));
     let D = null; if (r.dog) { const w = el('div', 'req-dog'); D = Moments.dogNode(r.dog, 'tail'); w.appendChild(D.node); box.appendChild(w); }      // 帶來的小狗開心地轉圈
-    box.appendChild(el('div', 'v-clue', r.clue ? '📖 新線索已記錄到「🐾 圖鑑」！' : '收到 ' + (r.gold ? `🪙${r.gold}` : `${Requests.itemText(r.gift[0])} ×${r.gift[1]}`)));
+    if (r.clue) box.appendChild(el('div', 'v-clue', '📖 新線索已記錄到「🐾 圖鑑」！'));
+    if (r.gold || r.gift) box.appendChild(el('div', 'v-clue', '收到 ' + (r.gold ? `🪙${r.gold}` : `${Requests.itemText(r.gift[0])} ×${r.gift[1]}`)));
     await ask(box, [{ label: '不客氣！', value: 'ok' }]); if (D) D.stop(); UI.refresh(s);
   }
 
   // ---------- NPC 選單 ----------
-  // 回傳 true 表示面板裡已經花了時間。聊天免費；交易/強化進入時花 1 小時。
+  // 打開就自動說一段話，下面是委託、短篇、交易。說話和交件免費；交易/強化進入時花 1 小時。
   async function npc(id) {
+    const say = Village.greet(Game.s, id); Game.save(); if (say.clue) Sound.play('sparkle');
+    const visited=new Set();
     for (;;) {
       const box = el('div', 'v-box');
       const head = el('div', 'v-head'); head.appendChild(portrait(id)); head.appendChild(el('b', '', NPCS[id].name)); box.appendChild(head);
       const st = Story.now(Game.s, id), q = Requests.of(Game.s, id), qok = q && Requests.ready(Game.s, q);
-      box.appendChild(el('div', 'v-bubble', q ? Requests.ask(q) : st ? st.ask : Story.season(Game.s, id) || NPCS[id].greet || (NPCS[id].shop ? '想買點什麼，還是賣點什麼呢？' : NPCS[id].smith ? '要升級工具嗎？' : '有什麼事嗎？')));
+      box.appendChild(el('div', 'v-bubble', say.text));
+      if (say.clue) box.appendChild(el('div', 'v-clue', '📖 新線索已記錄到「🐾 圖鑑」！'));
       const isShop = !!NPCS[id].shop, isSmith = !!NPCS[id].smith;
-      if (q) box.appendChild(el('div', 'req-line', `📜 ${Requests.need(Game.s, q)}　回禮：${Requests.reward(q)}　${Requests.left(Game.s, q) > 1 ? `還有 ${Requests.left(Game.s, q)} 天` : '今天為止'}`));
-      const opts = [{ label: Village.chatLeft(Game.s, id) ? `💬 聊天（免費，今天還有 ${Village.chatLeft(Game.s, id)} 次）` : '💬 今天聊夠了，明天再來', value: 'chat', disabled: !Village.chatLeft(Game.s, id) }];
-      if (q) opts.unshift({ label: qok ? (q.key ? `📜 交給${NPCS[id].name}` : `📜 讓${NPCS[id].name}看看小狗`) : '📜 還沒湊齊', value: 'req', disabled: !qok, cls: 'main' });
-      if (st) { if (!st.ready) box.appendChild(el('div', 'req-line', `[[icon_memory|📖]] ${st.title}：${st.hint}`)); opts.splice(q ? 1 : 0, 0, { label: `[[icon_memory|📖]] ${st.title}`, value: 'story', disabled: !st.ready }); }
+      if (q) box.appendChild(el('div', 'req-line', `📜 委託：${Requests.ask(q)}\n${Requests.need(Game.s, q)}　回禮：${Requests.reward(q)}　${Requests.left(Game.s, q) > 1 ? `還有 ${Requests.left(Game.s, q)} 天` : '今天為止'}`));
+      const opts = [];
+      if (q) opts.push({ label: qok ? (q.key ? `📜 交給${NPCS[id].name}` : `📜 讓${NPCS[id].name}看看小狗`) : '📜 還沒湊齊', value: 'req', disabled: !qok, cls: 'main' });
+      if (st) { box.appendChild(el('div', 'req-line', `[[icon_memory|📖]] ${st.title}：${st.ask}${st.ready ? '' : `\n${st.hint}`}`)); opts.splice(q ? 1 : 0, 0, { label: `[[icon_memory|📖]] ${st.title}`, value: 'story', disabled: !st.ready }); }
       opts.push({ label: '📖 用山產換傳奇小狗消息', value: 'clue' });
       if (isShop) opts.push({ label: '🛒 交易（-1 小時）', value: 'trade', disabled: !Game.canSpend() });
+      if(id==='farmer')opts.push(...VillageDays.options(Game.s).filter(o=>!visited.has(o.value)));
       if (id === 'lumberjack') opts.push({ label: '家具圖紙', value: 'plans' });
       if (isSmith) opts.push({ label: '🔨 強化工具（-1 小時）', value: 'smith', disabled: !Game.canSpend() });
       opts.push({ label: '返回', value: 'back', cls: 'cancel' });
       const v = await ask(box, opts);
       if (v === 'back') { close(); return; }
-      if (v === 'chat') await chat(id);
+      if(id==='farmer'&&VillageDays.events.some(e=>e.id===v)){
+        close();const before=Game.s.villageDays?.[v];
+        await VillageDays.visit(v);
+        if(before!==Game.s.villageDays?.[v])visited.add(v);
+        continue;
+      }
       if (v === 'story') await story(id);
       if (v === 'req') await deliver(id, q);
       if (v === 'clue') await clueTrade(id);
@@ -257,5 +276,5 @@ const VillageUI = (() => {
     }
   }
 
-  return { npc, requests, close };
+  return { npc, requests, grocer, close };
 })();

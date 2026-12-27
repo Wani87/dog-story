@@ -5,12 +5,13 @@ const REQ = {
   MAX: 3, KEEP: 3, NEW: 0.7,      // 同時幾件、留幾天、每天早上多一件的機率
   FORAGE_GOLD: 78,                // 雜貨商收山產，一份多少金幣（山產不能直接賣）
   MULT: 1.3,                      // 可以賣錢的東西，照售價的幾倍收
+  CLUE: 0.05,                     // 完成一件委託時，額外聽到傳奇小狗消息的機率（村長用消息當回禮的那種不算）。改完跑 dev_tools/pace.js
   TRUST: 50                       // 訓練師想看的信賴度
 };
 // 每位村民要什麼：make(s) 回傳委託內容，現在做不到的（沒有小狗、消息都聽過了）回傳 null。line 裡 {物}、{n}、{季} 會自動換掉
 const REQ_DEFS = {
   farmer:     { line: ['今天想煮一大鍋湯，可以幫我帶 {n} 個{物}嗎？', '孫子說好久沒吃到{物}了，{n} 個就夠。'], thanks: '哎呀，長得真好！這些收下，路上小心喔。',
-    make: s => Requests.pay(Requests.any(Object.keys(CROPS).filter(c => SHOP.seeds[c] && Requests.fits(s, CROPS[c].season))), 'crop_', 3, 6) },
+    make: s => Requests.pay(Requests.any(Object.keys(CROPS).filter(c => SHOP.seeds[c] && (!['pea','watermelon','carrot','cabbage'].includes(c) || s.inventory['crop_'+c]>=6) && Requests.fits(s, CROPS[c].season))), 'crop_', 3, 6) },
   fisher:     { line: ['我的魚簍還是空的…能不能分我 {n} 條{物}？', '老朋友要來作客，想請他吃{物}，{n} 條就好。'], thanks: '喔！這條的精神真好。你的手藝比我年輕時強。',
     make: s => Requests.pay(Requests.any(FISH.filter(f => f.rarity < 2 && Requests.fits(s, f.season)).map(f => f.id)), 'fish_', 1, 2) },
   merchant:   { line: ['鎮上的餐館在找山裡的{物}，幫我湊 {n} 份好嗎？'], thanks: '太好了，趕得上今晚的馬車！', make: s => s.dogs.length && Requests.daysLeft(s) >= REQ.KEEP ? { key: Wild.seasonForage(Wild.season(s)), n: 2, gold: REQ.FORAGE_GOLD * 2 } : null },
@@ -53,7 +54,7 @@ const Requests = {
   ready(s, q) { return q.key ? (s.inventory[q.key] || 0) >= q.n : !!this.dogFor(s, q); },
   readyCount(s) { return this.ensure(s).list.filter(q => this.ready(s, q)).length; },
   left(s, q) { return q.until - this.day(s) + 1; },
-  // 交件：回傳 { gold, gift, clue 傳說犬 id, dog 帶來的小狗 }，還沒湊齊就是 null
+  // 交件：回傳 { gold, gift, clue 傳說犬 id, extra＝消息是額外聽到的, dog 帶來的小狗 }，還沒湊齊就是 null
   deliver(s, q) {
     const R = this.ensure(s), i = R.list.indexOf(q); if (i < 0 || !this.ready(s, q)) return null;
     const out = { dog: q.key ? null : this.dogFor(s, q) };
@@ -61,6 +62,7 @@ const Requests = {
     if (q.gold) { s.gold += q.gold; out.gold = q.gold; }
     let gift = q.gift;
     if (q.clue) { const L = Wild.freshClues(s, q.npc); if (L.length) { const d = this.any(L); Dogs.addHint(s, d.id); out.clue = d.id; } else gift = ['treat', 1]; }      // 這幾天剛好都聽過了，就改送零食
+    if (!q.clue && Math.random() < REQ.CLUE) { const L = Wild.freshClues(s, q.npc); if (L.length) { out.clue = this.any(L).id; out.extra = true; Dogs.addHint(s, out.clue); } }
     if (gift) { s.inventory[gift[0]] = (s.inventory[gift[0]] || 0) + gift[1]; out.gift = gift; }
     R.list.splice(i, 1); R.done = (R.done || 0) + 1; return out;
   },

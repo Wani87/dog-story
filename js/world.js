@@ -871,6 +871,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (!parts) return;
     const dog = Game.s && Dogs.owned(Game.s,TwigStory.id);
     const story = dog && TwigStory.status(dog);
+    parts.root.position.z=F.z-1.35+(dog?.after?.route===1?F.tile*1.5:0);
     parts.root.visible = !!story && (story.done > 0 || story.stage >= 4);
     parts.short.visible = story?.done === 3;
     parts.stone.visible = story?.decor === 1;
@@ -2015,7 +2016,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     heroDist: p => Math.hypot(actors.hero.root.position.x - p.x, actors.hero.root.position.z - p.z),
     homeDist: p => Math.hypot(p.x - L.doghouse.x, p.z - L.doghouse.z),
     list: () => Object.keys(dogActors).filter(id => !partyIds.includes(id) && !dogActors[id].guardian).map(id => dogActors[id]),
-    posts: () => [SPOTS.home, SPOTS.gate, SPOTS.sign, SPOTS.doghouse], fieldEdge: () => SPOTS.farm, field: () => ({ x: F.x, z: F.z }),
+    posts: () => [SPOTS.home, SPOTS.gate, SPOTS.sign, SPOTS.doghouse], fieldEdge: id => id===TwigStory.id && Dogs.owned(Game.s,id)?.after?.end && field.twigs ? field.twigs.root.position : SPOTS.farm, field: () => ({ x: F.x, z: F.z }),
     bowl: () => farmBowl, ball: () => farmBall, bench: () => decoState.bench ? BENCH : null,
     // 挖土：地上留一塊翻過的土，30 秒後慢慢消失；clod＝飛出去的小土塊。都用現有的泥土貼花
     dirt(x, z) {
@@ -2279,6 +2280,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const wet = t.state !== 'empty';
       sp.visible = wet;
       setTileColor(i, wet ? 0x5e3d24 : 0x7a5232);
+      if (!wet && t.rich) farmTiles[i].material.color.set(farmTiles[i].material.map ? 0xa87848 : 0x5a3a1c);      // 豌豆留下的肥田，顏色深一點
       bugSprites[i].visible = t.state === 'sown' && !!t.bug;
       if (t.state === 'empty') return;
       const st = Farming.stage(t);

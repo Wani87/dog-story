@@ -453,7 +453,7 @@ body.touch .v-box.wide { width: min(520px, calc(94vw - 30px)); }      /* 手機�
 /* 村民委託（villageui.js 的 requests） */
 .req-card { display: flex; align-items: flex-start; gap: 10px; background: #fff; border-radius: 12px; padding: 10px 12px; margin: 8px 0; position: relative; line-height: 1.5; } .req-card.can { background: #e4f4d6; }
 .req-card .npc-face { width: 52px; height: 52px; flex: none; } .req-t { flex: 1; min-width: 0; font-size: 14px; } .req-t b { font-size: 15px; } .req-need { font-weight: 700; color: #7a5232; margin-top: 3px; } .req-card.can .req-need { color: #3c7a2a; } .req-gift { color: #6a553a; }
-.req-left { position: absolute; top: 10px; right: 12px; font-size: 12px; color: #8a7352; } .req-line { background: #f6ebcf; border-radius: 10px; padding: 6px 10px; font-size: 13px; color: #6a553a; margin: 6px 0; } .req-dog { text-align: center; } .req-dog canvas { position: static; width: 150px; height: 150px; }
+.req-left { position: absolute; top: 10px; right: 12px; font-size: 12px; color: #8a7352; } .req-line { white-space: pre-line; background: #f6ebcf; border-radius: 10px; padding: 6px 10px; font-size: 13px; color: #6a553a; margin: 6px 0; } .req-dog { text-align: center; } .req-dog canvas { position: static; width: 150px; height: 150px; }
 #btn-req.on { background: #cfe8bb; } .v-row button.main { background: #ffb84d; }
 
 /* 魚的游法、釣魚犬提醒（minigame.js） */
@@ -665,3 +665,12 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 .team-line small{flex:1 1 100%;line-height:1.6}
 .team-line{padding:8px;border-bottom:1px solid #dec79e}
 #toast.show.skippable{pointer-events:auto;cursor:pointer;white-space:pre-line;line-height:1.55;max-height:42vh;overflow:auto}
+.refill{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#f6e8cb;border-radius:14px;padding:12px;margin-bottom:10px;color:#583922}
+.refill small,.refill b{flex-basis:100%}.refill select{flex:1;min-width:0;font:inherit;padding:8px;border-radius:10px;background:#fffaf0}
+.after-pages{display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-radius:12px;background:#e6efd4}.after-pages b{flex-basis:100%}.after-pages button:disabled{opacity:.55}
+.yearbook{margin:12px 0;padding:12px;border-radius:14px;background:#f5e8ce;color:#613f25}
+.yearbook summary{font-weight:700;cursor:pointer;padding:6px}.yearbook select{font:inherit;padding:8px;background:#fffaf0;color:inherit;border-radius:10px;margin:6px 0}
+.yearbook>div{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));max-height:48vh;overflow:auto}
+.yearbook button,.home-memory{border:0;border-radius:10px;background:#fffaf0;color:#573920;font:inherit;font-weight:600;text-align:left;padding:10px}
+.yearbook small{display:block;color:#837158;margin-top:4px}#home-panel .home-memory{max-width:100%;padding:6px 12px;background:#fff0c9}
+#twig-story section>img{width:88px;height:88px}

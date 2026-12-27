@@ -1,9 +1,10 @@
 // 秘境只保存神龕進度與實得物品。離開即結束本次探索。
 const Secret = (() => {
+  const CHANCE = .05;      // 釣魚、巡山後找到秘境的機率（2026-12-27 使用者指定，原本 1%）
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function discover(place, cast, random = Math.random) {
     const s = Game.s, id = s.party[0];
-    if (!id || random() >= .01) return;
+    if (!id || random() >= CHANCE) return;
     const pool = place === 'pool', name = DOG_BY_ID[id].name;
     const follow = await World.scoutDog(() => UI.choose(name + (pool ?
       '聽見石壁後的水聲，鑽進了垂藤！' : '嗅了嗅斷碑，沿著獸徑跑遠了！'),
@@ -137,5 +138,5 @@ const Secret = (() => {
       });
     } finally { root.remove(); }
   }
-  return {discover};
+  return {discover, CHANCE};
 })();

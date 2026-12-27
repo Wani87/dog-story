@@ -257,7 +257,7 @@ const Dogs = {
     s.activeDogId = s.party[0] || id;
     return d;
   },
-  // 情報（Step 4 的 NPC 聊天會呼叫）：記錄小狗線索（傳奇犬、一般犬都用 s.hints）
+  // 情報（村民對話、山產、委託會呼叫）：記錄小狗線索（傳奇犬、一般犬都用 s.hints）
   addHint(s, id) { s.hints[id] = true; },
 
   // ---------- 值日 ----------
@@ -339,7 +339,7 @@ const Dogs = {
     if (inv.treat) o.push({ key: 'treat', label: '🦴 高級狗零食', n: inv.treat, gain: DOG_RULES.TREAT_GAIN, ignoreCap: true });
     if (inv.feed) o.push({ key: 'feed', label: '[[item_feed|🥣]] 寵物飼料', n: inv.feed, gain: DOG_RULES.FEED_PET });
     for (const k in FORAGE) if (inv['forage_' + k]) { const same = DOG_BY_ID[dogId].season === FORAGE[k].season; o.push({ key: 'forage_' + k, label: `[[forage_${k}|${FORAGE[k].emoji}]] ${FORAGE[k].name}${same ? '（牠的季節）' : ''}`, n: inv['forage_' + k], gain: Wild.feedGain(dogId, k) }); }
-    for (const k in CROPS) if (inv['crop_' + k]) o.push({ key: 'crop_' + k, label: `[[crop_${k}|${CROPS[k].emoji}]] ${CROPS[k].name}`, n: inv['crop_' + k], gain: DOG_RULES.FEED_CROP });
+    for (const k in CROPS) if (inv['crop_' + k]) o.push({ key: 'crop_' + k, label: `[[crop_${k}|${CROPS[k].emoji}]] ${CROPS[k].name}`, n: inv['crop_' + k], gain: CROPS[k].feed || DOG_RULES.FEED_CROP });
     FISH.forEach(f => { if (inv['fish_' + f.id]) o.push({ key: 'fish_' + f.id, label: `[[fish_${f.id}|${f.emoji}]] ${f.name}`, n: inv['fish_' + f.id], gain: DOG_RULES.FEED_FISH }); });
     return o;
   }

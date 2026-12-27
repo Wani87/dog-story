@@ -85,8 +85,8 @@ const FieldSkill = {
     const t = s.farm[i];
     if (t.bug) return 0;
     const boost = Farming.boost(s, i), factor = TOOLS.hoe.growth[s.tools.hoe - 1];
-    const ripe = growth => t.growth + (growth + boost) * factor >= Farming.need(t.crop);
-    return !ripe(FARM.NORMAL_GROWTH) && ripe(FARM.FARMED_GROWTH) ? 1 : 2;
+    const ripe = growth => t.growth + (t.rich || 0) + (growth + boost) * factor >= Farming.need(t.crop);
+    return !CROPS[t.crop].hardy && !ripe(FARM.NORMAL_GROWTH) && ripe(FARM.FARMED_GROWTH) ? 1 : 2;
   },
   preview(s, skill) {
     const list = Farming.tendTargets(s, TOOLS.hoe.cap[s.tools.hoe - 1], skill);
@@ -109,6 +109,12 @@ const Farming = {
   // 現在種得下去的種子（背包裡有、而且是當季或全年的）
   seeds(s) { return Object.keys(CROPS).filter(c => (s.inventory['seed_' + c] || 0) > 0 && this.inSeason(s, c)); },
   // 不是當季、先留著的種子
+  supply(s) {
+    const empty=this.empty(s).length;
+    const stock=this.seeds(s).reduce((n,c)=>n+(c==='starberry'?0:s.inventory['seed_'+c]),0);
+    const gap=Math.max(0,empty-stock);
+    return {empty,stock,gap,text:`空田 ${empty} 塊 · 可播 ${stock} 顆 · 還差 ${gap} 顆`};
+  },
   idleSeeds(s) { return Object.keys(CROPS).filter(c => (s.inventory['seed_' + c] || 0) > 0 && !this.inSeason(s, c)); },
 
   // 在第 i 塊種一顆；種不了（不是空地、沒種子、不是當季）回傳 false
@@ -116,7 +122,10 @@ const Farming = {
     if (!s.farm[i] || s.farm[i].state !== 'empty' || (s.inventory['seed_' + crop] || 0) <= 0 || !this.inSeason(s, crop)) return false;
     s.inventory['seed_' + crop]--;
     if (SHOP.seeds[crop] && Math.random() < bonus.saveSeed) s.inventory['seed_' + crop]++;
+    const rich = s.farm[i].rich;
     s.farm[i] = { state: 'sown', crop, growth: 0, bug: false, farmed: false };
+    if (rich && !CROPS[crop].enrich) s.farm[i].rich = rich;           // 豌豆留下的肥田：第一晚用掉，連種豌豆沒有加成
+    if (CROPS[crop].save > (s.version || 1)) s.version = CROPS[crop].save;
     return true;
   },
   // 播種：把空地種滿（受種子數量限制），回傳種了幾塊
@@ -135,7 +144,7 @@ const Farming = {
   // 本次務農實際處理的田：受農具等級限制，優先處理還沒照顧過的
   tendTargets(s, cap, skill = FieldSkill.info(s)) {
     const all = this.sown(s);
-    const todo = all.filter(i => !s.farm[i].farmed);
+    const todo = all.filter(i => !s.farm[i].farmed).sort((a, b) => !!CROPS[s.farm[a].crop].hardy - !!CROPS[s.farm[b].crop].hardy);      // 冬甘藍不照顧也沒關係，排最後
     if (skill?.active && !skill.scout && todo.length > cap) {
       todo.sort((a,b) => FieldSkill.priority(s,a) - FieldSkill.priority(s,b));
     }
@@ -148,7 +157,7 @@ const Farming = {
   // 值日小狗的早晨：各自照顧幾塊田（澆水＋捉蟲，等於玩家務農一次），有蟲害的先顧。睡覺換日後呼叫一次
   // 結果留在 s.help = { day, by: [[小狗id, 塊數, 捉到幾隻蟲]], left: 還沒照顧的塊數 }，給早上的提示和田邊的動作用
   help(s, preview = false) {
-    const todo = this.sown(s).filter(i => !s.farm[i].farmed).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
+    const todo = this.sown(s).filter(i => !s.farm[i].farmed && !CROPS[s.farm[i].crop].hardy).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
     for (const id of Dogs.helpers(s)) {
       const list = todo.splice(0, Dogs.helpPlots(s, id)); if (!list.length) break;
       if (!preview) Dogs.together(s, id);
@@ -170,6 +179,7 @@ const Farming = {
     n += extra; s.inventory['crop_' + c] = (s.inventory['crop_' + c] || 0) + n;
     const again = C.times > 1 && (t.cut || 0) + 1 < C.times;      // 草莓：收完留在田裡再長
     s.farm[i] = again ? { state: 'sown', crop: c, growth: this.need(c) - C.regrow, bug: false, farmed: false, cut: (t.cut || 0) + 1 } : { state: 'empty' };
+    if (C.enrich && !again) s.farm[i].rich = C.enrich;
     return { crop: c, n, again };
   },
   // 一次收全部：回傳 { crop: 數量 }。list 沒給就是所有成熟的
@@ -183,7 +193,7 @@ const Farming = {
   // 幾晚成熟：tended = 每天照顧，idle = 完全沒照顧（不算蟲害）
   nights(crop, hoeLv = 1) {
     const g = TOOLS.hoe.growth[hoeLv - 1], n = v => Math.ceil(this.need(crop) / (v * g) - 1e-9);
-    return { tended: n(FARM.FARMED_GROWTH), idle: n(FARM.NORMAL_GROWTH) };
+    return { tended: n(FARM.FARMED_GROWTH), idle: n(CROPS[crop].hardy ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) };
   },
   // 睡覺時結算成長
   nightly(s, preview = false) {
@@ -195,7 +205,8 @@ const Farming = {
       if (!preview && !t.farmed && !t.bug && !CROPS[t.crop].noBug && Math.random() < FARM.BUG_CHANCE * (1 - bonus.pest)) t.bug = true;
       const early = !preview && !t.cut && !t.firstNight && !t.growth && !t.bug && Math.random() < bonus.grow;
       t.firstNight = true;
-      if (!t.bug) t.growth += (early ? 2 : 1) * ((t.farmed ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
+      if (!t.bug) t.growth += (early ? 2 : 1) * ((t.farmed || CROPS[t.crop].hardy ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
+      if (!t.bug && t.rich) { t.growth += t.rich; delete t.rich; }
       t.farmed = false;
       if (t.growth >= this.need(t.crop)) t.state = 'ready';
     });

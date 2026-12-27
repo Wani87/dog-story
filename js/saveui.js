@@ -3,12 +3,23 @@ const SaveUI = (() => {
   const $ = id => document.getElementById(id);
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
   function close() { $('panel').classList.add('hidden'); }
+  // 遊戲內的確認視窗。claude.ai 的內嵌框架會擋掉瀏覽器的 confirm()，所以不能用它
+  function ask(text) {
+    return new Promise(res => {
+      const ov = el('div', 'ask-box'); ov.style.cssText = 'position:fixed;inset:0;z-index:70;background:rgba(10,12,30,.6);display:flex;align-items:center;justify-content:center;padding:16px';
+      const box = el('div', 'v-box'); box.style.cssText = 'background:#fff8e8;color:#4a3524;border-radius:18px;padding:20px 24px;max-width:360px;white-space:pre-line';
+      box.appendChild(el('div', '', text));
+      const end = v => { ov.remove(); res(v); };
+      const yes = el('button', 'ok', '確定'), no = el('button', 'cp', '取消'); yes.onclick = () => end(true); no.onclick = () => end(false);
+      box.appendChild(no); box.appendChild(yes); ov.appendChild(box); document.body.appendChild(ov);
+    });
+  }
   const why = text => Game.importError === 'newer' ? '這份存檔來自比較新的遊戲版本，請重新整理頁面後再試。' : text;
-  function approve(code,msg){
+  async function approve(code,msg){
     const summary=Game.preview(code);
     if(!summary){msg.textContent=why('存檔碼無效，進度沒有變動。');return false;}
     msg.textContent='匯入預覽 · '+summary;
-    return confirm('匯入預覽\n'+summary+'\n確定取代目前進度？');
+    return ask('匯入預覽\n'+summary+'\n確定取代目前進度？');
   }
   function saved(text){
     UI.toast(!Game.storageOK ? '已讀入，但儲存失敗。請立即匯出存檔碼。' :
@@ -32,9 +43,9 @@ const SaveUI = (() => {
     const inp = el('textarea', 'code'); inp.rows = 3; inp.placeholder = '把存檔碼貼在這裡'; box.appendChild(inp);
     const load = el('button', 'cp', '載入');
     const msg = el('div', 'sub', '');
-    load.onclick = () => {
+    load.onclick = async () => {
       if (!inp.value.trim()) { msg.textContent = '請先貼上存檔碼'; return; }
-      if(!approve(inp.value,msg))return; if (Game.importCode(inp.value)) { World.teleportHeroHome(); close(); saved('已載入並儲存進度'); }
+      const code=inp.value; if(!await approve(code,msg))return; if (Game.importCode(code)) { World.teleportHeroHome(); close(); saved('已載入並儲存進度'); }
       else msg.textContent = why('存檔碼不正確，請確認有完整複製。') + '目前的進度沒有變動。';
     };
     box.appendChild(load); box.appendChild(msg);
@@ -43,7 +54,7 @@ const SaveUI = (() => {
     if (!baks.length) box.appendChild(el('div', 'sub', '還沒有備份。每過一天會自動留下前一天的進度。'));
     baks.forEach(b => {
       const row = el('div', 'sub', b.label + ' '), btn = el('button', 'cp', '還原這份');
-      btn.onclick = () => { if (!confirm('用這份備份取代目前的進度？目前進度會消失。')) return; if (Game.importCode(btoa(unescape(encodeURIComponent(b.raw))))) { World.teleportHeroHome(); close(); saved('已還原備份'); } else msg.textContent = why('這份備份無法使用。') + '目前的進度沒有變動。'; };
+      btn.onclick = async () => { if (!await ask('用這份備份取代目前的進度？目前進度會消失。')) return; if (Game.importCode(btoa(unescape(encodeURIComponent(b.raw))))) { World.teleportHeroHome(); close(); saved('已還原備份'); } else msg.textContent = why('這份備份無法使用。') + '目前的進度沒有變動。'; };
       row.appendChild(btn); box.appendChild(row);
     });
     const dl = el('button', 'cp', '下載存檔檔案');
@@ -79,10 +90,10 @@ const SaveUI = (() => {
     }
     box.appendChild(el('h4', '', '貼上存檔碼'));
     const inp = el('textarea', 'code'); inp.rows = 2; inp.placeholder = '把之前備份的存檔碼貼在這裡'; box.appendChild(inp);
-    const ld = el('button', 'cp', '載入存檔碼'); ld.onclick = () => { if (!inp.value.trim()) { msg.textContent = '請先貼上存檔碼'; return; } if(!approve(inp.value,msg))return; if (Game.importCode(inp.value)) { ov.remove(); World.teleportHeroHome(); saved('已載入並儲存進度'); } else msg.textContent = why('存檔碼不正確。'); };
+    const ld = el('button', 'cp', '載入存檔碼'); ld.onclick = async () => { if (!inp.value.trim()) { msg.textContent = '請先貼上存檔碼'; return; } const code=inp.value; if(!await approve(code,msg))return; if (Game.importCode(code)) { ov.remove(); World.teleportHeroHome(); saved('已載入並儲存進度'); } else msg.textContent = why('存檔碼不正確。'); };
     box.appendChild(ld); box.appendChild(msg);
     box.appendChild(el('h4', '', '放棄舊進度'));
-    const nw = el('button', 'cp', '重新開始新遊戲'); nw.onclick = () => { if (confirm('確定放棄舊進度重新開始？')) done(null); }; box.appendChild(nw);
+    const nw = el('button', 'cp', '重新開始新遊戲'); nw.onclick = async () => { if (await ask('確定放棄舊進度重新開始？')) done(null); }; box.appendChild(nw);
     document.body.appendChild(ov);
   }
   // 存檔寫入失敗：顯示提示並在 💾 按鈕加警示
@@ -92,5 +103,5 @@ const SaveUI = (() => {
       UI.toast('⚠️ 無法自動存檔！請到「功能」→ 💾 複製存檔碼或下載存檔檔案，避免進度遺失', 7000);
     });
   }
-  return { open, recover, watch };
+  return { open, recover, watch, ask };
 })();

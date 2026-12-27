@@ -125,6 +125,7 @@ const TwigStory = (() => {
         const note=document.createElement('small'); note.textContent=label;
         b.append(note); b.disabled=locked; wrap.append(b);
       });
+      PromiseBook.shelf(wrap,d,fill);
       const settings=document.createElement('div'); wrap.append(settings);
       function set(key,value) { (d.twig ||= {})[key]=value; Game.save(); World.syncTwigs(); fill(); }
       if(done) settings.append(button(tale?'改為'+tale.options[0][1-decor]:decor?'改繫布條':'改放白石',()=>set('decor',1-decor)));
@@ -135,18 +136,20 @@ const TwigStory = (() => {
         Game.s.flags.muteDogStories=!Game.s.flags.muteDogStories; Game.save(); fill();
       }));
     }
-    fill();
+      fill();
   }
   function invite(box,skill) {
     const d=skill.dog, {done,available}=status(d);
-    if (Game.s.flags.muteDogStories || !available || d.twig?.mute || d.twig?.invited>=done+1) return false;
+    const n=PromiseBook.next(d);
+    if(Game.s.flags.muteDogStories||d.twig?.mute)return false;
+    if(n===null?(!available||d.twig?.invited>=done+1):d.afterNotice===n+1)return false;
     const today=Wild.dayKey(Game.s);
     if (Game.s.flags.twigNotice===today || Game.s.flags.majorMoment===today) return;
-    (d.twig ||= {}).invited=done+1;
+    if(n===null)(d.twig ||= {}).invited=done+1;else d.afterNotice=n+1;
     Game.s.flags.twigNotice=today;
     Game.save();
     const names=DogTales.info(d.id)?.titles || titles;
-    const b=button(DOG_BY_ID[d.id].name+'在等你 · '+names[done],()=>{if(!Busy.is())read(done,null,d.id);});
+    const b=button(DOG_BY_ID[d.id].name+'在等你 · '+(n===null?names[done]:PromiseBook.tales[d.id].titles[n]),()=>{if(!Busy.is())n===null?read(done,null,d.id):PromiseBook.read(d,n);});
     b.className='twig-invite'; box.append(b); return true;
   }
   return {id,restore,status,read,shelf,invite};

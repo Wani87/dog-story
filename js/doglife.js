@@ -145,7 +145,7 @@ const DogLife = (() => {
       if (Math.random() < 0.6) yield* bark(a);
     } },
     field: { name: '看農田', w: 0.7, trait: ['diligent', 'greedy'], use: ['walk', 'lie'], *run(a) {
-      const s = W.fieldEdge();
+      const s = W.fieldEdge(a.dogId);
       if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 1.6), 2.2, 25))) return;
       face(a, W.field()); yield* act(a, R(2, 3.5), sitting);
       const dog = a.dogId === TwigStory.id && Dogs.owned(Game.s,a.dogId);
@@ -234,7 +234,7 @@ const DogLife = (() => {
     const say = (ch, y) => pop(a, ch, y, 0.5); let sniffed = false;
     yield* ready(a, ['walk', 'sniff', 'dig', 'lie']);
     for (let i = 0; i < 2; i++) {
-      const s = W.fieldEdge(); if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 2.2), 3.2, 25))) break;
+      const s = W.fieldEdge(a.dogId); if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 2.2), 3.2, 25))) break;
       face(a, W.field()); say(i ? '🐛' : '💧', 1.7);
       if (!sniffed) { sniffed = true; emo(a, 'fx_sniff'); }
       yield* act(a, R(1.6, 2.4), t => ({ p: 'sniff', f: swap(t, 3), alt: { f: WALK } }));
@@ -267,7 +267,7 @@ const DogLife = (() => {
     *harvest(a) {
       const greedy = a.trait === 'greedy', work = a.trait === 'diligent' || a.trait === 'keen'; emo(a, greedy ? 'fx_hungry' : work ? 'fx_curious' : 'fx_happy', 2);
       if (!greedy && !work) { a.bounce = 0.9; yield* act(a, 1, wagging); yield* follow(a, 4.6, 2); face(a, W.hero()); yield* act(a, 2, t => ({ f: SIT, ...wagging(t) })); return; }
-      const s = W.fieldEdge(); if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 1.8), 3.4, 14))) return; face(a, W.field());
+      const s = W.fieldEdge(a.dogId); if (!(yield* go(a, W.spot(s.x, s.z, 0.2, 1.8), 3.4, 14))) return; face(a, W.field());
       if (greedy) { emo(a, 'fx_sniff', 2); yield* act(a, 2.6, t => ({ p: 'sniff', f: swap(t, 2.6), alt: { f: WALK, rot: -0.06 * a.facing } })); emo(a, 'fx_hungry', 1.8); yield* act(a, 1.8, tilt); }
       else { yield* act(a, 1.4, STAND); yield* act(a, 2, t => ({ p: 'look', f: 0, alt: sitting(t) })); flip(a); yield* act(a, 1.4, sitting); emo(a, 'fx_happy'); yield* act(a, 1.4, tilt); }
     },
@@ -311,11 +311,14 @@ const DogLife = (() => {
     const near = W.heroDist(P(a)) < 3.2, L = loves(a.dogId), H = W.hour(), pal = !near && friends(a, mate(a)); let sum = 0;
     const tale=DogTales.info(a.dogId), owned=tale && Dogs.owned(Game.s,a.dogId);
     const story=owned && TwigStory.status(owned);
+    const after=Dogs.owned(Game.s,a.dogId)?.after;
+    const favorite=after?.end&&PromiseBook.tales[a.dogId]?.actions[after.route];
     const opts = Object.entries(ACTS).map(([k, A]) => {
       if(A.onlyPals && (!pal || k==='welcome' || (k==='sunset' && H<16)))return null;
       if (near && !A.near || a.last === k || a.last2 === k || A.can && !A.can(a)) return null;
       let w = A.w * (A.trait && A.trait.includes(a.trait) ? 2 : 1) * (L.includes(k) ? 2.2 : 1);
       if (k === 'field' && a.dogId === TwigStory.id && Dogs.growth(Dogs.owned(Game.s,a.dogId) || {}).stage >= 4) w *= 4;
+      if(k===favorite)w*=6;
       if(story && story.stage>=4){
         if(k===tale.act)w*=4;
         if(story.habit!=null && k===tale.mood[3+story.habit])w*=2;

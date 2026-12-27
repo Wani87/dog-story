@@ -29,9 +29,9 @@ const BagUI = (() => {
     if (kind === 'seed') {
       const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
       o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
-      if (c.tip && c.season !== undefined) o.use.push(`特色：${c.tip}`); if (c.season !== undefined) { o.tag = `持有 ${n}・${CONFIG.SEASONS[c.season]}天限定`; o.from.push(`只有${CONFIG.SEASONS[c.season]}天才買得到、種得下去；沒種完可以留到明年`); }
+      if (c.tip && SHOP.seeds[k.slice(5)]) o.use.push(`特色：${c.tip}`); if (c.season !== undefined) { o.tag = `持有 ${n}・${CONFIG.SEASONS[c.season]}天限定`; o.from.push(`只有${CONFIG.SEASONS[c.season]}天才買得到、種得下去；沒種完可以留到明年`); }
       if (!SHOP.seeds[k.slice(5)]) { o.rarity = '珍稀'; o.from.push('買不到。讓小狗在挖掘點挖挖看，或在巡山冒險的深林、山頂和散步奇遇中碰運氣'); }
-    } else if (kind === 'crop') { o.use.push(feed(DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
+    } else if (kind === 'crop') { o.use.push(feed(CROPS[k.slice(5)].feed || DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
     else if (kind === 'fish') {
       const f = FISH.find(f => f.id === k.slice(5)); o.rarity = RARITY[f.rarity].name; o.use.push(feed(DOG_RULES.FEED_FISH));
       o.from.push('白天在森林溪流的瀑布碼頭釣魚'); if (f.season !== undefined) o.from.push(`${CONFIG.SEASONS[f.season]}天限定，其他季節釣不到`); if (f.rarity > 0) o.from.push('越稀有越難遇到：強化釣竿、帶上有尋魚能力的小狗，機會更高');

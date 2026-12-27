@@ -80,8 +80,8 @@ const DogUI = (() => {
       name.onchange=()=>{name.value=team.name=name.value.trim()||team.name;Game.save();};
       const save=el('button','','保存目前隊伍'), use=el('button','','套用');
       save.disabled=!s.party.length;use.disabled=!team.ids.length;
-      save.onclick=()=>{
-        if(team.ids.length&&!confirm('覆蓋「'+team.name+'」的隊伍？'))return;
+      save.onclick=async()=>{
+        if(team.ids.length&&!await SaveUI.ask('覆蓋「'+team.name+'」的隊伍？'))return;
         team.ids=s.party.slice();Game.save();query.teams=true;dex(onChange);
       };
       use.onclick=()=>{
@@ -128,7 +128,7 @@ const DogUI = (() => {
           case 'fav':return d.favorite;
           case 'party':return s.party.includes(id);
           case 'help':return duty.includes(id);
-          case 'story':return TwigStory.status(d).available;
+          case 'story':return TwigStory.status(d).available||PromiseBook.next(d)!==null;
           case 'near':{const {next,days}=Dogs.growth(d);return next && (next.days-days<=1 || next.trust-d.trust<=5);}
           case 'pal':return skill.stage>=3 && Pals.of(s,id).some(p=>p.n>=PALS.NEED);
           default:return true;
@@ -173,7 +173,7 @@ const DogUI = (() => {
         info.append(fav);
         const mb = el('button', 'mem', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(def.id, () => dex(onChange)); info.appendChild(mb);
       } else if (def.legend || s.hints[def.id]) {
-        info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（去村莊問問 NPC）'));
+        info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（用山產或完成委託，向村民打聽）'));
       }
       card.appendChild(info);
       grid.appendChild(card);

@@ -168,6 +168,7 @@ const Moments = (() => {
   function album(box) {
     const s = Game.s, A = s.album || {}, codes = Object.keys(SCENES), n = codes.filter(c => A[c]).length;
     box.appendChild(el('h2', '', `💖 紀念相簿　${n} / ${codes.length}`));
+    Yearbook.album(box);
     box.appendChild(el('h4', 'ttl-cat', '精彩時刻'));
     const grid = el('div', 'al-grid'); box.appendChild(grid);
     codes.forEach(c => {

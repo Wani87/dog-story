@@ -12,12 +12,12 @@ const NPCS = {
   kid:        { name: '愛狗小男孩', hat: '🐶', c: { body: '#78b6ec', skin: '#ffe0bd' }, place: [3.8, 4.8], awning: 0xf0b84a, kind: 'season', pre: ['我跟你說喔！', '嘘，偷偷告訴你：'] }
 };
 const NPC_LINES = {
-  mayor:      ['年輕人，農場經營得還順利嗎？', '每個月的第 15 天，村裡都會舉辦小狗大賽。', '四季更迭，每個季節都有不同的驚喜。', '傳說有四隻稀有的傳奇犬，各在不同的季節現身。', '慶典的規則很簡單：把小狗養好，就有機會贏。'],
-  merchant:   ['歡迎光臨！今天的種子很新鮮喔。', '作物和魚都可以賣給我，價錢公道！', '聽說小狗吃了高級狗零食，會特別開心呢。', '我從外地帶了不少貨，下次也許有新東西。', '種得越多賺得越多，不過別忘了照顧小狗。', '草莓、向日葵、地瓜、白蘿蔔，我每一季只帶當季的種子來。'],
+  mayor:      ['年輕人，農場經營得還順利嗎？', '每個月的第 15 天，村裡都會舉辦小狗大賽。', '四季更迭，每個季節都有不同的驚喜。', '傳說有好幾隻稀有的傳奇犬，各在不同的季節現身。幫村民的忙，也許有人會告訴你消息。', '慶典的規則很簡單：把小狗養好，就有機會贏。'],
+  merchant:   ['歡迎光臨！今天的種子很新鮮喔。', '作物和魚都可以賣給我，價錢公道！', '聽說小狗吃了高級狗零食，會特別開心呢。', '我從外地帶了不少貨，下次也許有新東西。', '種得越多賺得越多，不過別忘了照顧小狗。', '每季都有兩款限定種子。想種西瓜的話，記得夏天來找我！'],
   blacksmith: ['想升級工具？帶足木材和礦物來找我。', '山上的稀有礦物，打出來的東西最耐用。', '好的釣竿能讓魚乖乖留在線上。', '田不夠種？帶木材、礦石和工錢來，我幫你把農田擴大。', '礦脈越深越危險，不過礦也越好。', '叮叮噹噹…今天的火候剛剛好。'],
   trainer:    ['小狗的信賴度越高，能力就越強喔。', '玩球、餵食、撫摸，每天都要陪陪牠們。', '每隻小狗每天能培養的感情有上限，別操之過急。', '每個月的比賽主題不同，先看看哪些小狗擅長。', '不同性格的小狗，反應也不一樣喔。'],
   fisher:     ['釣魚要有耐心，魚兒自然會上鉤。', '瀑布潭的水最清，春天的魚特別多。', '好的釣竿，判定框會寬一點，輕鬆不少。', '有尋魚能力的小狗跟著來的話，魚會更容易遇到稀有的喔。', '我的竹魚簍，今天還是空的…呵呵。'],
-  farmer:     ['四季的花都有不同的香氣呢。', '田裡的作物要常照顧，蟲害才不會找上門。', '來，吃顆草莓！今年的特別甜。', '夏夜的田裡，偶爾會有奇妙的光點。', '向日葵跟著太陽轉，真是可愛。', '向日葵旁邊的菜，總是長得特別快。', '地瓜熟了先別急著挖，多等幾天，一串會變成一大串。', '草莓採完別拔掉，它還會再長。'],
+  farmer:     ['四季的花都有不同的香氣呢。', '田裡的作物要常照顧，蟲害才不會找上門。', '來，吃顆草莓！今年的特別甜。', '夏夜的田裡，偶爾會有奇妙的光點。', '向日葵跟著太陽轉，真是可愛。', '向日葵旁邊的菜，總是長得特別快。', '地瓜熟了先別急著挖，多等幾天，一串會變成一大串。', '草莓採完別拔掉，它還會再長。', '豌豆收完的那塊田最肥，接著種什麼都長得快。', '忙不過來的冬天，就種冬甘藍吧，它自己會長大。', '胡蘿蔔別全賣掉，留幾根給小狗，牠會高興得轉圈圈。', '西瓜急不得，等到最後才最甜。'],
   lumberjack: ['後山的樹木又高又密，要小心別迷路。', '帶小狗去巡山，能找到更多木材和礦石。', '冬天的山裡，風聲特別大。', '我這把斧頭，是爺爺傳下來的。', '深山裡有時候會傳來奇怪的聲音…', '我在山裡撿過一種藍藍的種子，種出來的果子頂端有一顆星星。'],
   kid:        ['我最喜歡小狗了！你有幾隻呀？', '春天的小狗戴著花環，好可愛！', '聽說秋天的小狗毛茸茸的，像楓葉一樣。', '我的布偶小狗叫小白，牠是我的好朋友。', '每個季節都有不同的小狗出現喔！']
 };
@@ -25,11 +25,9 @@ const SEASON_NAME = ['春', '夏', '秋', '冬'];
 const NPC_CLUE_PREFIX = ['對了，我偷偷告訴你…', '你有聽說嗎？', '這是我剛聽來的消息：', '悄悄話：'];
 
 const SHOP = {
-  seeds: { tomato: 12, corn: 15, pumpkin: 28, strawberry: 40, sunflower: 22, sweetpotato: 20, radish: 12 },      // 當季限定的只在那一季上架（CROPS.season）；星莓買不到
+  seeds: { tomato: 12, corn: 15, pumpkin: 28, strawberry: 40, sunflower: 22, sweetpotato: 20, radish: 12, pea: 12, watermelon: 26, carrot: 14, cabbage: 12 },      // 當季限定的只在那一季上架（CROPS.season）；星莓買不到
   treat: 60,            // 高級狗零食
-  CLUE_CHANCE: 0.1,     // 每次聊天聽到傳奇犬情報的機率（每位 NPC 每天最多給一次）
-  WILD_CLUE: 0.2,       // 沒聽到傳奇犬時，聽到這一季一般犬情報的機率（和上面共用每天一次）
-  CHAT_PER_DAY: 2,      // 每位 NPC 每天可以聊幾次
+  WILD_CLUE: 0.2,       // 每天第一次和某位村民說話時，聽到這一季一般犬情報的機率。傳奇犬情報不在這裡，要靠山產（WILD.CLUE_COST）或完成委託（REQ.CLUE）
   SELL_ALL: true
 };
 // 工具等級（鍛造）。cost[lv] = 從 lv 升到 lv+1 的花費：{ gold, items:{ 材料key: 數量 } }
@@ -154,32 +152,14 @@ const Village = {
     s.deco[id] = true;
     return true;
   },
-  // 今天還能和這位村民聊幾次
-  chatLeft(s, npcId) { const c = (s.flags.chats || {})[npcId]; return Math.max(0, SHOP.CHAT_PER_DAY - (c && c.day === this.dayKey(s) ? c.n : 0)); },
-  // 聊天：次數用完回傳 null，否則回傳 { text, clue: dogId|null }。聽到小狗情報會記錄到 s.hints（圖鑑線索欄）
-  chat(s, npcId) {
-    const key = this.dayKey(s), n = NPCS[npcId], left = this.chatLeft(s, npcId);
-    if (!left) return null;
-    s.flags.chats = s.flags.chats || {}; s.flags.chats[npcId] = { day: key, n: SHOP.CHAT_PER_DAY - left + 1 };
-    s.flags.clueDay = s.flags.clueDay || {};
-    const match = d => n.kind === 'any' || n.kind === 'season' || d.trigger === n.kind;     // 專長：釣魚 / 農田 / 巡山
-    const pool = DOGS.filter(d => d.legend && !Dogs.owned(s, d.id) && match(d));
-    if (s.flags.clueDay[npcId] !== key && pool.length && Math.random() < SHOP.CLUE_CHANCE) {
-      const fresh = pool.filter(d => !s.hints[d.id]);
-      const d = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
-      s.flags.clueDay[npcId] = key;
-      const isNew = !s.hints[d.id];
-      Dogs.addHint(s, d.id);
-      const pre = n.pre[Math.floor(Math.random() * n.pre.length)];
-      const extra = n.kind === 'season' ? `${SEASON_NAME[d.season]}天好像會有特別的小狗出現！\n` : '';
-      return { text: `${pre}\n${extra}「${d.clue}」`, clue: d.id, isNew };
+  // 打開村民面板時自動說的話：{ text, clue }。每天第一次見面有機會聽到這一季一般犬的情報（記到 s.hints）；傳奇犬不會在這裡說
+  greet(s, npcId) {
+    const key = this.dayKey(s), n = NPCS[npcId], C = s.flags.chats = s.flags.chats || {}, D = s.flags.clueDay = s.flags.clueDay || {}, first = !C[npcId] || C[npcId].day !== key;
+    C[npcId] = { day: key, n: 1 };
+    if (first && D[npcId] !== key && Math.random() < SHOP.WILD_CLUE) {
+      const near = DOGS.filter(d => !d.legend && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && (n.kind === 'any' || n.kind === 'season' || d.trigger === n.kind));     // 專長：釣魚 / 農田 / 巡山
+      if (near.length) { const d = Requests.any(near); D[npcId] = key; Dogs.addHint(s, d.id); return { text: `${Requests.any(n.pre)}\n${Dogs.clueText(d)}`, clue: d.id }; }
     }
-    const near = DOGS.filter(d => !d.legend && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && match(d));
-    if (s.flags.clueDay[npcId] !== key && near.length && Math.random() < SHOP.WILD_CLUE) {
-      const d = near[Math.floor(Math.random() * near.length)]; s.flags.clueDay[npcId] = key; Dogs.addHint(s, d.id);
-      return { text: `${n.pre[Math.floor(Math.random() * n.pre.length)]}\n${Dogs.clueText(d)}`, clue: d.id, isNew: true };
-    }
-    const lines = NPC_LINES[npcId];
-    return { text: lines[Math.floor(Math.random() * lines.length)], clue: null };
+    return { text: Story.season(s, npcId) || Requests.any(NPC_LINES[npcId].concat(n.greet || [])), clue: null };
   }
 };

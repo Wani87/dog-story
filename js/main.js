@@ -46,6 +46,9 @@
     if (!await goTo(name === 'forest' ? 'gate' : 'sign')) return false;
     await UI.fade(400, 200, 500, () => { World.enterArea(name); setArea(name); });
     if (name === 'forest' && !Game.isNight()) await seasonal('forest');
+    const collie=Dogs.owned(Game.s,'collie_basket');
+    if(name==='forest'&&collie?.after?.end&&Game.s.party.includes(collie.id)&&collie.after.route===1)
+      World.dogEmote(collie.id,'fx_curious');
   }
   // 森林與村莊的美術在背景下載；如果玩家走得比下載快，就在這裡等
   async function readyArea(name) {
@@ -80,6 +83,12 @@
       const rec = FishLog.record(Game.s, fish);
       const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.record('fish',count); Game.addItem(key, count); Sound.play('win');
       World.dogBounce(1.5);
+      const poodle=Dogs.owned(Game.s,'poodle_wreath');
+      if(poodle?.after?.end && Game.s.party.includes(poodle.id)){
+        const pal=Game.s.party.find(id=>id!==poodle.id&&Pals.isPal(Game.s,id,poodle.id));
+        const pos=pal?World.dogPos(pal):World.actors.hero.root.position;
+        World.dogFace(poodle.id,pos.x,pos.z);World.dogEmote(poodle.id,poodle.after.route?'fx_happy':'fx_curious');
+      }
       if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
       else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
       UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}${count === 2 ? " ×2" : ""}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
@@ -181,7 +190,7 @@
       }
     },
     patrolquick: { run: () => ACTIONS.patrol.run(true) },
-    // 前往村莊：免費。聊天免費；交易/強化在 NPC 面板裡進入時才花 1 小時
+    // 前往村莊：免費。和村民說話免費；交易/強化在 NPC 面板裡進入時才花 1 小時
     village: { async run() { if (await travelTo('village') === false) return false; UI.toast('🏘️ 村莊市集：' + (Mobile.on ? '點村民就能對話' : '點擊 NPC 或下方按鈕')); return false; } },
     // 陪伴小狗：開面板不花時間，每次互動才花 1 小時（面板內自行扣時）
     dogcare: { async run(dogId) { if (await travelTo('farm') === false) return false; if (!await goTo('doghouse')) return false; await DogUI.care(dogId); return false; } }
@@ -543,8 +552,8 @@
     if(f.newsDate===date)return;
     f.newsDate=date;
     const ripe=Farming.ready(s).map(i=>i+'-'+s.farm[i].crop);
-    const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&TwigStory.status(d).available);
-    const storyKey=stories.map(d=>d.id+TwigStory.status(d).done).join(',');
+    const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&(TwigStory.status(d).available||PromiseBook.next(d)!==null));
+    const storyKey=stories.map(d=>d.id+(d.after?4:TwigStory.status(d).done)).join(',');
     const priority=[];
     if(ripe.length && ripe.join(',')!==f.ripeSeen)priority.push('有 '+ripe.length+' 塊田可以收成了');
     if(stories.length && storyKey!==f.storySeen)priority.push(DOG_BY_ID[stories[0].id].name+'有新故事可以讀');
@@ -558,7 +567,7 @@
     if (g && DOG_BY_ID[g.dog]) { const it = g.key && Village.itemInfo(g.key); Q.push([g.key ? `🎁 ${DOG_BY_ID[g.dog].name}叼來一份早安禮物：[[${it.code}|${it.emoji}]]${it.name} ×1` : `🎁 ${DOG_BY_ID[g.dog].name}叼來了${SURPRISE.JOKE[g.joke]}`, 4000]); }
     if (an) { const L = an.ids.map(id => DOG_BY_ID[id].name); Q.push([`💖 相遇紀念日！${L.slice(0, 3).join('、')}${L.length > 3 ? `等 ${L.length} 隻` : ''}來到這裡滿一年了，今天工作能力 +5%`, 4400]); World.dogBounce(2); }
     if (Surprise.seasonFirst(s)) { const o = Outfits.current(s), si = Game.seasonIndex(s); Q.push([`${['🌸', '☀️', '🍁', '❄️'][si]} ${SURPRISE.SEASON[si]}${Outfits.ensure(s).sel === 'auto' ? `\n換上了「${o.name}」` : ''}`, 4000]); }
-    if (Surprise.seasonFirst(s)) { const c = Object.keys(CROPS).find(k => CROPS[k].season === Game.seasonIndex(s)); if (c) Q.push([`🛒 ${CONFIG.SEASONS[CROPS[c].season]}天到了！雜貨商開始賣[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}種子：${CROPS[c].tip}`, 4200]); }
+    if (Surprise.seasonFirst(s)) { const L = Object.keys(CROPS).filter(k => CROPS[k].season === Game.seasonIndex(s)); if (L.length) Q.push([`🛒 ${CONFIG.SEASONS[Game.seasonIndex(s)]}天到了！雜貨商開始賣當季種子：${L.map(c => `[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}（${CROPS[c].tip}）`).join('、')}`, 5600]); }
     if (s.flags.newReq && NPCS[s.flags.newReq]) Q.push([`📜 ${NPCS[s.flags.newReq].name}有事想拜託你，晚上到村莊看看（「功能」裡的委託可以看內容）`, 3800]);
     if (s.hunt && s.hunt.spot && s.hunt.day === Wild.dayKey(s)) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
     if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（工作能力 +5%）`, 3200]);
