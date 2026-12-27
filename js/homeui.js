@@ -15,7 +15,7 @@ const HomeUI = (() => {
   const TINT = ['#d9a24a', '#d9809a', '#5f9a86', '#7d8fd0', '#b98ac9', '#c98a5a', '#6aa9c2'];      // 自己排的房間，依序上色
   const TILT = 0.5625, RISE = 0.829, WALL = 3.75;      // 菱形高寬比、垂直高度的縮短比例、牆高（格）
   const DOGS3 = [['小', 'pomeranian_spring'], ['中', 'shiba_sakura'], ['大', 'saintbernard_maple']];
-  const COLOR = { lowtable: '#c98d55', nightstand: '#b98652', lamp: '#e9d9a8', runner: '#4f8f80', desk: '#c98d55', bookcase: '#a9713f', armchair: '#8fa874', wardrobe: '#b98652', sofa: '#8fa874', bed: '#8fb3d9', chair: '#d9a066', table: '#c98d55', mat: '#e58fa6', bowl: '#e3c34f', toybox: '#a58ad6', plant: '#7fbf6a', rug: '#e8b89a' };
+  const COLOR = { lowtable: '#c98d55', nightstand: '#b98652', lamp: '#e9d9a8', runner: '#4f8f80', desk: '#c98d55', bookcase: '#a9713f', armchair: '#8fa874', wardrobe: '#b98652', sofa: '#8fa874', bed: '#8fb3d9', chair: '#d9a066', table: '#c98d55', mat: '#e58fa6', bowl: '#e3c34f', toybox: '#a58ad6', plant: '#7fbf6a', rug: '#e8b89a', basket: '#d9b06a', doll: '#d8a0a0', bench: '#c98d55', screen: '#e6d3ae', showcase: '#a9713f', yarn: '#d9707f', doghouse: '#c98d55', fireplace: '#a89c8e' };
   const SURFACE = { floor: 'home_floor', wall: 'home_wall', door: 'home_door', window: 'home_window', low: 'home_wall_low', cap: 'home_wall_cap', post: 'home_wall_post', post2: 'home_wall_post_r', sill: 'home_door_sill' };      // 後五張是內牆，還沒有圖時用牆圖下半截和木色代替
   // 正式圖在遊戲裡一格菱形寬 160 px；圖的底邊中央往上 pad 是占地範圍的最低點那條線（見美術規格）
   const ART = { CELL: 160, PAD: 0.03 };
@@ -77,7 +77,7 @@ const HomeUI = (() => {
   // 先把正式圖都解好再畫，才不會閃一下占位方塊；載入失敗就用占位方塊
   async function load() {
     if ((ART_MANIFEST.parts || {}).hm) try {
-      await Art.need('hm'); const L = Object.values(SURFACE); for (const k in HOME_ITEMS) L.push(...(HOME_ITEMS[k].dirs > 1 ? ['_l', '_r'] : ['']).map(d => HOME_ITEMS[k].code + d));
+      await Art.need('hm'); const L = Object.values(SURFACE); for (const k in HOME_ITEMS) L.push(...(HOME_ITEMS[k].dirs > 1 ? ['_l', '_r'] : ['']).map(d => HOME_ITEMS[k].code + d), ...(HOME_ITEMS[k].parts || []));
       await Promise.all(L.map(c => { pic(c); return pics[c] && pics[c].decode().catch(() => { /* 這張用占位 */ }); }));
     } catch (e) { /* 用占位方塊 */ }
   }
@@ -151,6 +151,21 @@ const HomeUI = (() => {
     if (f.dirs > 1 && !f.flat) { const P = it.dir % 2 ? [pt(X + w2, Y + d2 / 2 + 0.2, h * 0.5), pt(X + w2, Y + d2 / 2 - 0.2, h * 0.5), pt(X + w2, Y + d2 / 2, h * 0.12)] : [pt(X + w2 / 2 - 0.2, Y + d2, h * 0.5), pt(X + w2 / 2 + 0.2, Y + d2, h * 0.5), pt(X + w2 / 2, Y + d2, h * 0.12)]; poly(P, '#fff', ln, 1); }      // 白色三角形＝正面
     tag(f.name.replace('小狗', ''), ...pt(x + w / 2, y + d / 2, h), w * d === 1 ? 0.25 : 0.32); g.restore();
   }
+  // 疊在家具上的另一張圖（狗屋前層）：和本體同尺寸、同定位
+  function drawOver(it, code) { const im = pic(code); if (!im) return; const g = S.g, [w, d] = HomeGrid.size(it.kind, it.dir), k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k, H = im.naturalHeight * k; g.drawImage(mini(im, W), (pt(it.x, it.y + d)[0] + pt(it.x + w, it.y)[0]) / 2 - W / 2, pt(it.x + w, it.y + d)[1] - H * (1 - ART.PAD), W, H); }
+  // 狗屋：本體 → 在裡面的小狗 → 前層（門洞是透明的）
+  const DEN_IN = 0.14;      // 狗屋外牆從占格往內縮多少，和 dev_tools/home_guides6.py 的樣板一致
+  function drawDen(it) { drawItem(it); const L = S.dogs.filter(d => d.den === it.id); if (!L.length) return; const g = S.g, m = DEN_IN, [w, d] = HomeGrid.size(it.kind, it.dir), [x0, y0, x1, y1] = [it.x + m, it.y + m, it.x + w - m, it.y + d - m], h = HOME_ITEMS[it.kind].h;
+    g.save(); g.beginPath(); [pt(x0, y0, h), pt(x1, y0, h), pt(x1, y0), pt(x1, y1), pt(x0, y1), pt(x0, y1, h)].forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); g.clip(); L.forEach(drawDog); g.restore();      // 身體長的狗，尾巴不會穿出牆外
+    drawOver(it, `${HOME_ITEMS[it.kind].code}_${it.dir % 2 ? 'r' : 'l'}_front`); }
+  // 壁爐的火：秋冬整天、其他季節晚上才點。火底在爐膛口，離地 FIRE.z 格
+  const FIRE = { z: 0.17, w: 0.62, inset: 0 }, winter = () => Wild.season(Game.s) === 3, lit = () => !!S.real && (Wild.season(Game.s) >= 2 || S.real.night());
+  function drawFire(it) {
+    drawItem(it); if (!lit()) return; const g = S.g, [w, d] = HomeGrid.size(it.kind, it.dir), r = it.dir % 2, c = r ? [it.x + w, it.y + d / 2] : [it.x + w / 2, it.y + d], q = pt(...(r ? [c[0] - FIRE.inset, c[1]] : [c[0], c[1] - FIRE.inset]), FIRE.z), t = document.documentElement.classList.contains('quiet') ? 0 : performance.now() / 1000 + it.x, f = 1 + Math.sin(t * 9) * 0.04 + Math.sin(t * 5.3) * 0.05, im = pic('home_fire');
+    const o = pt(c[0] + (r ? 0.7 : 0), c[1] + (r ? 0 : 0.7)), R0 = S.u * 1.7 * (0.96 + f * 0.04); g.save(); g.translate(...o); g.scale(1, TILT); const G = g.createRadialGradient(0, 0, 0, 0, 0, R0); G.addColorStop(0, 'rgba(255,176,82,.36)'); G.addColorStop(1, 'rgba(255,176,82,0)'); g.fillStyle = G; g.beginPath(); g.arc(0, 0, R0, 0, 7); g.fill(); g.restore();      // 地上的暖光
+    const W = FIRE.w * S.u; if (im) { const H = W * im.naturalHeight / im.naturalWidth; g.save(); g.translate(...q); g.scale(2 - f, f); g.drawImage(im, -W / 2, -H, W, H); g.restore(); } else { g.fillStyle = '#ff9a3c'; g.beginPath(); g.ellipse(q[0], q[1] - W * 0.3, W * 0.25, W * 0.34 * f, 0, 0, 7); g.fill(); }
+  }
+  const DRAW = { doghouse: drawDen, fireplace: drawFire }, drawSolid = it => (DRAW[it.kind] || drawItem)(it);
   // 影子、角色。a＝{ x, y 格座標, face 1 右 -1 左 }，腳底中心站在 (x, y)
   function shadow(a, r, dy = -0.08, flat = 0.55) { const g = S.g, [x, y0] = pt(a.x, a.y), y = y0 + dy * S.u; g.fillStyle = 'rgba(60,40,20,.22)'; g.beginPath(); g.ellipse(x, y, r * S.u, r * S.u * flat, 0, 0, 7); g.fill(); }
   function sprite(src, sx, sw, sh, x, y, h, face, o = {}) { const g = S.g, w = h * sw / sh; g.save(); g.translate(x, y - (o.y || 0) * S.u); g.scale(face * (o.sx || 1), o.sy || 1); g.drawImage(src, sx, 0, sw, sh, -w / 2, -h * 0.96, w, h); g.restore(); }
@@ -182,8 +197,8 @@ const HomeUI = (() => {
   }
   // 球：圖和戶外同一顆，離地高度 z
   function drawBall() {
-    const b = S.ball, g = S.g, im = pic('prop_ball') || pic('icon_toy'), [x, y0] = pt(b.x, b.y), y = pt(b.x, b.y, b.z)[1], r = 0.24 * S.u; g.fillStyle = 'rgba(60,40,20,.22)'; g.beginPath(); g.ellipse(x, y0, r * 0.85, r * 0.45, 0, 0, 7); g.fill();
-    g.save(); g.translate(x, y - r * 0.8); g.rotate(b.r); if (im) g.drawImage(im, -r, -r, r * 2, r * 2); else { g.fillStyle = '#e8d34a'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, 7); g.fill(); } g.restore();
+    const b = S.ball, g = S.g, im = b.it ? pic('home_yarn') : pic('prop_ball') || pic('icon_toy'), [x, y0] = pt(b.x, b.y), y = pt(b.x, b.y, b.z)[1], r = (b.it ? 0.28 : 0.24) * S.u; g.fillStyle = 'rgba(60,40,20,.22)'; g.beginPath(); g.ellipse(x, y0, r * 0.85, r * 0.45, 0, 0, 7); g.fill();
+    g.save(); g.translate(x, y - r * 0.8); g.rotate(b.r); if (im && b.it) { const k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k; g.drawImage(im, -W / 2, S.hh + r * 0.8 - W * (1 - ART.PAD), W, W); } else if (im) g.drawImage(im, -r, -r, r * 2, r * 2); else { g.fillStyle = '#e8d34a'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, 7); g.fill(); } g.restore();
   }
   // 睡墊的使用者：前角放小狗的頭像；挑選睡墊時每一張都標出來
   const faces = {};
@@ -203,8 +218,8 @@ const HomeUI = (() => {
   }
   const actorBox = (a, draw) => ({ x0: a.x - 0.25, x1: a.x + 0.25, y0: a.y - 0.25, y1: a.y + 0.25, draw });
   function solids(withActors) {
-    const L = HomeGrid.placed(S.items).filter(i => !HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id) && !(withActors && S.dogs.some(d => d.meal && d.meal.it === i))).map(i => { const [w, d] = HomeGrid.size(i.kind, i.dir); return { x0: i.x, x1: i.x + w, y0: i.y, y1: i.y + d, it: i, draw: () => drawItem(i) }; });
-    if (withActors) { L.push(...partition(S.room)); L.push(actorBox(S.hero, drawHero)); S.dogs.forEach(d => L.push(actorBox(d, () => drawDog(d)))); if (S.ball) L.push({ x0: S.ball.x - 0.12, x1: S.ball.x + 0.12, y0: S.ball.y - 0.12, y1: S.ball.y + 0.12, draw: drawBall }); } return sorted(L);
+    const L = HomeGrid.placed(S.items).filter(i => !HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id) && !(withActors && S.dogs.some(d => d.meal && d.meal.it === i)) && !(withActors && S.ball && S.ball.it === i.id)).map(i => { const [w, d] = HomeGrid.size(i.kind, i.dir); return { x0: i.x, x1: i.x + w, y0: i.y, y1: i.y + d, it: i, draw: () => drawSolid(i) }; });
+    if (withActors) { L.push(...partition(S.room)); L.push(actorBox(S.hero, drawHero)); S.dogs.forEach(d => { if (!d.den) L.push(actorBox(d, () => drawDog(d))); }); if (S.ball) L.push({ x0: S.ball.x - 0.12, x1: S.ball.x + 0.12, y0: S.ball.y - 0.12, y1: S.ball.y + 0.12, draw: drawBall }); } return sorted(L);
   }
   // 地板和牆不會動：畫面位置、大小、模式沒變就用上次畫好的
   function background() {
@@ -273,7 +288,7 @@ const HomeUI = (() => {
   function inWay(a) { if (!a.path || !a.path.length) return null; const [x, y] = a.path[0], i = S.dogs.indexOf(a); return S.dogs.find((d, j) => { if (d === a || d.moving && j > i) return false; const dx = d.x - a.x, dy = d.y - a.y, r = Math.hypot(dx, dy); return r < 0.95 && r > 0.05 && dx * (x - a.x) + dy * (y - a.y) > 0; }) || null; }
   function* slide(x, y, v = 1.4) { const a = cur; a.path = [[x, y]]; a.speed = v; for (;;) { const dt = yield; const end = follow(a, dt); pose('walk', swap(a.t, 4)); if (end) return; } }
   const mid = it => { const [w, d] = HomeGrid.size(it.kind, it.dir); return [it.x + w / 2, it.y + d / 2]; };
-  function nearest(it) { const a = cur, B = solid(); let best = null, n = 1e9; HomeGrid.spots(S.room, S.items, it).forEach(c => { if (taken(a, c)) return; const L = HomeGrid.path(S.room, B, footing(a), c), v = L ? HomeGrid.length(L) : 1e9; if (v < n) { n = v; best = c; } }); return best; }
+  function nearest(it, only) { const a = cur, B = solid(); let best = null, n = 1e9; HomeGrid.spots(S.room, S.items, it).filter(c => !only || only.some(o => o[0] === c[0] && o[1] === c[1])).forEach(c => { if (taken(a, c)) return; const L = HomeGrid.path(S.room, B, footing(a), c), v = L ? HomeGrid.length(L) : 1e9; if (v < n) { n = v; best = c; } }); return best; }
   // 吃東西的站位：由進食圖量出的嘴尖（homeeat.js）倒推腳要踩在哪裡，讓嘴剛好落在飼料上。左右兩邊都試，選走得到、地板夠的
   function mealSpot(it, m) {
     const a = cur, K = ((ART_MANIFEST.poseK || {})[a.id] || {}).eat || 1, H = World.dogActorHeight(a.id) * 1.45 * K * S.u, bite = bowlAt(it, BOWL.bite), B = solid(), Rr = reachable(), own = HomeGrid.key(it.x, it.y); let best = null;
@@ -312,12 +327,13 @@ const HomeUI = (() => {
       if (!mat) { const L = [...reachable()]; say('還沒有睡墊，在屋裡走走'); yield* walk(L[Math.floor(Math.random() * L.length)].split(',').map(Number)); yield* stay(R(1.5, 3), () => { a.pose = null; }); } else yield* stay(1, () => { a.pose = null; });
     }
   }
-  function rethink(a = S.dog, want = null) { if (!a) return; release(a); a.path = null; a.goal = null; a.rest = null; a.meal = null; a.z = 0; a.pose = null; a.doing = null; a.want = want; cur = a; a.brain = a.real ? LIFE.live(a) : mind(); a.brain.next(); }
+  function rethink(a = S.dog, want = null) { if (!a) return; release(a); a.path = null; a.goal = null; a.rest = null; a.meal = null; a.den = null; a.z = 0; a.pose = null; a.doing = null; a.want = want; cur = a; a.brain = a.real ? LIFE.live(a) : mind(); a.brain.next(); }
 
   // ---------- 入住的小狗 ----------
   // 預約：同一張睡墊、同一個碗、同一個玩具箱、球，一次只有一隻能用。S.book：家具編號 → 小狗
   const claim = (k, a) => { const o = S.book.get(k); if (o && o !== a) return false; S.book.set(k, a); return true; };
   function release(a) { S.book.forEach((o, k) => { if (o === a) S.book.delete(k); }); if (S.ball && S.ball.by === a) S.ball = null; }
+  const DEN_MAX = 2.8;      // 站起來高過幾格就鑽不進狗屋
   const tall = a => World.dogActorHeight(a.id) * 1.45, gap = (a, b) => 0.85 + 0.2 * (tall(a) + tall(b));      // 兩隻停下來時至少隔幾格，大狗要遠一點
   const usable = (use, a) => HomeGrid.placed(S.items).filter(i => HOME_ITEMS[i.kind].use === use && (!S.book.has(i.id) || S.book.get(i.id) === a));
   // 找一格可以停的地方。near＝要靠近誰，r0～r1 格；close＝可以靠近別隻狗
@@ -327,10 +343,10 @@ const HomeUI = (() => {
     const roomy = L.filter(c => others(a).every(d => { const g = d.goal || cellOf(d); return Math.hypot(c[0] - g[0], c[1] - g[1]) >= gap(a, d) * (close ? 0.72 : 1); })), P = roomy.length ? roomy : near ? [] : L; return P.length ? P[Math.floor(Math.random() * P.length)] : null;
   }
   // 玩球的直線：從玩具箱附近找，沿途每一格都要空。reach＝狗到球的距離，travel＝球能再滾多遠（單位都是 dir 的步數）
-  function lane(a, it) {
+  function lane(a, it, near = 4.5) {
     const B = solid(), Rr = reachable(), [mx, my] = mid(it), home = HomeGrid.zoneAt(S.room, it.x, it.y), open = (x, y) => HomeGrid.zoneAt(S.room, x, y) === home && HomeGrid.inside(S.room, x, y) && !B.has(HomeGrid.key(x, y)) && !taken(a, [x, y]); let best = null;
     Rr.forEach(k => {
-      const [cx, cy] = k.split(',').map(Number), far = Math.hypot(cx + 0.5 - mx, cy + 0.5 - my); if (far > 4.5 || HomeGrid.zoneAt(S.room, cx, cy) !== home || taken(a, [cx, cy]) || S.room.entry.some(e => e[0] === cx && e[1] === cy)) return;
+      const [cx, cy] = k.split(',').map(Number), far = Math.hypot(cx + 0.5 - mx, cy + 0.5 - my); if (far > near || HomeGrid.zoneAt(S.room, cx, cy) !== home || taken(a, [cx, cy]) || S.room.entry.some(e => e[0] === cx && e[1] === cy)) return;
       for (const [dx, dy] of [[1, -1], [-1, 1], [1, 0], [0, -1], [-1, 0], [0, 1]]) {
         const u = dx && dy ? Math.SQRT2 : Math.SQRT1_2, reach = (tall(a) * 0.36 + 0.16) / u; let n = 0; while (n < 7 && open(cx + dx * (n + 1), cy + dy * (n + 1)) && (!dx || !dy || open(cx + dx * (n + 1), cy + dy * n) && open(cx + dx * n, cy + dy * (n + 1)))) n++;
         const travel = Math.min(n + 0.25 - reach, 3.2 / u); if (travel * u < 1) continue; const v = Math.min(travel * u, 2.6) - far * 0.25 + (dx && dy ? 0.5 : 0) + Math.random() * 0.4; if (!best || v > best.v) best = { v, cell: [cx, cy], x: cx + 0.5, y: cy + 0.5, dir: [dx, dy], reach, travel };
@@ -338,9 +354,21 @@ const HomeUI = (() => {
     });
     return best;
   }
-  function ball(a, x, y, z = 0) { if (x === null) { S.ball = null; return; } const b = S.ball || (S.ball = { x, y, z, r: 0 }); b.r += ((x - b.x) - (y - b.y)) * 2.4; b.x = x; b.y = y; b.z = Math.max(0, z); b.by = a; }
+  // id：是哪一顆毛線球（擺著的那顆先不畫）
+  function ball(a, x, y, z = 0, id = null) { if (x === null) { S.ball = null; return; } const b = S.ball || (S.ball = { x, y, z, r: 0, it: id }); b.r += ((x - b.x) - (y - b.y)) * 2.4; b.x = x; b.y = y; b.z = Math.max(0, z); b.by = a; }
+  // 狗屋的門：正面中間。sill 門檻、bed 趴下的位置、cells 門前可以站的格子、face 頭朝外
+  // 趴下時整隻往後挪一點（隨體型），頭才會剛好在門洞中間
+  function door(it, a) { const [w, d] = HomeGrid.size(it.kind, it.dir), r = it.dir % 2, m = [it.x + w / 2, it.y + d / 2], k = tall(a) * 0.17; return r ? { sill: [it.x + w - 0.05, m[1]], bed: [m[0] + 0.72 - k, m[1] + k], cells: HomeGrid.front(S.room, it), face: 1 } : { sill: [m[0], it.y + d - 0.05], bed: [m[0] + k, m[1] + 0.72 - k], cells: HomeGrid.front(S.room, it), face: -1 }; }
+  // 點著火的壁爐前面，離火一格、沒有別隻狗的位置
+  function hearth(a) {
+    if (!lit()) return null; const B = solid(), Rr = reachable(), L = [];
+    HomeGrid.placed(S.items).filter(i => HOME_ITEMS[i.kind].use === 'warm').forEach(it => { const n = HomeGrid.front(S.room, it), far = n.map(([x, y]) => it.dir % 2 ? [x + 1, y] : [x, y + 1]); if ([...S.book.keys()].filter(k => String(k).startsWith(it.id + '@')).length >= 2) return;
+      [...far, ...n].forEach((c, i) => { const key = it.id + '@' + c, w = i < far.length ? 0 : 1; if (Rr.has(HomeGrid.key(...c)) && !B.has(HomeGrid.key(...n[i % n.length])) && !taken(a, c) && !S.room.entry.some(e => e[0] === c[0] && e[1] === c[1]) && !HomeGrid.isGate(S.room, ...c) && !others(a).some(d => Math.hypot(d.x - c[0] - 0.5, d.y - c[1] - 0.5) < 0.95) && (!S.book.has(key) || S.book.get(key) === a)) L.push({ it, c, key, v: w * 9 + Math.hypot(c[0] - a.x, c[1] - a.y) }); }); });
+    return L.sort((p, q) => p.v - q.v)[0] || null;
+  }
   const LIFE = HomeLife.create({
-    stay, pose, say, walk, slide, claim, release, cell, lane, ball, mid, others, eat: it => eatAt(it), beside: (a, it) => nearest(it), free: usable, nameOf: it => HOME_ITEMS[it.kind].name, hero: () => S.hero,
+    door, hearth, winter, fits: a => tall(a) <= DEN_MAX,
+    stay, pose, say, walk, slide, claim, release, cell, lane, ball, mid, others, eat: it => eatAt(it), beside: (a, it, only) => nearest(it, only), free: usable, nameOf: it => HOME_ITEMS[it.kind].name, hero: () => S.hero,
     emo: (code, sec = 1.7) => { cur.emo = { code, sec, t: cur.t }; }, faceTo: (a, it) => { const [x, y] = mid(it); turn(a, x - a.x, y - a.y); }, facePoint: (a, x, y) => turn(a, x - a.x, y - a.y),
     bedFor: a => { const L = usable('sleep', a), own = L.find(i => i.id === a.bed); return own || L.filter(i => !S.dogs.some(d => d.bed === i.id)).sort((p, q) => Math.hypot(p.x + 1 - a.x, p.y + 1 - a.y) - Math.hypot(q.x + 1 - a.x, q.y + 1 - a.y))[0] || null; },      // 自己的優先，不睡別隻的
     buddy: a => { const L = others(a).filter(d => !d.moving && !d.meal && !d.rest && !(S.ball && S.ball.by === d)), P = L.filter(d => S.real.pals(a.id, d.id)); const d=Dogs.owned(Game.s,a.id); P.sort((x,y)=>Pals.rank(d,y.id)-Pals.rank(d,x.id)); return P[0] || L[Math.floor(a.t / 20) % L.length] || null; }, pals: (a, b) => S.real.pals(a.id, b.id), night: () => S.real.night()

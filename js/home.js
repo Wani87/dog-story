@@ -34,7 +34,17 @@ const HOME_RECIPES = {
   bookcase:   { plan: 1500, items: { wood_common: 25, ore_common: 5 } },
   armchair:   { plan: 1500, items: { wood_rare: 6, ore_common: 3 } },
   wardrobe:   { plan: 1800, items: { wood_common: 28, ore_common: 4 } },
-  sofa:       { plan: 3000, items: { wood_rare: 15, ore_common: 10 } }
+  sofa:       { plan: 3000, items: { wood_rare: 15, ore_common: 10 } },
+  // 第二批 2A：多用稀有木材和礦石，後期才有地方花
+  basket:     { plan: 400,  items: { wood_common: 6, crop_corn: 6 } },
+  doll:       { plan: 500,  items: { wood_rare: 2, crop_corn: 8 } },
+  bench:      { plan: 600,  items: { wood_common: 14 } },
+  screen:     { plan: 1000, items: { wood_rare: 12 } },
+  showcase:   { plan: 1300, items: { wood_rare: 14, ore_rare: 6 } },
+  // 第二批 2B
+  yarn:       { plan: 400,  items: { crop_corn: 8 } },
+  doghouse:   { plan: 1500, items: { wood_rare: 20, ore_common: 6 } },
+  fireplace:  { plan: 2000, items: { ore_common: 8, ore_rare: 15 } }
 };
 const Home = (() => {
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v), def = s => isObj(s.home) && HOMES[s.home.type] || null;
@@ -97,7 +107,8 @@ const Home = (() => {
   // ---- 製作 ----
   const knows = (s, kind) => !!HOME_RECIPES[kind] && !!def(s) && (!!HOME_RECIPES[kind].basic || Array.isArray(s.home.plans) && s.home.plans.includes(kind));
   // 村莊賣的圖紙。買一次就永遠學會；要先有房子，因為記在 state.home.plans
-  const plansFor = () => Object.keys(HOME_RECIPES).filter(k => HOME_RECIPES[k].plan && HOME_ITEMS[k]);
+  const drawn = k => typeof Art === 'undefined' || (HOME_ITEMS[k].dirs > 1 ? ['_l', '_r'] : ['']).every(d => Art.have(HOME_ITEMS[k].code + d)) && (HOME_ITEMS[k].parts || []).every(Art.have);      // 圖都打包進遊戲了才賣，玩家不會看到占位方塊
+  const plansFor = () => Object.keys(HOME_RECIPES).filter(k => HOME_RECIPES[k].plan && HOME_ITEMS[k] && drawn(k));
   // 買圖紙：扣金幣和學會一起寫入。回傳 '' 成功，否則是原因
   async function buyPlan(kind) {
     const s = Game.s, r = HOME_RECIPES[kind]; if (!def(s)) return '要先有自己的房子'; if (!r || !r.plan) return '沒有這張圖紙'; if (knows(s, kind)) return '已經學會了'; if (!(s.gold >= r.plan)) return '金幣不足';

@@ -48,9 +48,10 @@ const DogUI = (() => {
   // ---------- 圖鑑 ----------
   let dexTab = 'dog', dexShown = null;
   let query, owner;
-  function dex(onChange) {
+  function dex(onChange,initial) {
     if (owner !== Game.s) { owner = Game.s; dexTab='dog'; query={text:'',group:'',job:'',sort:'',scroll:0}; }
     const s = Game.s;
+    if(initial)dexTab=initial;
     const box = el('div', 'dex');
     const tabs = el('div', 'dex-tabs');
     [['dog', '🐾 小狗'], ['fish', '🎣 魚類'], ['title', '🏆 稱號'], ['album', '💖 相簿'], ['divine', '神犬']].forEach(([k, t]) => { const b = el('button', dexTab === k ? 'on' : '', t); b.onclick = () => { dexTab = k; dex(onChange); }; tabs.appendChild(b); });
@@ -67,6 +68,7 @@ const DogUI = (() => {
     if (dexTab === 'album') { Moments.album(box); show(); return; }
     if (dexTab === 'fish') { FishDexUI.render(box); show(); return; }
     const head = el('h2', 'dex-head'); head.append(el('span', '', `🐾 小狗圖鑑　${s.dogs.length} / ${DOGS.length}`), el('span', '', `隨行隊伍 ${s.party.length} / ${PARTY.MAX}`)); box.appendChild(head);      // 兩段各自不斷行，手機放不下時整段換行
+    Meadow.hub(box,s,()=>dex(onChange,'dog'));
     const duty = Dogs.helpers(s), dr = el('div', 'dex-duty', `🌾 早上值日 ${duty.length} / ${HELP.SLOTS}${s.helpers ? '' : '（自動挑選）'}`);
     if (s.helpers) { const a = el('button', '', '改回自動挑選'); a.onclick = () => { s.helpers = null; Game.save(); dex(onChange); }; dr.appendChild(a); }
     if (s.dogs.length) box.appendChild(dr);
@@ -175,6 +177,7 @@ const DogUI = (() => {
       } else if (def.legend || s.hints[def.id]) {
         info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（用山產或完成委託，向村民打聽）'));
       }
+      if(!mine&&!def.legend&&!s.hints[def.id])info.append(el('div','clue','探索方向 · '+TRIGGER_NAMES[def.trigger]));
       card.appendChild(info);
       grid.appendChild(card);
     }
@@ -209,7 +212,7 @@ const DogUI = (() => {
     const s = Game.s, d = Dogs.owned(s, id), def = DOG_BY_ID[id]; if (!d) return;
     Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
     const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
-    const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);
+    const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);Meadow.relationship(box,d);
     const tabs=el('div','bk-tabs');
     box.append(tabs);
     const first=box.children.length;
@@ -305,12 +308,12 @@ const DogUI = (() => {
   }
 
   // 摸摸或玩完之後：信賴滿的演出優先，沒有的話偶爾被舔臉、被追著跑（用的就是這一隻狗）
-  async function playful(id, code, p) { if (await Moments.trust(id)) return; const d = Dogs.owned(Game.s, id); if (d && d.trust >= 40 && Fun.take(Game.s, code, p, 2)) { Sound.play('bark'); await Moments.show(code, { dog: id, quiet: true, sub: DOG_BY_ID[id].name }); } }
+  async function playful(id, code, p) { if (await Moments.trust(id)) return; const d = Dogs.owned(Game.s, id); if (d && d.trust >= 40 && Fun.take(Game.s, code, p, 2)) { Sound.play('bark',id); await Moments.show(code, { dog: id, quiet: true, sub: DOG_BY_ID[id].name }); } }
 
   // 摸摸（免費）：規則在 Dogs.pet
   function pat(id, then) {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
-    World.dogJump(id, 1.2); Sound.play('bark'); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
+    World.dogJump(id, 1.2); Sound.play('bark',id); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
     if (!inCare) setTimeout(() => playful(id, 'react_licked', 0.3), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }
@@ -440,7 +443,7 @@ const DogUI = (() => {
           if (own) { img.setPose('belly', 0); wrap._bt = setInterval(() => img.setPose('belly', ++f % 2), 350); }
         };
         if (img.hasPose('belly')) roll(); else img.ready.then(roll);      // 圖還在下載就先坐著，好了再翻
-        hearts(4); Sound.play('bark'); UI.toast('🤚 翻肚子了！好開心～');
+        hearts(4); Sound.play('bark',sel); UI.toast('🤚 翻肚子了！好開心～');
         wrap._bellyEnd = () => { clearInterval(wrap._bt); wrap.classList.remove('belly', 'belly-art'); img.setPose(null, 0); bellyOn = false; };
       }
       function bellyDown() {
@@ -464,7 +467,7 @@ const DogUI = (() => {
         Dogs.together(s, sel);
         Game.save();
         const p = World.dogPos(sel);
-        World.dogJump(sel, 1.6); Sound.play('bark');
+        World.dogJump(sel, 1.6); Sound.play('bark',sel);
         World.pop('💖', p.x, p.z, 1.6, 0.8);
         const up = Math.floor(d.trust / 10) > before;
         UI.toast(`${msg} 信賴度 +${g}` + (up ? '　✨ 能力提升了！' : ''));

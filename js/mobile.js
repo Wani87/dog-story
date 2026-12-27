@@ -4,10 +4,10 @@
 const Mobile = (() => {
   const $ = id => document.getElementById(id), q = new URLSearchParams(location.search).get('mobile');
   const on = q === '1' || (q !== '0' && !!window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
-  const KEEP = ['btn-music', 'btn-sfx', 'btn-quality'];      // 按了之後選單不關（可以連續調）
+  const KEEP = ['btn-music', 'btn-sfx', 'btn-quality','btn-hints','btn-motion','btn-large'];      // 按了之後選單不關（可以連續調）
   const isOpen = () => !$('fn-sheet').classList.contains('hidden');
   function close() { $('fn-sheet').classList.add('hidden'); }
-  function open() { UI.refresh(Game.s); $('fn-sheet').classList.remove('hidden'); $('fn-box').scrollTop = 0; }
+  function open(tab='all') { Orchard.menu(tab); UI.refresh(Game.s); $('fn-sheet').classList.remove('hidden'); $('fn-box').scrollTop = 0; }
 
   function layout() {
     document.body.classList.add('touch');
@@ -16,7 +16,7 @@ const Mobile = (() => {
     const root = document.documentElement, can = document.fullscreenEnabled && root.requestFullscreen;
     $('btn-full').classList.toggle('hidden', !can);
     $('btn-full').addEventListener('click', () => { const p = document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); if (p) p.catch(() => UI.toast('這個瀏覽器不能切換全螢幕')); });
-    document.querySelector('#start-box .keys').innerHTML = '左下<b>搖桿</b>走動，或直接<b>點地面</b>走過去<br>其他按鈕都在右下角的<b>「功能」</b>裡';
+    document.querySelector('#start-box .keys').innerHTML = '左下<b>搖桿</b>走動，或直接<b>點地面</b>走過去<br>從下方<b>行動</b>開始播種';
     document.querySelector('#fish-box p').textContent = '手指在畫面上左右滑，讓木框罩住魚，進度就會累積';
   }
 
@@ -29,7 +29,7 @@ const Mobile = (() => {
       if ((e.target === $('fn-sheet') && from === e.target) || (b && !b.disabled && !KEEP.includes(b.id))) close();
     }, true);
     window.addEventListener('keydown', e => {
-      if (e.repeat || e.defaultPrevented || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (document.querySelector('#meadow[open]') || e.repeat || e.defaultPrevented || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       if (e.code === 'Escape') { if (isOpen()) close(); else if (World.canMove && World.canMove() && $('start-overlay').classList.contains('hidden')) open(); }
       else if (e.code === 'KeyD' && e.ctrlKey && e.altKey) { e.preventDefault(); document.querySelectorAll('#fn-set .dev').forEach(b => b.classList.toggle('hidden')); open(); }      // 開發用按鈕
     });
@@ -73,7 +73,7 @@ const Mobile = (() => {
   function init() {
     menu();
     if (!on) { $('btn-full').remove(); return; }
-    layout(); stick(); gestures();
+    layout(); Orchard.dock(); stick(); gestures();
     World.setTouchScale(loadScale());
   }
   return { on, init, open, close };

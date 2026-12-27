@@ -255,7 +255,11 @@ const DogLife = (() => {
     stop(a); face(a, W.hero()); pop(a, '❕', 1.9, 0.5);
     yield* act(a, 0.9, { p: 'alert', f: 0, alt: { f: WALK } });
     if (Math.random() < 0.5) a.bounce = 0.45;
-    const d = Dogs.owned(Game.s, a.dogId); if (d && d.trust >= 40) emo(a, 'fx_happy');
+    const d = Dogs.owned(Game.s, a.dogId); if (d?.after?.end) {
+        emo(a,'fx_heart',1.4);
+        yield* act(a,0.65,tilt);
+        a.bounce=0.36;
+      } else if (d && d.trust >= 40) emo(a, 'fx_happy');
     yield* act(a, 1.8, tilt);
   }
 
@@ -392,11 +396,24 @@ const DogLife = (() => {
       start(a,'manifest',(function*(){ yield* divineMotion(a,'belly'); yield* divineMotion(a,'manifest'); })());
     } else start(a,pose,divineMotion(a,pose));
   }
+  function* reunion(a,kind){
+    if(kind==='shelter'||kind==='door'){
+      const spot=kind==='shelter'?{x:CONFIG.LAYOUT.doghouse.x+1.5,z:CONFIG.LAYOUT.doghouse.z+1.0}:CONFIG.LAYOUT.home;
+      yield* go(a,spot,3.5,15);
+      face(a,W.hero());emo(a,kind==='shelter'?'fx_sleep':'fx_heart',2);
+      yield* act(a,kind==='shelter'?14:6,t=>kind==='shelter'?sitting(t):{p:'tail',f:swap(t,5),alt:sitting(t)});
+      return;
+    }
+    if(kind==='toy'){emo(a,a.trait==='keen'?'fx_curious':'fx_play',3)}
+    yield* follow(a,a.trait==='keen'?4.3:a.trait==='greedy'?3.1:3.7,5);face(a,W.hero());
+    if(kind==='toy')Sound.play('bark',a.dogId);else emo(a,'fx_heart',2);
+    yield* act(a,3,t=>kind==='toy'?{f:0,...breathe(t,.012)}:{p:'tail',f:swap(t,5),alt:sitting(t)});
+  }
   function tick(a, dt, night) {
     const d = W.heroDist(P(a));
     if (a.nightJob !== night) { if (a.job) end(a); a.nightJob = night; }      // 天黑／天亮
     if (!night) {
-      if (d < 3 && !a.greeted) { a.greeted = true; if (a.doing !== 'manifest' && a.doing !== 'come' && !RESTING.includes(a.doing) && a.doing !== 'react') start(a, 'greet', a.guardian ? divineMotion(a,a.guardian.place==='peak'?'bell':'shake') : greet(a)); }      // 正在躺著休息的就繼續躺，不特地爬起來
+      if (d < 3 && !a.greeted) { a.greeted = true; if (!['toy','visit','shelter','door'].includes(a.doing) && a.doing !== 'manifest' && a.doing !== 'come' && !RESTING.includes(a.doing) && a.doing !== 'react') start(a, 'greet', a.guardian ? divineMotion(a,a.guardian.place==='peak'?'bell':'shake') : greet(a)); }      // 正在躺著休息的就繼續躺，不特地爬起來
       else if (d > 4.5) a.greeted = false;
     }
     prefetch(a);
@@ -412,6 +429,13 @@ const DogLife = (() => {
       return;
     }
     if (!night && W.hour() < 10 && dutyToday(a.dogId) && a.dutyDay !== Game.s.help.day) { a.dutyDay = Game.s.help.day; start(a, 'duty', duty(a)); return; }
+    if(!night&&!a.guardian&&typeof Meadow!=='undefined'){
+      const s=Game.s,day=Wild.dayKey(s),d= Dogs.owned(s,a.dogId);
+      const kind=Meadow.routine(s,d,W.hour(),['雨','雪'].includes(Meadow.weather?.(s)));
+      if(kind&&a.meetDay!==day+kind&&(kind==='door'||kind==='shelter'||(W.heroDist(P(a))<10&&W.list().every(b=>b.doing!=='toy'&&b.doing!=='visit')))){
+        a.meetDay=day+kind;start(a,kind,reunion(a,kind));return;
+      }
+    }
     if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
   }
   // 隊長尋寶時的反應（隨行的狗由 world.js 控制，這裡只給姿勢）：離寶物越近越激動，見 Wild.huntTier

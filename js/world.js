@@ -482,7 +482,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function labelSprite(text, sx = 3, font = 30) {
     const c = Assets.makeCanvas(256, 64), g = c.getContext('2d'), F = `bold ${font}px sans-serif`;
     g.font = F;
-    const parts = Art.split(text).map(p => { const im = p.code && Art.img(p.code); return { im, text: p.text, w: im ? font * 1.35 : g.measureText(p.text).width }; }), tw = parts.reduce((a, p) => a + p.w, 0), w = tw + 30, W = Math.max(256, Math.ceil(w) + 8), mid = W / 2;
+    const parts = Art.split(text).map(p => { const im = p.code && (Art.img(p.code)||Art.img(Art.EMOJI[p.text])); return { im, text: p.text, w: im ? font * 1.35 : g.measureText(p.text).width }; }), tw = parts.reduce((a, p) => a + p.w, 0), w = tw + 30, W = Math.max(256, Math.ceil(w) + 8), mid = W / 2;
     if (W > 256) c.width = W;                      // 字比較長時加寬底圖，不然左右會被切掉
     g.font = F; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,248,232,.85)';
     g.beginPath(); g.roundRect ? g.roundRect(mid - w / 2, 8, w, 48, 14) : g.rect(mid - w / 2, 8, w, 48); g.fill();
@@ -1743,6 +1743,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     else if (a.base) { a.tex = a.base.tex; a.frames = a.base.frames; a.base = null; s.material.map = a.tex; }
     s.material.rotation = c && c.rot || 0; s.scale.set(a.baseW * (c && c.sx || 1), a.baseH * (c && c.sy || 1), 1); a.posed = !!c;
   }
+  let ropeTexture;
   function updateActor(a, dt) {
     a.t += dt;
     let moving = false;
@@ -1780,6 +1781,19 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else { a.stopT = (a.stopT || 0) + dt; setFrame(a, a.stopT < 1 ? 1 : 0); a.sprite.position.y = 0; }   // 停下 1 秒後才坐下，跟隨時不會一直坐下
     }
     applyDepthBias(a);
+    if(a.doing==='toy'&&!partyIds.includes(a.dogId)){
+      if(!a.rope){
+        ropeTexture ||= new THREE.TextureLoader().load(Art.icon('brook_toy'));
+        a.rope=new THREE.Sprite(new THREE.SpriteMaterial({map:ropeTexture,transparent:true,depthWrite:false,depthTest:false}));
+        a.root.add(a.rope);a.rope.renderOrder=999;
+      }
+      const h=a.baseH;
+      a.rope.visible=true;a.rope.scale.setScalar(.48*h);
+      const mouth=Meadow.muzzle(a.tex.image,a.frames,a.frame);
+      a.rope.center.set(.5-a.facing*(mouth.x-.5)*a.sprite.scale.x/(.48*h),.5);
+      a.rope.position.copy(a.sprite.position);a.rope.position.y+=a.sprite.scale.y*(.96-mouth.y)/.83;
+      a.rope.material.rotation=a.facing*.1*Math.sin(a.t*7);
+    }else if(a.rope)a.rope.visible=false;
   }
 
   // 角色是「貼圖看板」，深度只看腳底，所以站在建築旁邊時會被屋頂蓋到頭。
@@ -2094,7 +2108,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const hp = actors.hero.root.position, p = a.root.position, d = Math.hypot(hp.x - treasure.x, hp.z - treasure.z), keen = a.trait === 'keen';
     let tier = Wild.huntTier(d, keen); if (H.tier === 4 && d < WILD.HUNT.NEAR[3] * 1.8 * (keen ? WILD.HUNT.KEEN : 1)) tier = 4;      // 已經開始挖了，稍微走開一點也繼續挖
     if (tier > H.tier && tier <= 2) emote(a, tier === 1 ? 'fx_curious' : 'fx_sniff', 2);
-    if (tier > H.tier && tier >= 3) { pop('❕', p.x, p.z, 1.9, 0.5); if (typeof Sound !== 'undefined') Sound.play('bark'); }
+    if (tier > H.tier && tier >= 3) { pop('❕', p.x, p.z, 1.9, 0.5); if (typeof Sound !== 'undefined') Sound.play('bark',a.dogId); }
     if (tier > H.best) { H.best = tier; if (World.onHunt) World.onHunt(tier, a.dogId); }
     H.tier = tier; H.t = tier >= 3 ? 0 : H.t + dt;
     const calm = () => { a.target = null; a.path = null; };
@@ -2108,7 +2122,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       H.t = WILD.HUNT.HELP - 25; const k = Math.min(1, WILD.HUNT.LEAD / Math.max(d, 0.1)); H.lead = 6; a.act = null; a.speed = 6;
       const pts = findPath(area, p, V3(treasure.x, 0, treasure.z)); let left = Math.max(WILD.HUNT.LEAD, d * k), at = p.clone(), L = [];
       for (const q of pts) { const s = Math.hypot(q.x - at.x, q.z - at.z); if (s >= left) { L.push(at.clone().lerp(q, left / s)); break; } L.push(q); left -= s; at = q.clone(); }
-      a.target = L[0] || null; a.path = L.slice(1); if (typeof Sound !== 'undefined') Sound.play('bark'); pop('❕', p.x, p.z, 1.9, 0.5); if (World.onHunt) World.onHunt('lead', a.dogId);
+      a.target = L[0] || null; a.path = L.slice(1); if (typeof Sound !== 'undefined') Sound.play('bark',a.dogId); pop('❕', p.x, p.z, 1.9, 0.5); if (World.onHunt) World.onHunt('lead', a.dogId);
     }
     if (H.lead > 0) { H.lead -= dt; if (!a.target) { faceBy(a, hp.x - p.x, hp.z - p.z); a.act = DogLife.huntPose(a, 3); } if (H.lead <= 0 || Math.hypot(hp.x - p.x, hp.z - p.z) > 14) { H.lead = 0; a.act = null; } return true; }
     if (!tier || heroMoving || Math.hypot(hp.x - p.x, hp.z - p.z) > 3.4 || (a.target && a.speed > 3)) { a.act = null; return false; }      // 跟著走的時候照平常
@@ -2247,7 +2261,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     t.material.needsUpdate = true;
   }
   const cropSprites = [];       // 每塊田一張立牌，同品種、同階段共用材質。
-  const cropMaterials = new Map();
+  const cropMaterials = new Map(), GIANT_H = 3.9;      // GIANT_H：巨大作物的高度（整張圖）
   const bugSprites = [];
   function tilePos(i) { return farmTiles[i].position; }
 
@@ -2277,12 +2291,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     farm.forEach((t, i) => {
       const sp = cropSprites[i];
       if (!sp || (only !== undefined && i !== only)) return;
-      const wet = t.state !== 'empty';
-      sp.visible = wet;
+      const wet = t.state !== 'empty', big = Farming.bigOf({ farm }, i), giant = big && Assets.get('farm_giant_' + t.crop);
+      sp.visible = wet && (!giant || i === big[3]);      // 巨大作物：四塊只畫一張，借最前面那塊的立牌，放在正中間
+      { const p = tilePos(i), q = giant ? tilePos(big[0]) : p; sp.position.set((p.x + q.x) / 2, 0.28, (p.z + q.z) / 2); }
       setTileColor(i, wet ? 0x5e3d24 : 0x7a5232);
       if (!wet && t.rich) farmTiles[i].material.color.set(farmTiles[i].material.map ? 0xa87848 : 0x5a3a1c);      // 豌豆留下的肥田，顏色深一點
       bugSprites[i].visible = t.state === 'sown' && !!t.bug;
       if (t.state === 'empty') return;
+      if (giant) {
+        const key = 'giant:' + t.crop; if (!cropMaterials.has(key)) cropMaterials.set(key, lit(new THREE.SpriteMaterial({ map: giant.texture, transparent: true, alphaTest: 0.05 })));
+        sp.material = cropMaterials.get(key); sp.scale.set(GIANT_H * giant.aspect, GIANT_H, 1); return;
+      }
       const st = Farming.stage(t);
       const k = [0.75, 0.9, 1.0, 1.1][st];
       const sh = Assets.get('crop_' + t.crop);
@@ -2302,7 +2321,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function makeEmojiSprite(ch, size = 0.8) {
     const c = Assets.makeCanvas(96, 96), g = c.getContext('2d');
     g.font = '64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    const im = Art.img(Art.EMOJI[ch]); if (im) { const k = 84 / Math.max(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, 48 - w / 2, 48 - h / 2, w, h); } else g.fillText(ch, 48, 52);
+    const im = Art.img(Art.EMOJI[ch]); if (im) { const k = 84 / Math.max(im.naturalWidth, im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; g.drawImage(im, 48 - w / 2, 48 - h / 2, w, h); } else if(!Art.EMOJI[ch]) g.fillText(ch, 48, 52);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: Assets.toTexture(c), transparent: true, depthTest: false }));
     s.scale.set(size, size, 1); s.renderOrder = 12;
     return s;
@@ -2549,7 +2568,20 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const tn = performance.now() / 1000, idle = [0, 1, 0, 2];
       let i = 0;
       for (const id in npcActors) {
-        const a = npcActors[id];
+        const a = npcActors[id],life=Meadow.villageLife(Game.s,id);
+        if(life&&!a.displayItem){
+          const map=new THREE.TextureLoader().load(Art.icon(life.icon));
+          const sp=a.displayItem=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,alphaTest:.05}));
+          sp.scale.setScalar(1.15);sp.position.set(-2.3,1.45,.7);a.root.add(sp);
+        }
+        if(a.displayItem){
+          a.displayItem.visible=!!life;
+          const phase=life?.phase;
+          a.displayItem.scale.setScalar(phase==='before'?.72:phase==='tomorrow'?.93:1.15);
+          a.displayItem.position.y=1.45+(phase==='event'&&!document.documentElement.classList.contains('quiet')?.09*Math.sin(tn*3):0);
+        }
+        const dest=VILLAGE_OFF.x+NPCS[id].place[0]+2.3+(life?.shift||0);
+        a.root.position.x+=(dest-a.root.position.x)*Math.min(1,dt*3);
         if (a.frames > 1) setFrame(a, idle[Math.floor(tn * 1.6 + i * 0.7) % 4]);
         i++;
       }

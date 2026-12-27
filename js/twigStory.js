@@ -83,6 +83,7 @@ const TwigStory = (() => {
       const decor = n ? status(d).decor : last ? choice : null;
       if(!tale) scene.append(marker(decor,n===2 && page>0));
       else scene.dataset.job=DOG_BY_ID[who].trigger;
+      Meadow.chapter(scene,d,page,n);
       find('p').textContent=(tale?DogTales.pages(d,n,choice,status(d)):pages(n,d,choice))[page];
       footer.replaceChildren();
       const go = i => { page=i; render(); };

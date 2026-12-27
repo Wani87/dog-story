@@ -74,6 +74,7 @@ const BagUI = (() => {
     const head = el('div', 'bag-head'), t = el('div'); head.appendChild(pic(o, 'bag-big'));
     t.appendChild(el('h3', '', o.name)); const m = el('div', 'bag-meta'), r = el('span', 'bag-rar', o.rarity); r.style.background = RAR[o.rarity] || RAR['普通'];
     m.append(r, el('span', '', KIND_NAME[o.kind]), el('span', '', o.tag || `持有 ${o.n}`)); t.appendChild(m); head.appendChild(t); d.appendChild(head);
+    if(o.kind==='seed')d.append(el('p','bag-text',Farming.inSeason(s,o.key.slice(5))?'本季可播 · 空田 '+Farming.empty(s).length+' 塊':'本季不能播種，可留到下一季適種時使用'));
     if (o.text) d.appendChild(el('p', 'bag-text', o.text));
     section(d, o.kind === 'gear' ? '效果' : '用途', o.use);
     if (o.recipes && o.recipes.length) {

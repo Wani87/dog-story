@@ -23,6 +23,7 @@ const FieldUI = (() => {
   function trail(b) { const d = el('i', 'fd-dot'); d.style.left = b[0] + 'px'; d.style.top = b[1] + 'px'; $('field-overlay').appendChild(d); setTimeout(() => d.remove(), 350); }
   // 圖示從田裡飛進上面的籃子
   function fly(code, emoji, p, to) {
+    if(document.documentElement.classList.contains('quiet'))return;
     const u = Art.icon(code), n = el(u ? 'img' : 'span', 'fd-fly', u ? '' : emoji); if (u) { n.src = u; n.alt = ''; }
     const r = to.getBoundingClientRect(); n.style.left = p.x + 'px'; n.style.top = p.y + 'px'; $('field-overlay').appendChild(n);
     const dx = r.left + r.width / 2 - p.x, dy = r.top + r.height / 2 - p.y;
@@ -48,10 +49,11 @@ const FieldUI = (() => {
       const pick = (i, p, auto) => {
         const now = performance.now(); if (!auto) { combo = now - at < FARM.COMBO_MS ? combo + 1 : 1; at = now; best = Math.max(best, combo); }
         const plus = !auto && combo % FARM.COMBO === 0 ? 1 : 0, r = Farming.pick(s, i, o.bonus, o.bumper, plus); if (!r) return;
-        Game.record('harvest',r.n); plots++; extra += plus; if (r.again) again++; got[r.crop] = (got[r.crop] || 0) + r.n;
-        World.syncFarm(s.farm, i); const q = World.tilePos(i); World.pop('✨', q.x, q.z, 0.9, 0.5); saveSoon(); Sound.play('pick', auto ? 2 : combo); fly('crop_' + r.crop, CROPS[r.crop].emoji, p, top);
+        Game.record('harvest',r.n); plots += r.big ? r.big.length : 1; extra += plus; if (r.again) again++; got[r.crop] = (got[r.crop] || 0) + r.n;
+        (r.big || [i]).forEach(k => World.syncFarm(s.farm, k)); const q = World.tilePos(i); World.pop('✨', q.x, q.z, 0.9, 0.5); saveSoon(); Sound.play('pick', auto ? 2 : combo); fly('crop_' + r.crop, CROPS[r.crop].emoji, p, top);
         if (!auto && combo > 1) { cb.className = 'fd-combo' + (plus ? ' plus' : ''); void cb.offsetWidth; cb.classList.add('go'); cb.textContent = plus ? `連採 ×${combo}　多 1 個！` : `連採 ×${combo}`; if (plus) World.dogBounce(0.7); }
-        paint(); if (!left()) finish(700);
+        if (r.big) { cb.className = 'fd-combo plus'; void cb.offsetWidth; cb.classList.add('go'); cb.textContent = `巨大${CROPS[r.crop].name}！收成變 ${GIANT.TIMES} 倍`; World.dogBounce(0.7); }
+        paint(); if (!left()) finish(r.big ? 1100 : 700);
       };
       const close = open({ top, bottom }, { can, touch: pick, crop: true }); $('field-overlay').appendChild(cb); paint();
       const finish = async ms => { if (ending) return; ending = true; quit = null; if (ms) await wait(ms); close(); clearTimeout(saveT); Game.save(); res(plots ? { got, plots, extra, again, best } : null); };
@@ -68,12 +70,12 @@ const FieldUI = (() => {
     const top = el('div', 'fd-top'), title = el('b'), tip = el('div', 'fd-tip'), chips = el('div', 'fd-chips'), bottom = el('div', 'fd-bottom'), row = el('div', 'fd-row'), autoB = el('button', 'main', ''), endB = el('button', '', '');
     top.append(title, tip); row.append(autoB, endB); bottom.append(chips, row);
     const can = i => !ending && !!cur && s.farm[i] && s.farm[i].state === 'empty' && (s.inventory['seed_' + cur] || 0) > 0;
-    const about = c => { const C = CROPS[c], nt = Farming.nights(c, s.tools.hoe); return `${C.name}：每天照顧 ${nt.tended} 晚成熟${C.tip && c !== 'starberry' ? '，' + C.tip : ''}`; };
+    const about = c => { const C = CROPS[c], nt = Farming.nights(c, s.tools.hoe); return `${C.name}：每天照顧 ${nt.tended} 晚成熟${C.tip && c !== 'starberry' ? '，' + C.tip : ''}${Farming.giantOK(c) ? '。種成 2 × 2，偶爾會長成一顆大的' : ''}`; };
     const paint = () => {
       const E = Farming.empty(s).length, S = Farming.seeds(s); if (!S.includes(cur)) cur = S.find(c=>c!=='starberry') || S[0];
       Art.fill(title, Farming.supply(s).text); tip.textContent = (s.inventory.seed_starberry ? '星莓 '+s.inventory.seed_starberry+' 顆另計。' : '') + (cur ? about(cur) + '。手指滑過空地就會種下' : '') + (s.farm.some(t => t.state === 'empty' && t.rich) ? '。深色的是肥田，長得更快' : '');
       chips.innerHTML = ''; S.concat(Farming.idleSeeds(s)).forEach(c => { const ok = S.includes(c), b = el('button', 'fd-seed' + (c === cur ? ' on' : ''), `[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name} ×${s.inventory['seed_' + c]}`); if (!ok) { b.disabled = true; b.appendChild(el('small', '', `${CONFIG.SEASONS[CROPS[c].season]}天才能種`)); } b.onclick = () => { cur = c; paint(); }; chips.appendChild(b); });
-      autoB.textContent = cur ? `全部種${CROPS[cur].name}` : '沒有種子了'; autoB.disabled = !cur || !E; endB.textContent = n ? '種好了' : '取消';
+      autoB.textContent = cur ? `全部種${CROPS[cur].name}` : '沒有種子了'; autoB.disabled = !cur || !E; endB.disabled=ending; endB.textContent = n ? '種好了' : '取消';
     };
     return new Promise(res => {
       const put = (i, p) => {

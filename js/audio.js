@@ -136,7 +136,10 @@ const Sound = (() => {
     splash:  t => { noise(t, 0.35, { freq: 900, slideTo: 3000, q: 0.8, vol: 0.3 }); tone(420, t, 0.18, { vol: 0.1, slideTo: 180 }); },
     cast:    t => { noise(t, 0.18, { freq: 4000, slideTo: 800, vol: 0.18, type: 'highpass' }); SFX.splash(t + 0.25); },
     bite:    t => { tone(880, t, 0.1, { type: 'square', vol: 0.15 }); tone(1100, t + 0.1, 0.18, { type: 'square', vol: 0.15 }); },
-    bark:    t => { [0, 0.16].forEach(dt => { tone(520, t + dt, 0.12, { type: 'sawtooth', vol: 0.18, slideTo: 260 }); noise(t + dt, 0.08, { freq: 1500, vol: 0.12 }); }); },
+    bark:(t,id)=>{
+      const v=typeof Meadow==='undefined'?{pitch:520,gap:.16,fall:.5,type:'sawtooth'}:Meadow.voice(id);
+      [0,v.gap].forEach((dt,i)=>{const f=v.pitch*(i?.91:1);tone(f,t+dt,.12,{type:v.type,vol:.16,slideTo:f*v.fall});noise(t+dt,.075,{freq:f*3,vol:.10})});
+    },
     heart:   t => arp([N.E5, N.G5, N.C6], t, 0.07, { vol: 0.15 }),
     plant:   t => { noise(t, 0.12, { freq: 300, q: 0.6, vol: 0.25, type: 'lowpass' }); tone(330, t, 0.1, { vol: 0.12, slideTo: 440 }); },
     pick:    (t, n = 1) => { const f = 392 * Math.pow(2, [0, 2, 4, 7, 9][n % 5] / 12 + Math.min(2, Math.floor(n / 5))); tone(f * 0.7, t, 0.09, { type: 'triangle', vol: 0.24, slideTo: f * 1.5 }); },      // 採收、小動作的「啵」：n 越大音越高

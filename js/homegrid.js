@@ -39,7 +39,17 @@ const HOME_ITEMS = {
   bookcase:   { name: '書櫃',     code: 'home_bookcase',   w: 2, d: 1, h: 1.9,  dirs: 2, inset: 0.1 },
   armchair:   { name: '扶手椅',   code: 'home_armchair',   w: 1, d: 1, h: 1.15, dirs: 2, inset: 0.08 },
   wardrobe:   { name: '衣櫃',     code: 'home_wardrobe',   w: 2, d: 1, h: 1.9,  dirs: 2, inset: 0.1 },
-  sofa:       { name: '雙人沙發', code: 'home_sofa',       w: 2, d: 1, h: 1.15, dirs: 2, inset: 0.08 }
+  sofa:       { name: '雙人沙發', code: 'home_sofa',       w: 2, d: 1, h: 1.15, dirs: 2, inset: 0.08 },
+  // 第二批 2A（2026-12-27）：圖打包進遊戲之前，村莊不會賣圖紙（home.js 的 plansFor）
+  basket:   { name: '收納籃', code: 'home_basket',   w: 1, d: 1, h: 0.6,  dirs: 1, round: 0.36 },
+  doll:     { name: '玩偶',   code: 'home_doll',     w: 1, d: 1, h: 0.75, dirs: 1, round: 0.3 },
+  bench:    { name: '長椅',   code: 'home_bench',    w: 2, d: 1, h: 0.5,  dirs: 2, inset: 0.1 },
+  screen:   { name: '屏風',   code: 'home_screen',   w: 2, d: 1, h: 1.7,  dirs: 2, inset: 0.2 },
+  showcase: { name: '展示櫃', code: 'home_showcase', w: 2, d: 1, h: 1.7,  dirs: 2, inset: 0.1 },
+  // 第二批 2B：有互動。front＝小狗只從正面用，正面至少一格要走得到；parts＝除了本體還要的圖
+  yarn:      { name: '毛線球',   code: 'home_yarn',      w: 1, d: 1, h: 0.45, dirs: 1, round: 0.24, need: true, use: 'yarn' },
+  doghouse:  { name: '室內狗屋', code: 'home_doghouse',  w: 2, d: 2, h: 1.9,  dirs: 2, inset: 0.12, need: true, front: true, use: 'den', parts: ['home_doghouse_l_front', 'home_doghouse_r_front'] },
+  fireplace: { name: '壁爐',     code: 'home_fireplace', w: 2, d: 1, h: 1.6,  dirs: 2, inset: 0.06, need: true, front: true, use: 'warm', parts: ['home_fire'] }
 };
 const HomeGrid = (() => {
   const key = (x, y) => x + ',' + y, layer = it => HOME_ITEMS[it.kind].layer || 'floor';
@@ -61,8 +71,11 @@ const HomeGrid = (() => {
   }
   // 家具四周（不含斜角）的格子
   function around(room, it) { const C = cells(it), own = new Set(C.map(c => key(...c))), L = []; C.forEach(([x, y]) => [[0, 1], [1, 0], [-1, 0], [0, -1]].forEach(([a, b]) => { const k = key(x + a, y + b); if (inside(room, x + a, y + b) && !own.has(k)) { own.add(k); L.push([x + a, y + b]); } })); return L; }
+  // 正面那一排的格子：朝向 0 在 y 大的那邊（畫面左下），朝向 1 在 x 大的那邊（畫面右下）
+  function front(room, it) { const [w, d] = size(it.kind, it.dir), L = []; if (it.dir % 2) for (let y = 0; y < d; y++) L.push([it.x + w, it.y + y]); else for (let x = 0; x < w; x++) L.push([it.x + x, it.y + d]); return L.filter(c => inside(room, ...c)); }
+  const access = (room, it) => HOME_ITEMS[it.kind].front ? front(room, it) : around(room, it);      // 要用這件家具得走到哪裡
   // 小狗要用這件家具時可以站的格子
-  function spots(room, items, it) { const R = reach(room, solid(items, room)); return around(room, it).filter(c => R.has(key(...c))); }
+  function spots(room, items, it) { const R = reach(room, solid(items, room)); return access(room, it).filter(c => R.has(key(...c))); }
   // ---- 自己排的格局 ----
   // walls：[[x, y, t]]，t：0 牆、1 門洞。牆佔一整格，畫成薄板，和旁邊的牆、門洞、房子外牆自動接起來
   const wallOk = (base, x, y) => Number.isInteger(x) && Number.isInteger(y) && inside(base, x, y) && !has(base.entry, x, y);
@@ -117,7 +130,7 @@ const HomeGrid = (() => {
     const all = [...rest, { ...it, on: true }], R = reach(room, solid(all, room));
     const gate = (room.gates || []).find(g => g.inner && !g.inner.some(c => R.has(key(...c)))); if (gate) return `會把${room.zones.find(z => z.id === gate.zone).name}的門口堵死`;
     const blocked = shutZone(room, all, R); if (blocked) return `會把${blocked.name}堵死，走不進去`;
-    const shut = all.find(o => HOME_ITEMS[o.kind].need && !around(room, o).some(c => R.has(key(...c)))); if (shut) return shut.id === it.id ? '四周都被擋住，走不到這裡' : `會把${HOME_ITEMS[shut.kind].name}的路堵死`;
+    const shut = all.find(o => HOME_ITEMS[o.kind].need && !access(room, o).some(c => R.has(key(...c)))); if (shut) return shut.id === it.id ? HOME_ITEMS[it.kind].front ? '正面要留空，小狗才用得到' : '四周都被擋住，走不到這裡' : `會把${HOME_ITEMS[shut.kind].name}的路堵死`;
     return '';
   }
   // 最短路：八方向，不從家具的角切過去。回傳格子清單（含起點、終點），走不到是 null
@@ -143,5 +156,5 @@ const HomeGrid = (() => {
     const L = []; for (let y = 0; y < room.d; y++) for (let x = 0; x < room.w; x++) L.push([x, y]); const [w, d] = size(it.kind, it.dir), m = ([x, y]) => Math.hypot(x + w / 2 - (near ? near[0] : room.w / 2), y + d / 2 - (near ? near[1] : room.d / 2));
     return L.sort((a, b) => m(a) - m(b)).find(([x, y]) => !check(room, items, { ...it, x, y })) || null;
   }
-  return { build, wallOk, checkWalls, sealed, nameZones, isWall, isGate, zoneAt, key, size, cells, layer, inside, placed, solid, reach, around, spots, check, path, length, safe, findSpot };
+  return { build, wallOk, checkWalls, sealed, nameZones, isWall, isGate, zoneAt, key, size, cells, layer, inside, placed, solid, reach, around, front, spots, check, path, length, safe, findSpot };
 })();

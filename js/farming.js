@@ -120,6 +120,7 @@ const Farming = {
   // 在第 i 塊種一顆；種不了（不是空地、沒種子、不是當季）回傳 false
   plant(s, i, crop, bonus = Dogs.partyStats(s)) {
     if (!s.farm[i] || s.farm[i].state !== 'empty' || (s.inventory['seed_' + crop] || 0) <= 0 || !this.inSeason(s, crop)) return false;
+    if(typeof Meadow!=='undefined')Meadow.count(s,crop,0);
     s.inventory['seed_' + crop]--;
     if (SHOP.seeds[crop] && Math.random() < bonus.saveSeed) s.inventory['seed_' + crop]++;
     const rich = s.farm[i].rich;
@@ -168,18 +169,42 @@ const Farming = {
   },
   // 還會越長越多的作物（地瓜還沒長到最大）
   growing(s, i) { const t = s.farm[i]; return t.state === 'ready' && (t.fat || 0) < (CROPS[t.crop].fatten || 0); },
-  // 採第 i 塊：回傳 { crop, n 個數, again 還會再長 }。bumper＝大豐收，多 1 份；extra＝連採多的份數
-  pick(s, i, farmBonus = Dogs.partyStats(s), bumper = false, extra = 0) {
+  // ---- 巨大作物 ----  選填欄位 farm[i].big＝左上角那塊的編號，四塊都一樣。舊版程式不認識，會當成四塊普通的收，不會壞
+  giantOK: c => GIANT.CROPS.includes(c) && (typeof Art === 'undefined' || Art.have('farm_giant_' + c)),
+  // 以第 i 塊為左上角的 2 × 2，四塊的編號；湊不滿就是 null
+  square(s, i) {
+    const P = FIELD.plots(FIELD.level(s.farm.length)).slice(0, s.farm.length); if (!P[i]) return null;
+    const [c, r] = P[i], L = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => P.findIndex(p => p[0] === c + a && p[1] === r + b)); return L.includes(-1) ? null : L;
+  },
+  // 第 i 塊屬於哪一顆巨大作物：四塊的編號；不是，或資料不完整（舊版收走過其中一塊），就是 null
+  bigOf(s, i) {
+    const t = s.farm[i]; if (!t || !Number.isInteger(t.big) || t.state !== 'ready') return null;
+    const L = this.square(s, t.big); return L && L.includes(i) && L.every(k => s.farm[k].big === t.big && s.farm[k].state === 'ready' && s.farm[k].crop === t.crop) ? L : null;
+  },
+  // 今晚剛湊齊的 2 × 2 抽一次。先隨機分成不重疊的組再抽，整片種滿時機會才不會被重疊的組合放大
+  makeGiants(s, fresh) {
+    const used = new Set(), at = s.farm.map((_, i) => i); for (let i = at.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [at[i], at[j]] = [at[j], at[i]]; }
+    for (const i of at) {
+      const c = s.farm[i].crop; if (s.farm[i].state !== 'ready' || !this.giantOK(c)) continue;
+      const L = this.square(s, i); if (!L || L.some(k => used.has(k) || s.farm[k].state !== 'ready' || s.farm[k].crop !== c || this.bigOf(s, k)) || !L.some(k => fresh.has(k))) continue;
+      L.forEach(k => used.add(k)); if (Math.random() < GIANT.CHANCE) L.forEach(k => { s.farm[k].big = i; });
+    }
+  },
+  // 採第 i 塊：回傳 { crop, n 個數, again 還會再長 }；是巨大作物就四塊一起採，多回傳 big＝四塊的編號。bumper＝大豐收，多 1 份；extra＝連採多的份數
+  pick(s, i, farmBonus = Dogs.partyStats(s), bumper = false, extra = 0, one = 0) {      // one：巨大作物裡的一塊，收成乘幾倍（只有自己呼叫時用）
     const t = s.farm[i]; if (!t || t.state !== 'ready') return null;
+    const big = one ? null : this.bigOf(s, i); if (big) return { crop: t.crop, n: big.reduce((a, k) => a + this.pick(s, k, farmBonus, bumper, k === i ? extra : 0, GIANT.TIMES).n, 0), again: false, big };
     const c = t.crop, C = CROPS[c];
     let n = FARM.HARVEST_YIELD + (t.fat || 0) + (bumper ? 1 : 0);
     if (Math.random() < TOOLS.hoe.double[s.tools.hoe - 1]) n *= 2;                                                       // 秘銀農具：雙倍收成
     const rate = typeof farmBonus === 'number' ? farmBonus : farmBonus.farm + (t.cut ? farmBonus.repeat : 0);
     if (Math.random() < Math.min(.45, rate)) n++;
+    if (one) n *= one;
     n += extra; s.inventory['crop_' + c] = (s.inventory['crop_' + c] || 0) + n;
     const again = C.times > 1 && (t.cut || 0) + 1 < C.times;      // 草莓：收完留在田裡再長
     s.farm[i] = again ? { state: 'sown', crop: c, growth: this.need(c) - C.regrow, bug: false, farmed: false, cut: (t.cut || 0) + 1 } : { state: 'empty' };
     if (C.enrich && !again) s.farm[i].rich = C.enrich;
+    if(typeof Meadow!=='undefined')Meadow.count(s,c,n);
     return { crop: c, n, again };
   },
   // 一次收全部：回傳 { crop: 數量 }。list 沒給就是所有成熟的
@@ -198,7 +223,7 @@ const Farming = {
   // 睡覺時結算成長
   nightly(s, preview = false) {
     const bonus = Dogs.partyStats(s);
-    const near = s.farm.map((t, i) => t.state === 'sown' ? this.boost(s, i) : 0);
+    const fresh = new Set(), near = s.farm.map((t, i) => t.state === 'sown' ? this.boost(s, i) : 0);
     s.farm.forEach((t, i) => {
       if (t.state === 'ready' && this.growing(s, i)) t.fat = (t.fat || 0) + 1;
       if (t.state !== 'sown') return;
@@ -208,8 +233,9 @@ const Farming = {
       if (!t.bug) t.growth += (early ? 2 : 1) * ((t.farmed || CROPS[t.crop].hardy ? FARM.FARMED_GROWTH : FARM.NORMAL_GROWTH) + near[i]) * TOOLS.hoe.growth[s.tools.hoe - 1];
       if (!t.bug && t.rich) { t.growth += t.rich; delete t.rich; }
       t.farmed = false;
-      if (t.growth >= this.need(t.crop)) t.state = 'ready';
+      if (t.growth >= this.need(t.crop)) { t.state = 'ready'; fresh.add(i); }
     });
+    if (!preview && fresh.size) this.makeGiants(s, fresh);
   },
   // 圖像階段 0 嫩芽 / 1 成長 / 2 開花 / 3 成熟
   stage(t) {

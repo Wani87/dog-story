@@ -63,6 +63,7 @@ const Game = (() => {
   }
   function save() {
     if (recovery || trial) return;
+    if(typeof Meadow!=='undefined')Meadow.settle(state);
     const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`;
     const ts = Date.now();
     try {
@@ -87,7 +88,11 @@ const Game = (() => {
     if (committing) return 'busy'; if (recovery || trial) return 'fail';
     committing = true; let undo = null;
     try {
-      const target = state; undo = apply(state); if (!undo) return 'fail';
+      const target = state;
+      const oldLog=typeof Meadow!=='undefined'?{...Meadow.ledger(state)}:null;
+      const revert=apply(state);if(!revert)return 'fail';
+      undo=()=>{revert();if(oldLog)target.meadow.log=oldLog};
+      if(oldLog)Meadow.settle(state);
       const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`, ts = Date.now(), K = C.SAVE_KEY; let ok = false;
       try { if (bakDay && bakDay !== day && last) rotateBackups(last); localStorage.setItem(K, raw); ok = localStorage.getItem(K) === raw; if (ok) localStorage.setItem(K + '_ts', String(ts)); } catch (e) { /* 改看 IndexedDB */ }
       if (ok) mirror(raw, ts); else ok = await mirrorSure(raw, ts);
@@ -147,6 +152,7 @@ const Game = (() => {
   function fill(data) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.farm) || !Array.isArray(data.dogs) || !data.inventory || typeof data.inventory !== 'object') throw new Error('存檔內容不完整');
     state = Object.assign(fresh(), data);
+    if(typeof Meadow!=='undefined')Meadow.restore(state);
     const progress = (k, max) => Math.max(0, Math.min(max, Math.floor(Number(data.shrines?.[k]) || 0)));
     state.shrines = { pool: progress('pool', 10), peak: progress('peak', 40) };
     state.divine = Divine.restore(state,data.divine);
@@ -176,7 +182,7 @@ const Game = (() => {
     state.grew=Array.isArray(state.grew)?[...new Set(state.grew)].filter(id=>Dogs.owned(state,id)):[];
     const log=state.journal;
     delete state.journal;
-    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest']) {
+    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest','sales','shopping']) {
       if(Number.isInteger(log[k]) && log[k]>0 && log[k]<=100000) record(k,log[k]);
     }
     for (const d of state.dogs) if (d.favorite !== true) delete d.favorite;
@@ -378,10 +384,13 @@ const Game = (() => {
     const date=Wild.dayKey(state), log=state.journal?.date===date?state.journal:{};
     const dogs=state.dogs.filter(d=>d.togetherLast===date).length;
     const lines=[log.harvest && '收成 '+log.harvest+' 份', log.fish && '釣到 '+log.fish+' 尾魚', dogs && '和 '+dogs+' 隻小狗相處'].filter(Boolean);
+    if(log.sales)lines.push('賣出 +'+log.sales+' 金幣');
+    if(log.shopping)lines.push('購物 −'+log.shopping+' 金幣');
     if(state.grew?.length)lines.push(state.grew.length+' 隻小狗有了新成長');
     return '晚安 · '+(lines.join('、')||'今天悠閒地過了一天');
   }
   function sleep() {
+    if(typeof Meadow!=='undefined')Meadow.record(state);
     delete state.grew;
     delete state.journal;
     Farming.nightly(state);
@@ -391,6 +400,7 @@ const Game = (() => {
     { const L = Pals.night(state); if (L.length) state.flags.newPals = L; else delete state.flags.newPals; }      // 常一起隨行的小狗變成熟伴
     Contest.endOfDay(state);
     advanceDay();
+    if(typeof Meadow!=='undefined')Meadow.deliver(state);
     if (Contest.ensure(state)) state.flags.newTheme = true;
     Wild.ensure(state); Wild.hunt(state);            // 新的挖掘點與山產、小狗尋寶
     state.flags.newReq = (Requests.morning(state) || {}).npc || null;      // 新的村民委託（早上的消息會提到）

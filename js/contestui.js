@@ -60,7 +60,7 @@ const ContestUI = (() => {
   async function stage() {
     const s = Game.s; dead = false;
     for (;;) {
-      const why = Contest.reason(s), th = Contest.theme(s), v = await menu('🏆 比賽舞台', [`本月主題：${Contest.badge(th)} ${th.name}（${CGAME.INFO[th.id].name}）` + (why ? '\n' + why : '\n今晚可以參賽！')],
+      const why = Contest.reason(s), th = Contest.theme(s), v = await menu('🏆 比賽舞台', ['連續 10 個月奪冠，可獲得傳奇釣竿。',`本月主題：${Contest.badge(th)} ${th.name}（${CGAME.INFO[th.id].name}）` + (why ? '\n' + why : '\n今晚可以參賽！')],
         [...(why ? [] : [['🏆 參賽', 'enter', 'main']]), ...(s.dogs.length ? [['🎯 免費練習', 'practice']] : []), ['離開', null, 'cancel']]);
       if (!v) { close(); return; }
       if (v === 'enter') { if (await run()) return; continue; }

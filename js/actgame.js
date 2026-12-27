@@ -61,7 +61,7 @@ const ActGame = (() => {
     const st = create(o.kind, o.p, o.key), root = el('div', 'act ' + o.kind), ov = document.getElementById('log-overlay');
     const top = el('div', 'act-top'), dots = el('span', 'act-dots'); top.append(el('b', '', ACT.NAME[o.kind]), dots); root.append(top, el('div', 'act-hint', ACT.HINT[o.kind]));
     const bar = el('div', 'act-bar'), fill = el('i', 'act-fill'), green = el('i', 'act-zone'), mark = el('span', 'act-mark'), btn = el('button', 'act-btn', ACT.BTN[o.kind]); btn.type = 'button';
-    const D = o.dog ? Moments.dogNode(o.dog, o.kind === 'mash' ? 'dig' : 'run') : null; if (D) mark.appendChild(D.node); else mark.textContent = '🐾';
+    const D = o.dog ? Moments.dogNode(o.dog, o.kind === 'mash' ? 'dig' : 'run') : null; if (D) mark.appendChild(D.node); else Art.fill(mark,'🐾');
     bar.append(fill, green, mark); root.append(bar, btn); box.innerHTML = ''; box.appendChild(root);
     if (o.kind === 'mash') green.remove(); else fill.remove();
     const paint = () => {

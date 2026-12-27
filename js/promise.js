@@ -62,6 +62,16 @@ const PromiseBook=(()=>{
     const ui=open(t.titles[n],DOG_BY_ID[d.id].name+' · 後日談',[d.id],refresh);
     if(!ui)return;
     const {box,text,footer}=ui, replay=n?!!d.after.end:!!d.after;
+    Meadow.illustrate(box,d.id,n);
+    const counter=box.querySelector('small');
+    const label=counter.textContent;
+    counter.textContent=label+' · 1/2';
+    box.classList.add('story-landscape','season-'+Wild.season(s));
+    function react(){
+      counter.textContent=label+' · 2/2';
+      box.classList.add('story-answer');
+      if(!replay)Sound.play('heart');
+    }
     const mark=d.after?.mark??TwigStory.status(d).decor;
     let route=d.after?.route;
     const finish=()=>{
@@ -72,7 +82,7 @@ const PromiseBook=(()=>{
       box.close();
     };
     function result(i){
-      route=i;
+      react();route=i;
       text.textContent=n?t.last:t.replies[i];
       footer.replaceChildren(node('button',replay?'讀完了':'收進回憶簿',finish));
     }
@@ -161,7 +171,7 @@ const VillageDays=(()=>{
     const step=!a?0:a.choice==null?1:2;
     const opts=step===0?e.crops.map(c=>({label:CROPS[c].name+' ×'+e.n+'（持有 '+(s.inventory['crop_'+c]||0)+'）',value:c,disabled:!(s.inventory['crop_'+c]>=e.n)})):
       step===1?e.choices.map((label,i)=>({label,value:i})):[{label:a.day?'讀完了':'收進相簿',value:true}];
-    const value=await UI.choose(e.title+'\n'+[e.start,e.middle,e.ends[a?.choice]][step],opts,'下次再來');
+    const value=await UI.choose('[[avatar:farmer|]] 農婦奶奶 · '+(step+1)+'/3\n'+e.title+'\n'+[e.start,e.middle,e.ends[a?.choice]][step]+(step===0?'\n任選一種交付\n'+e.crops.map(k=>Meadow.source('crop_'+k)).join('\n')+'':''),opts,'下次再來');
     if(value==null||a?.day||s!==Game.s)return;
     if(!step&&!await SaveUI.ask('交出'+CROPS[value].name+' ×'+e.n+'？這份食材會用於村莊活動。'))return;
     const ok=await advance(s,e,step,value);
@@ -249,6 +259,7 @@ const Yearbook=(()=>{
     function paint(){
       const v=select.value;list.replaceChildren();
       const values=entries(s).filter(m=>v==='all'||(v==='pair'?m.pair:v==='old'?!valid(m.day)&&!m.pair:valid(m.day)?m.day[0]===+v:m.pair&&+v===s.year));
+      wrap.querySelector('summary').textContent='這一年 · 牧場回憶（'+values.length+'）';
       const order=m=>valid(m.day)?m.day[0]*10000+m.day[1]*100+m.day[2]:m.pair?Infinity:0;
       for(const m of values.sort((a,b)=>order(b)-order(a))){
         const b=node('button',m.title,()=>show(s,m,paint));b.append(node('small',stamp(m)+(m.key&&s.displayPage===m.key?' · 家中展示':'')));list.append(b);

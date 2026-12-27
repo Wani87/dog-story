@@ -15,6 +15,9 @@ const Art = (() => {
   // 美術拆成 js/art/*.js（見 tools/split_art.py）：core＝開場的莊園、forest、village，小狗每隻一個檔。
   // 用 <script> 載入，雙擊 index.html（file://）和網頁版都能用。
   const M = typeof ART_MANIFEST === 'undefined' ? null : ART_MANIFEST;
+  if(M)M.parts.meadow_story=[['meadow_story',448]];
+  if(M)for(const [n,kb] of [['spring',580],['brook',280],['meadow_title',616],['meadow_prop',52]])if(!M.parts.core.some(([key])=>key===n))M.parts.core.push([n,kb]);
+  if (M && !M.parts.core.some(([n])=>n==='ui_icons')) M.parts.core.push(['ui_icons',262]);
   if (M && !M.parts.core.some(([name])=>name==='promise_crops')) M.parts.core.push(['promise_crops',295]);
   const used = [];                       // 已套用美術的 sheet 名稱
   const files = {};                      // 檔名 -> Promise
@@ -26,7 +29,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227i", "secret1": "20261226i", "spirit1": "20261226j", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"brook": "20261227k", "dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "meadow_prop": "20261227k", "meadow_story": "20261227k", "meadow_title": "20261227k", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227k", "secret1": "20261226i", "spirit1": "20261226j", "spring": "20261227k", "ui_icons": "20261227k", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -125,9 +128,6 @@ const Art = (() => {
     const ov = document.getElementById('start-overlay'), logo = document.getElementById('start-logo'); if (!M || !M.parts.tl) return;
     const get = (part, code) => { const f = (M.parts[part] || [])[0]; return f ? script(f[0]).then(() => ART_LOADED[f[0]].drop[code][0]) : Promise.reject(new Error(part)); };
     get('tl', 'ui_title_logo').then(u => { logo.src = u; ov.classList.add('has-logo'); }).catch(() => { /* 沒有就用文字標題 */ });
-    const mq = window.matchMedia('(orientation: portrait)');
-    const bg = () => { if (ov.classList.contains('hidden')) return; const p = mq.matches; get(p ? 'tt' : 'tw', p ? 'ui_title_bg_tall' : 'ui_title_bg').then(u => { if (mq.matches === p) { ov.style.backgroundImage = `url("${u}")`; ov.classList.add('has-bg'); } }).catch(() => { /* 維持底色 */ }); };
-    bg(); if (mq.addEventListener) mq.addEventListener('change', bg);
   }
   function apply() { live = true; pending.splice(0).forEach(register); }
   const find = f => { for (const n in ART_LOADED) { const v = f(ART_LOADED[n]); if (v) return v; } return null; };
@@ -163,20 +163,88 @@ const Art = (() => {
   }
   // 道具圖示（如果 art_drop 有放）：回傳 data URI 或 null，給之後背包／商店介面使用
   const icon = code => find(d => (d.icons && d.icons[code]) || (d.drop && d.drop[code] && d.drop[code][0]));
-  // 介面用：有圖示就回傳 <img>，沒有就回傳表情符號（HTML 字串，只放設定檔裡的固定文字）
-  const ico = (code, emoji) => { const u = icon(code); return u ? `<img class="ico" src="${u}" alt="${emoji || ''}">` : (emoji || ''); };
+  // 介面用：先找指定圖示，再查通用圖示（HTML 字串，只放設定檔裡的固定文字）
+  const ico = (code, emoji) => { const u = code && icon(code) || (EMOJI[emoji] && uriOf(EMOJI[emoji])); return u ? `<img class="ico" src="${u}" alt="">` : (emoji || ''); };
   // ---------- 表情符號換成美術圖 ----------
   // 文字裡的表情符號會自動換成下表的圖；還沒有圖的代號先維持表情符號，GPT 的圖放進 art_drop 重建後會自動換上，不用改程式。
   // 同一個符號在不同地方要用不同圖時，文字寫成 [[代號|表情符號]]，例如 [[fish_carp|🐟]]、[[avatar:mayor|👴]]。
   const EMOJI = {
-    '🪙': 'icon_gold', '🏆': 'trophy', '🥇': 'trophy', '🎾': 'prop_ball', '🎣': 'rod_1', '🦴': 'treat', '🍖': 'game', '⛏️': 'hoe_1', '⛲': 'deco_fountain',
-    '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💗': 'fx_heart', '💕': 'fx_heart', '🧸': 'icon_toy', '💤': 'fx_sleep', '❕': 'fx_alert',
+    '📜': 'icon_ui_quest',
+    '👗': 'icon_ui_dress',
+    '⚠️': 'icon_ui_warning',
+    '✔': 'icon_ui_check',
+    '🔁': 'icon_ui_repeat',
+    '↩': 'icon_ui_back',
+    '▶': 'icon_ui_play',
+    '🎁': 'icon_ui_gift',
+    '🎂': 'icon_ui_cake',
+    '📦': 'icon_ui_parcel',
+    '🪓': 'icon_ui_axe',
+    '🎯': 'icon_ui_target',
+    '🏁': 'icon_ui_finish',
+    '🌧️': 'icon_ui_rain',
+    '🪨': 'icon_ui_rock',
+    '🌼': 'icon_ui_daisy',
+    '👒': 'icon_ui_strawhat',
+    '🧺': 'icon_ui_basket',
+    '🧣': 'icon_ui_scarf',
+    '⛄': 'icon_ui_snowman',
+    '🌈': 'icon_ui_rainbow',
+    '⚡': 'icon_ui_bolt',
+    '👓': 'icon_ui_glasses',
+    '🥽': 'icon_ui_goggles',
+    '🧢': 'icon_ui_cap',
+    '👴': 'avatar:mayor',
+    '🐕‍🦺': 'avatar:trainer',
+    '🐟': 'fish_carp',
+    '🍅': 'crop_tomato',
+    '🌽': 'crop_corn',
+    '🎃': 'crop_pumpkin',
+    '🍓': 'crop_strawberry',
+    '🌻': 'crop_sunflower',
+    '🍠': 'crop_sweetpotato',
+    '🥬': 'crop_radish',
+    '🫛': 'crop_pea',
+    '🍉': 'crop_watermelon',
+    '🥕': 'crop_carrot',
+    '🫐': 'crop_starberry',
+    '🐠': 'fish_trout',
+    '🐍': 'fish_eel',
+    '🎏': 'fish_koi',
+    '🐡': 'ui_fish_firefly',
+    '🐉': 'ui_fish_stardragon',
+    '🪵': 'icon_wood',
+    '🌳': 'wood_rare',
+    '🔮': 'ore_legend',
+    '🥣': 'ui_farm_dog_bowl',
+    '🪑': 'deco_bench',
+    '🛖': 'deco_cabin',
+    '🏮': 'deco_lamp',
+    '🎋': 'forage_bamboo',
+    '🍯': 'forage_honey',
+    '🍄': 'forage_matsutake',
+    '🌰': 'forage_chestnut',
+    '💎': 'gem_dustruby',
+    '❔': 'ui_fx_curious',
+    '💢': 'ui_fx_angry',
+    '💫': 'ui_fx_dizzy',
+    '❗': 'fx_alert',
+    '❌': 'icon_ui_error', '⏰': 'icon_ui_clock',
+    '🛠': 'icon_smith',
+    '🪙': 'icon_gold', '🏆': 'trophy', '🥇': 'icon_ui_medal', '🎾': 'prop_ball', '🎣': 'rod_1', '🦴': 'treat', '🍖': 'game', '⛏️': 'hoe_1', '⛲': 'deco_fountain',
+    '🐛': 'fx_bug', '🌱': 'fx_sprout', '💧': 'fx_water', '💦': 'fx_water', '✨': 'fx_sparkle', '💖': 'fx_heart', '💗': 'fx_heart', '💕': 'icon_ui_hearts', '🧸': 'icon_toy', '💤': 'fx_sleep', '❕': 'fx_alert',
     '🧑‍🌾': 'icon_farm', '🌾': 'icon_harvest', '⛰️': 'icon_patrol', '🏘️': 'icon_village', '🏡': 'icon_home', '🏠': 'icon_home', '🌲': 'icon_forest', '🐶': 'icon_dog', '🌙': 'icon_sleep', '🔒': 'icon_lock',
-    '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue', '📜': 'town_notice_board', '🎁': 'treat',
+    '🤚': 'icon_pet', '💬': 'icon_chat', '🛒': 'icon_shop', '🔨': 'icon_smith', '⚒️': 'icon_smith', '📖': 'icon_clue',
     '🌸': 'season_spring', '☀️': 'season_summer', '🍁': 'season_autumn', '❄️': 'season_winter',
     '⭐': 'icon_legend', '👑': 'icon_honor', '💪': 'trait_diligent', '👁️': 'trait_keen', '🍀': 'trait_lucky',
     '🆘': 'icon_unstick', '💾': 'icon_save', '📝': 'icon_data', '🗺️': 'icon_map', '🎵': 'icon_music', '🔇': 'icon_music_off', '🔊': 'icon_sfx', '🔈': 'icon_sfx_off', '🖥️': 'icon_quality', '🎒': 'icon_bag', '🐾': 'icon_dex', '⛶': 'icon_full'
   };
+  // Match with or without the Unicode emoji presentation selector.
+  for(const [key,value] of Object.entries(EMOJI)){
+    const plain=key.replaceAll('️','');
+    EMOJI[plain]=value;
+    EMOJI[plain+'️']=value;
+  }
   const RE = new RegExp('\\[\\[([\\w:]+)\\|([^\\]]*)\\]\\]|(' + Object.keys(EMOJI).sort((a, b) => b.length - a.length).join('|') + ')', 'g');
   const uriOf = code => code.startsWith('avatar:') ? avatar(code.slice(7)) : icon(code);
   // 把文字切成 [{ text }|{ code, text }]
@@ -189,7 +257,7 @@ const Art = (() => {
   function nodes(text) {
     const f = document.createDocumentFragment();
     split(text).forEach(p => {
-      const u = p.code && uriOf(p.code);
+      const u = p.code && (uriOf(p.code) || (EMOJI[p.text] && uriOf(EMOJI[p.text])));
       if (u) { const im = document.createElement('img'); im.className = 'ico'; im.src = u; im.alt = ''; f.appendChild(im); } else f.appendChild(document.createTextNode(p.text));
     });
     return f;
@@ -205,9 +273,26 @@ const Art = (() => {
     L.forEach(n => { if (/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.parentNode.tagName)) return; const p = split(n.data); if (p.some(x => x.code)) n.replaceWith(nodes(n.data)); });
     return root;
   }
+  // Cover dynamic labels set by textContent, leaving editable content and save codes intact.
+  function watchLabels(){
+    const marked=/[\p{Extended_Pictographic}⛶]/u;
+    function visit(n){
+      if(n.nodeType===3){
+        if(marked.test(n.data)&&n.isConnected&&!n.parentElement.closest('script,style,textarea,option,[contenteditable]')&&split(n.data).some(p=>p.code&&uriOf(p.code)))n.replaceWith(nodes(n.data));
+      }else if(n.nodeType===1&&n.isConnected&&!/^(IMG|CANVAS|SCRIPT|STYLE|TEXTAREA|OPTION)$/.test(n.tagName)){
+        const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT),list=[];
+        while(w.nextNode())if(marked.test(w.currentNode.data))list.push(w.currentNode);
+        list.forEach(visit);
+      }
+    }
+    new MutationObserver(records=>{
+      for(const r of records)if(r.type==='characterData')visit(r.target);else r.addedNodes.forEach(visit);
+    }).observe(document.body,{childList:true,characterData:true,subtree:true});
+    document.documentElement.style.setProperty('--care-heart','url("'+icon('fx_heart')+'")');
+  }
   // 畫布用（場景標籤、浮動特效）：先解碼好，之後可以直接畫；沒有圖回傳 null
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
   function readyImgs(more = []) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

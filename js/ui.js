@@ -96,7 +96,8 @@ const UI = (() => {
     $('hud-contest').classList.toggle('today', s.day === CONTEST.DAY && !s.contest.done);
     $('fn-btn').classList.toggle('today', s.day === CONTEST.DAY && !s.contest.done);      // 比賽日：手機「功能」鈕亮紅點
     [['gold', '🪙'], ['wood', '🪵'], ['ore', '⛏️']].forEach(([k, e]) => { const n = $('res-ico-' + k); if (!n.firstChild) n.innerHTML = Art.ico('icon_' + k, e); });   // 資源列圖示
-    $('res-gold').textContent = s.gold;
+    Orchard.refresh(s);
+    Meadow.balance(s);
     const sum = kind => Object.keys(MATERIALS).filter(k => MATERIALS[k].kind === kind).reduce((a, k) => a + (s.inventory[k] || 0), 0);
     $('res-wood').textContent = sum('wood');
     $('res-ore').textContent = sum('ore');

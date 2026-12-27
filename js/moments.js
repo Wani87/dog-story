@@ -170,6 +170,19 @@ const Moments = (() => {
     box.appendChild(el('h2', '', `💖 紀念相簿　${n} / ${codes.length}`));
     Yearbook.album(box);
     box.appendChild(el('h4', 'ttl-cat', '精彩時刻'));
+    const pick=el('select','album-filter');pick.setAttribute('aria-label','精彩時刻分類');
+    pick.add(new Option('全部時刻','all'));pick.add(new Option('重溫回憶 · '+n,'seen'));pick.add(new Option('探索線索 · '+(codes.length-n),'missing'));
+    box.append(pick);
+    const empty=el('p','sub','');box.append(empty);empty.hidden=true;
+    pick.onchange=()=>{
+      let count=0;
+      for(const item of grid.children){
+        const locked=item.classList.contains('locked');
+        item.hidden=pick.value==='seen'?locked:pick.value==='missing'?!locked:false;
+        if(!item.hidden)count++;
+      }
+      empty.hidden=count>0;empty.textContent=pick.value==='seen'?'還沒有收藏，選「探索線索」看看從哪裡開始。':'所有時刻都收齊了！';
+    };
     const grid = el('div', 'al-grid'); box.appendChild(grid);
     codes.forEach(c => {
       const S = SCENES[c], a = A[c], card = el(a ? 'button' : 'div', 'al-card' + (a ? '' : ' locked')), pic = el('div', 'al-pic'); card.appendChild(pic);
@@ -178,7 +191,7 @@ const Moments = (() => {
         Art.needReact(c).then(art => compose(pic, c, art, dog, a.item, true));
         card.onclick = () => show(c, { dog: a.dog, item: a.item, sub: `${dayText(a.day)}　${whoText(a, S)}`, replay: true });
       } else pic.appendChild(el('span', 'al-q', '？'));
-      card.appendChild(el('b', '', a ? S.name : '？？？')); card.appendChild(el('span', '', a ? `${dayText(a.day)}\n${whoText(a, S)}` : S.hint)); grid.appendChild(card);
+      card.appendChild(el('b', '', a ? S.name : '發現線索')); card.appendChild(el('span', '', a ? `${dayText(a.day)}\n${whoText(a, S)}` : S.hint)); grid.appendChild(card);
     });
     box.appendChild(el('h4', 'ttl-cat', `小狗回憶　${s.dogs.length} 隻`));
     const list = el('div', 'al-dogs'); box.appendChild(list);

@@ -101,7 +101,7 @@ const SaveUI = (() => {
   function watch() {
     Game.onStorageFail(() => {
       const b = document.getElementById('btn-save'); if (b) b.classList.add('warn');
-      UI.toast('⚠️ 無法自動存檔！請到「功能」→ 💾 複製存檔碼或下載存檔檔案，避免進度遺失', 7000);
+      UI.toast('⚠️ 無法自動存檔！請到' + Meadow.path('save') + ' 複製存檔碼或下載存檔檔案，避免進度遺失', 7000);
     });
   }
   return { open, recover, watch, ask };

@@ -128,7 +128,7 @@ const Assets = (() => {
       blob(g, cx + 15, by - 27, 4, 3, '#3b2f22');
       if (def && def.acc) {                          // 季節配件（頭上）
         g.font = '34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(def.acc, cx + 12, by - 58);
+        const im=Art.img(Art.EMOJI[def.acc]); if(im)g.drawImage(im,cx-5,by-75,34,34);
       }
     }
     return register(name, c, F);
@@ -172,7 +172,7 @@ const Assets = (() => {
     blob(g, cx - 18, 60, 5, 3.5, 'rgba(255,120,120,.5)'); blob(g, cx + 18, 60, 5, 3.5, 'rgba(255,120,120,.5)');
     if (def.beard) { blob(g, cx, 76, 18, 10, def.beard); }          // 鬍子（村長白、鐵匠紅棕）
     g.font = '40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(def.hat, cx, 20);
+    const hat=Art.img(Art.EMOJI[def.hat]); if(hat)g.drawImage(hat,cx-20,0,40,40);
     return register('npc_' + id, c, 1);
   }
 
@@ -207,7 +207,7 @@ const Assets = (() => {
       const g = sheets[name].source.getContext('2d');
       const fw = src.source.width / src.frames, fs = Math.round(fw * 0.17);
       g.font = fs + 'px sans-serif'; g.textAlign = 'center';
-      for (let i = 0; i < src.frames; i++) { const m = Art.img('fx_sparkle'); if (m) g.drawImage(m, i * fw + fw * 0.68, fw * 0.12, fw * 0.2, fw * 0.2); else g.fillText('✨', i * fw + fw * 0.78, fw * 0.28); }
+      for (let i = 0; i < src.frames; i++) { const m = Art.img('fx_sparkle'); if (m) g.drawImage(m, i * fw + fw * 0.68, fw * 0.12, fw * 0.2, fw * 0.2);  }
       sheets[name].texture.needsUpdate = true;
     }
     return name;

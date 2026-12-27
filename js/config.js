@@ -69,6 +69,9 @@ const FARM = {
   BUMPER: 0.05,          // 大豐收：每次收成的機率，每塊田多收 1 份
   COMBO: 5, COMBO_MS: 1600      // 滑動收成：連續採幾株多 1 份；隔多久沒採就重新算
 };
+// 巨大作物：2 × 2 四塊同種作物，最後一塊成熟的那晚有機會長成一顆大的，四塊一起收、每塊收成變 TIMES 倍。
+// 圖是 farm_giant_<作物>，還沒打包進遊戲之前不會出現（Farming.giantOK）。要加別種作物：先有圖，再加進 CROPS；草莓（收多次）、地瓜（越放越多）不適合
+const GIANT = { CROPS: ['pumpkin', 'watermelon', 'cabbage'], CHANCE: 0.1, TIMES: 2 };
 const RARITY = [
   { name: '普通', color: '#7c8a96', weight: 60, speed: 1.6 },
   { name: '稀有', color: '#3d9be0', weight: 28, speed: 2.4 },

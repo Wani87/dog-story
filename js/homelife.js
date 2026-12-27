@@ -36,6 +36,24 @@ const HomeLife = (() => {
         const L = H.free('sniff', a), it = L[Math.floor(Math.random() * L.length)]; if (!it || !H.claim(it.id, a) || !(yield* smell(a, it))) return false;
         if (Math.random() < (a.trait === 'lucky' ? 0.95 : 0.75) || a.play) yield* play(a, it); a.play = false; return true;
       } },
+      yarn: { w: 0.8, cool: 45, trait: ['lucky', 'greedy'], can: a => H.free('yarn', a).length > 0, *run(a) {
+        const L = H.free('yarn', a), it = L[Math.floor(Math.random() * L.length)]; if (!it || !H.claim(it.id, a) || !(yield* smell(a, it))) return false;
+        yield* play(a, it); return true;
+      } },
+      // 狗屋：走到正面 → 聞一聞 → 進去趴著、睡一下 → 出來伸懶腰。太大隻的鑽不進去，趴在門口
+      den: { w: 1.2, cool: 60, night: 1.6, can: a => H.free('den', a).length > 0, *run(a) {
+        const L = H.free('den', a), it = L[Math.floor(Math.random() * L.length)]; if (!it || !H.claim(it.id, a)) return false; const q = H.door(it, a), c = H.beside(a, it, q.cells); if (!c) return false;
+        say('走向狗屋'); if (!(yield* walk(c))) return false; H.faceTo(a, it); say('聞聞狗屋'); emo('fx_sniff', 1.4); yield* stay(1.4, t => pose('sniff', swap(t, 2.2)));
+        if (!H.fits(a)) { say('太大隻了，趴在狗屋門口'); a.face = q.face; yield* lieDown(a, R(7, 12)); return true; }
+        say('鑽進狗屋'); yield* slide(...q.sill); a.den = it.id; yield* slide(...q.bed); a.face = q.face; yield* stay(0.4, stand);
+        say('在狗屋裡趴著'); yield* lieDown(a, R(5, 8)); say('在狗屋裡睡著了'); yield* asleep(a, R(12, 22) * a.pace); say('睡飽了，從狗屋出來'); yield* stay(0.5, stand);
+        yield* slide(...q.sill); a.den = null; yield* slide(c[0] + 0.5, c[1] + 0.5); yield* stretch(); return true;
+      } },
+      // 壁爐：點火的時候（秋冬、晚上）才會來，最多兩隻一起
+      warm: { w: 1.1, cool: 50, can: a => !!H.hearth(a), *run(a) {
+        const h = H.hearth(a); if (!h || !H.claim(h.key, a)) return false; say('走向壁爐'); if (!(yield* walk(h.c))) return false; H.faceTo(a, h.it); emo('fx_happy', 1.7); say('在壁爐前取暖'); yield* stay(R(2, 3.5), sit); yield* lieDown(a, R(7, 11));
+        if (Math.random() < 0.6) { say('在壁爐前睡著了'); yield* asleep(a, R(9, 16) * a.pace); yield* stretch(); } return true;
+      } },
       // —— 陪伴 ——
       hero: { w: 0.8, cool: 25, *run(a) {
         const h = H.hero(), c = H.cell(a, h, 1, 2.3); if (!c) return false; say('走到你身邊'); if (!(yield* walk(c))) return false; const away = () => Math.hypot(h.x - a.x, h.y - a.y) > 3.6;
@@ -49,22 +67,22 @@ const HomeLife = (() => {
     function* smell(a, it) { const c = H.beside(a, it); if (!c) return false; say(`走向${H.nameOf(it)}`); if (!(yield* walk(c))) return false; H.faceTo(a, it); say(`聞聞${H.nameOf(it)}`); emo('fx_sniff', 1.4); yield* stay(1.8, t => pose('sniff', swap(t, 2.2))); return true; }
     // 玩球：先找一條地板夠長的直線，球只在這條線上滾，所以不會穿過家具或牆。沒有夠長的地方就不玩
     function* play(a, it) {
-      const n = H.lane(a, it); if (!n || !H.claim('ball', a)) return false; const [dx, dy] = n.dir, at = k => [n.x + dx * k, n.y + dy * k];
-      say('叼出一顆球'); if (!(yield* walk(n.cell))) return false; H.facePoint(a, ...at(1)); const [mx, my] = H.mid(it), b0 = at(n.reach);
-      emo('fx_play', 1.8); yield* stay(0.7, t => { const k = Math.min(1, t / 0.7); stand(); H.ball(a, mx + (b0[0] - mx) * k, my + (b0[1] - my) * k, 0.5 + Math.sin(k * Math.PI) * 0.9 - 0.5 * k); }); H.ball(a, ...b0, 0);      // 球從玩具箱跳出來
-      const hops = Math.min(4, Math.max(1, Math.round(n.travel / 1.1))), step = n.travel / hops; say('玩球');
+      const yarn = it.kind === 'yarn', up = yarn ? 0.35 : 1, n = H.lane(a, it, yarn ? 2.6 : 4.5); if (!n || !H.claim('ball', a)) return false; const [dx, dy] = n.dir, at = k => [n.x + dx * k, n.y + dy * k];
+      say(yarn ? '撥弄毛線球' : '叼出一顆球'); if (yarn) H.ball(a, ...H.mid(it), 0, it.id); if (!(yield* walk(n.cell))) return false; H.facePoint(a, ...at(1)); const [mx, my] = H.mid(it), b0 = at(n.reach);
+      emo('fx_play', 1.8); yield* stay(0.7, t => { const k = Math.min(1, t / 0.7); stand(); H.ball(a, mx + (b0[0] - mx) * k, my + (b0[1] - my) * k, (yarn ? 0 : 0.5) + Math.sin(k * Math.PI) * 0.9 * up - (yarn ? 0 : 0.5 * k)); }); H.ball(a, ...b0, 0);      // 球從玩具箱跳出來
+      const hops = Math.min(4, Math.max(1, Math.round(n.travel / 1.1))), step = n.travel / hops; say(yarn ? '追著毛線球玩' : '玩球');
       for (let i = 0; i < hops; i++) {
         yield* stay(R(0.45, 0.75), () => pose('ball', 0)); const f = n.reach + step * i;
         yield* stay(0.55, t => { pose('ball', 1); const k = 1 - Math.pow(1 - Math.min(1, t / 0.55), 2); H.ball(a, ...at(f + step * k), Math.abs(Math.sin(k * Math.PI * 2)) * 0.12); }); H.ball(a, ...at(f + step), 0);
         if (i < hops - 1) { yield* slide(...at(step * (i + 1)), 2.4); H.facePoint(a, ...at(step * (i + 1) + 1)); }
       }
-      emo('fx_happy', 1.8); yield* stay(1.6, sit); const e = at(n.reach + n.travel); yield* stay(0.7, t => { sit(); const k = Math.min(1, t / 0.7); H.ball(a, e[0] + (mx - e[0]) * k, e[1] + (my - e[1]) * k, Math.sin(k * Math.PI) * 1.1 + 0.5 * k); }); H.ball(a, null); return true;      // 球跳回玩具箱
+      emo('fx_happy', 1.8); yield* stay(1.6, sit); const e = at(n.reach + n.travel); yield* stay(0.7, t => { sit(); const k = Math.min(1, t / 0.7); H.ball(a, e[0] + (mx - e[0]) * k, e[1] + (my - e[1]) * k, Math.sin(k * Math.PI) * 1.1 * up + (yarn ? 0 : 0.5 * k)); }); H.ball(a, null); return true;      // 球跳回玩具箱；毛線球滾回原位
     }
     // 依性格、信賴、熟伴、剛做過什麼、另一隻在做什麼，決定下一件事。只改機率，不會完全排除
     function choose(a) {
       const L = Object.keys(ACTS).filter(k => !ACTS[k].can || ACTS[k].can(a)).map(k => {
         const d = ACTS[k]; let w = d.w * (a.taste[k] || 1); if (d.trait && d.trait.includes(a.trait)) w *= 2.2;
-        const ago = a.t - (a.did[k] === undefined ? -1e9 : a.did[k]); if (ago < (d.cool || 10)) w *= 0.08; if (k === 'hero' && a.trust >= 60) w *= 1.8; if (k === 'bed' && H.night()) w *= 2;
+        const ago = a.t - (a.did[k] === undefined ? -1e9 : a.did[k]); if (ago < (d.cool || 10)) w *= 0.08; if (k === 'hero' && a.trust >= 60) w *= 1.8; if (k === 'bed' && H.night()) w *= 2; if (d.night && H.night()) w *= d.night; if (k === 'warm' && H.winter()) w *= 2;
         const same = H.others(a).filter(o => o.doing === k).length; if (same) w *= Math.pow(0.25, same); if (k === 'friend' && H.buddy(a) && H.pals(a, H.buddy(a))) w *= 2.4; return [k, w];
       });
       let x = Math.random() * L.reduce((s, e) => s + e[1], 0); for (const [k, w] of L) if ((x -= w) <= 0) return k; return 'sit';

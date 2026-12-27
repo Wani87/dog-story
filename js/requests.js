@@ -64,6 +64,7 @@ const Requests = {
     if (q.clue) { const L = Wild.freshClues(s, q.npc); if (L.length) { const d = this.any(L); Dogs.addHint(s, d.id); out.clue = d.id; } else gift = ['treat', 1]; }      // 這幾天剛好都聽過了，就改送零食
     if (!q.clue && Math.random() < REQ.CLUE) { const L = Wild.freshClues(s, q.npc); if (L.length) { out.clue = this.any(L).id; out.extra = true; Dogs.addHint(s, out.clue); } }
     if (gift) { s.inventory[gift[0]] = (s.inventory[gift[0]] || 0) + gift[1]; out.gift = gift; }
+    if(typeof Meadow!=='undefined'&&s===Game.s)Meadow.completedJob(s);
     R.list.splice(i, 1); R.done = (R.done || 0) + 1; return out;
   },
   itemText(k) { const it = Village.itemInfo(k); return `[[${it.code}|${it.emoji}]]${k === 'treat' ? '高級狗零食' : it.name}`; },

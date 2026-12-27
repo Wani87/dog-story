@@ -193,7 +193,7 @@ const FishGame = (() => {
         if (!timed && !st.hidden && st.time < st.noticeUntil) t = DOG_BY_ID[P.assisted ? P.skill.pal : P.skill.dog.id].name + ' · ' + st.notice;
         if (t !== said) tip.textContent = said = t;
       };
-      let barkT = 0; const bark = () => { Sound.play('bark'); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
+      let barkT = 0; const bark = () => { Sound.play('bark',P.guide); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
       const move = e => {
         const r = bar.getBoundingClientRect();
         input.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); input.idle = false; st.on = true;      // 比賽：一移動就開始計時

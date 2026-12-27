@@ -68,7 +68,7 @@ const PatrolUI = (() => {
         Game.save(); Game.emit('inv');
         say(r.text, r.ok ? 'lg-ok' : 'lg-no');
         if (r.items.length) { say('得到 ' + tally(r.items)); Sound.play(r.items.some(k => k === 'seed_starberry' || MATERIALS[k] && MATERIALS[k].tier) ? 'win' : 'sparkle'); }
-        else if (r.follow) Sound.play('bark');
+        else if (r.follow) Sound.play('bark',o.dog||s.party[0]);
         if (!r.ok) {
           if (r.protectedItem) say(DOG_BY_ID[t.skill.pal].name+'護住了'+label(r.protectedItem)+'，掉了'+label(r.lost)+'。','lg-ok');
           else if (r.caught) say(DOG_BY_ID[t.skill.dog.id].name+'接住了'+label(r.caught)+'！','lg-ok');
