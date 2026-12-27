@@ -49,20 +49,33 @@ const HOME_ITEMS = {
   // 第二批 2B：有互動。front＝小狗只從正面用，正面至少一格要走得到；parts＝除了本體還要的圖
   yarn:      { name: '毛線球',   code: 'home_yarn',      w: 1, d: 1, h: 0.45, dirs: 1, round: 0.24, need: true, use: 'yarn' },
   doghouse:  { name: '室內狗屋', code: 'home_doghouse',  w: 2, d: 2, h: 1.9,  dirs: 2, inset: 0.12, need: true, front: true, use: 'den', parts: ['home_doghouse_l_front', 'home_doghouse_r_front'] },
+  desklamp: { name: '桌燈', code: 'home_desklamp', w: 1, d: 1, h: 0, dirs: 1, layer: 'top' },
+  vase: { name: '花瓶', code: 'home_vase', w: 1, d: 1, h: 0, dirs: 1, layer: 'top' },
+  photo: { name: '相框', code: 'home_photo', w: 1, d: 1, h: 0, dirs: 2, layer: 'top' },
+  walllamp: { name: '壁燈', code: 'home_walllamp', w: 1, d: 1, h: 0, dirs: 1, layer: 'wall' },
+  clock: { name: '時鐘', code: 'home_clock', w: 1, d: 1, h: 0, dirs: 1, layer: 'wall' },
+  picture: { name: '牧場掛畫', code: 'home_picture', w: 1, d: 1, h: 0, dirs: 1, layer: 'wall' },
+  pennant: { name: '紀念旗', code: 'home_pennant', w: 1, d: 1, h: 0, dirs: 1, layer: 'wall' },
   fireplace: { name: '壁爐',     code: 'home_fireplace', w: 2, d: 1, h: 1.6,  dirs: 2, inset: 0.06, need: true, front: true, use: 'warm', parts: ['home_fire'] }
 };
 const HomeGrid = (() => {
   const key = (x, y) => x + ',' + y, layer = it => HOME_ITEMS[it.kind].layer || 'floor';
   const size = (kind, dir) => { const f = HOME_ITEMS[kind]; return dir % 2 ? [f.d, f.w] : [f.w, f.d]; };
-  function cells(it) { const [w, d] = size(it.kind, it.dir), L = []; for (let y = 0; y < d; y++) for (let x = 0; x < w; x++) L.push([it.x + x, it.y + y]); return L; }
+  function cells(it) { if (decor(it)) return []; const [w, d] = size(it.kind, it.dir), L = []; for (let y = 0; y < d; y++) for (let x = 0; x < w; x++) L.push([it.x + x, it.y + y]); return L; }
   const inside = (room, x, y) => x >= 0 && y >= 0 && x < room.w && y < room.d;
+  // 桌面沿用桌子的左上格，牆位沿用外牆邊格。兩者都不占地。
+  const decor = i => ['top','wall'].includes(layer(i));
+  const table = i => ['table','desk','lowtable','nightstand'].includes(i.kind);
+  const same = (a,b) => a.x === b.x && a.y === b.y;
+  const child = (items,i) => table(i) && i.on && items.find(o => o.on && layer(o) === 'top' && same(i,o));
+  const ordered = items => [...items].sort((a,b) => Number(decor(a)) - Number(decor(b)));
   const placed = items => items.filter(i => i.on);
   const has = (L, x, y) => !!L && L.some(c => c[0] === x && c[1] === y);
   const isWall = (room, x, y) => has(room.wall, x, y), isGate = (room, x, y) => !!room.gates && room.gates.some(g => has(g.cells, x, y));
   // 這一格在哪個房間；內牆、門洞和沒有隔間的房子回傳 null
   const zoneAt = (room, x, y) => room.zoneMap ? room.zoneMap.get(key(x, y)) || null : (room.zones || []).find(z => x >= z.x && y >= z.y && x < z.x + z.w && y < z.y + z.d) || null;
   // 走不過去的格子（地毯以外的家具；給了 room 就連內牆一起算）
-  function solid(items, room) { const S = new Set((room && room.wall || []).map(c => key(...c))); placed(items).forEach(i => { if (layer(i) !== 'rug') cells(i).forEach(([x, y]) => S.add(key(x, y))); }); return S; }
+  function solid(items, room) { const S = new Set((room && room.wall || []).map(c => key(...c))); placed(items).forEach(i => { if (layer(i) === 'floor') cells(i).forEach(([x, y]) => S.add(key(x, y))); }); return S; }
   // 從門口走得到的格子
   function reach(room, S) {
     const [sx, sy] = room.entry[0], R = new Set(); if (S.has(key(sx, sy))) return R; const Q = [[sx, sy]]; R.add(key(sx, sy));
@@ -121,6 +134,16 @@ const HomeGrid = (() => {
   }
   // 能不能放。回傳 '' 可以，否則是原因
   function check(room, items, it) {
+    if (decor(it)) {
+      const {x,y} = it, rest = placed(items).filter(o => o.id !== it.id);
+      if (!Number.isInteger(x) || !Number.isInteger(y) || !inside(room,x,y)) return '超出房間了';
+      if (layer(it) === 'wall') {
+        if ((x === 0) === (y === 0)) return '請選兩側外牆，避開牆角';
+        if (!x && y === room.door) return '門口要留空';
+        if (!y && (room.windows || [room.window]).some(([a,w]) => x < a+w && x+1 > a)) return '窗戶要留空';
+      } else if (!rest.some(o => table(o) && same(it,o))) return '請選圓木桌、茶几、床頭櫃或書桌';
+      return rest.some(o => layer(it) === layer(o) && same(it,o)) ? '這個位置已有擺飾' : '';
+    }
     const C = cells(it); if (C.some(([x, y]) => !inside(room, x, y))) return '超出房間了';
     if (C.some(([x, y]) => isWall(room, x, y))) return '這裡是牆壁'; if (C.some(([x, y]) => isGate(room, x, y))) return '門洞要留空，才走得過去';
     const mine = new Set(C.map(c => key(...c))), rest = placed(items).filter(o => o.id !== it.id);
@@ -156,5 +179,5 @@ const HomeGrid = (() => {
     const L = []; for (let y = 0; y < room.d; y++) for (let x = 0; x < room.w; x++) L.push([x, y]); const [w, d] = size(it.kind, it.dir), m = ([x, y]) => Math.hypot(x + w / 2 - (near ? near[0] : room.w / 2), y + d / 2 - (near ? near[1] : room.d / 2));
     return L.sort((a, b) => m(a) - m(b)).find(([x, y]) => !check(room, items, { ...it, x, y })) || null;
   }
-  return { build, wallOk, checkWalls, sealed, nameZones, isWall, isGate, zoneAt, key, size, cells, layer, inside, placed, solid, reach, around, front, spots, check, path, length, safe, findSpot };
+  return { decor, table, child, ordered, build, wallOk, checkWalls, sealed, nameZones, isWall, isGate, zoneAt, key, size, cells, layer, inside, placed, solid, reach, around, front, spots, check, path, length, safe, findSpot };
 })();

@@ -16,6 +16,14 @@ const Art = (() => {
   // 用 <script> 載入，雙擊 index.html（file://）和網頁版都能用。
   const M = typeof ART_MANIFEST === 'undefined' ? null : ART_MANIFEST;
   if(M)M.parts.meadow_story=[['meadow_story',448]];
+  // 2B 家具可先買圖紙，進屋時再下載圖檔。
+  if (M && M.parts.hm) {
+    if (!M.parts.hm.some(([key]) => key === 'home2b')) M.parts.hm.push(['home2b', 668]);
+    if (!M.parts.hm.some(([key]) => key === 'decor')) M.parts.hm.push(['decor', 299]);
+    for (const code of ['home_desklamp','home_vase','home_photo_l','home_photo_r','home_walllamp','home_clock','home_picture','home_pennant',
+      'home_doghouse_l','home_doghouse_r','home_doghouse_l_front','home_doghouse_r_front','home_fireplace_l','home_fireplace_r','home_fire','home_yarn'])
+      if (!M.codes.includes(code)) M.codes.push(code);
+  }
   if(M)for(const [n,kb] of [['spring',580],['brook',280],['meadow_title',616],['meadow_prop',52]])if(!M.parts.core.some(([key])=>key===n))M.parts.core.push([n,kb]);
   if (M && !M.parts.core.some(([n])=>n==='ui_icons')) M.parts.core.push(['ui_icons',262]);
   if (M && !M.parts.core.some(([name])=>name==='promise_crops')) M.parts.core.push(['promise_crops',295]);
@@ -29,7 +37,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"brook": "20261227k", "dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "meadow_prop": "20261227k", "meadow_story": "20261227k", "meadow_title": "20261227k", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227k", "secret1": "20261226i", "spirit1": "20261226j", "spring": "20261227k", "ui_icons": "20261227k", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"home2b":"20261227l","decor":"20261227l","brook": "20261227k", "dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "meadow_prop": "20261227k", "meadow_story": "20261227k", "meadow_title": "20261227k", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227k", "secret1": "20261226i", "spirit1": "20261226j", "spring": "20261227k", "ui_icons": "20261227k", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);

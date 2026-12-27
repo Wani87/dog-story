@@ -19,7 +19,9 @@ const HomeUI = (() => {
   const SURFACE = { floor: 'home_floor', wall: 'home_wall', door: 'home_door', window: 'home_window', low: 'home_wall_low', cap: 'home_wall_cap', post: 'home_wall_post', post2: 'home_wall_post_r', sill: 'home_door_sill' };      // 後五張是內牆，還沒有圖時用牆圖下半截和木色代替
   // 正式圖在遊戲裡一格菱形寬 160 px；圖的底邊中央往上 pad 是占地範圍的最低點那條線（見美術規格）
   const ART = { CELL: 160, PAD: 0.03 };
+  // 本機 #decor 可在樣品屋借用未交圖的擺飾，離屋即清除。
   const START = [['bed', 7, 0], ['table', 3, 3], ['chair', 5, 4], ['bowl', 8, 5], ['toybox', 0, 8], ['plant', 0, 0], ['rug', 5, 6], ['mat', 0, 0, 0, false]];
+  if (location.hash === '#decor') for (const kind of ['desk','nightstand','lowtable','desklamp','vase','photo','walllamp','clock','picture','pennant']) START.push([kind,0,0,0,false]);
   const $ = id => document.getElementById(id), R = (a, b) => a + Math.random() * (b - a);
   const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; };
   let S = null;      // 開著的時候才有；{ room, items, hero, dog 示範犬, dogs 房間裡的全部小狗, edit, held, ... }
@@ -154,12 +156,13 @@ const HomeUI = (() => {
   // 疊在家具上的另一張圖（狗屋前層）：和本體同尺寸、同定位
   function drawOver(it, code) { const im = pic(code); if (!im) return; const g = S.g, [w, d] = HomeGrid.size(it.kind, it.dir), k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k, H = im.naturalHeight * k; g.drawImage(mini(im, W), (pt(it.x, it.y + d)[0] + pt(it.x + w, it.y)[0]) / 2 - W / 2, pt(it.x + w, it.y + d)[1] - H * (1 - ART.PAD), W, H); }
   // 狗屋：本體 → 在裡面的小狗 → 前層（門洞是透明的）
+  const DEN_HEIGHT = 1.03; // 門洞內的顯示高度上限，不改入屋資格
   const DEN_IN = 0.14;      // 狗屋外牆從占格往內縮多少，和 dev_tools/home_guides6.py 的樣板一致
   function drawDen(it) { drawItem(it); const L = S.dogs.filter(d => d.den === it.id); if (!L.length) return; const g = S.g, m = DEN_IN, [w, d] = HomeGrid.size(it.kind, it.dir), [x0, y0, x1, y1] = [it.x + m, it.y + m, it.x + w - m, it.y + d - m], h = HOME_ITEMS[it.kind].h;
     g.save(); g.beginPath(); [pt(x0, y0, h), pt(x1, y0, h), pt(x1, y0), pt(x1, y1), pt(x0, y1), pt(x0, y1, h)].forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); g.clip(); L.forEach(drawDog); g.restore();      // 身體長的狗，尾巴不會穿出牆外
     drawOver(it, `${HOME_ITEMS[it.kind].code}_${it.dir % 2 ? 'r' : 'l'}_front`); }
   // 壁爐的火：秋冬整天、其他季節晚上才點。火底在爐膛口，離地 FIRE.z 格
-  const FIRE = { z: 0.17, w: 0.62, inset: 0 }, winter = () => Wild.season(Game.s) === 3, lit = () => !!S.real && (Wild.season(Game.s) >= 2 || S.real.night());
+  const FIRE = { z: 0.36, w: 0.54, inset: 0 }, winter = () => Wild.season(Game.s) === 3, lit = () => !!S.real && (Wild.season(Game.s) >= 2 || S.real.night());
   function drawFire(it) {
     drawItem(it); if (!lit()) return; const g = S.g, [w, d] = HomeGrid.size(it.kind, it.dir), r = it.dir % 2, c = r ? [it.x + w, it.y + d / 2] : [it.x + w / 2, it.y + d], q = pt(...(r ? [c[0] - FIRE.inset, c[1]] : [c[0], c[1] - FIRE.inset]), FIRE.z), t = document.documentElement.classList.contains('quiet') ? 0 : performance.now() / 1000 + it.x, f = 1 + Math.sin(t * 9) * 0.04 + Math.sin(t * 5.3) * 0.05, im = pic('home_fire');
     const o = pt(c[0] + (r ? 0.7 : 0), c[1] + (r ? 0 : 0.7)), R0 = S.u * 1.7 * (0.96 + f * 0.04); g.save(); g.translate(...o); g.scale(1, TILT); const G = g.createRadialGradient(0, 0, 0, 0, 0, R0); G.addColorStop(0, 'rgba(255,176,82,.36)'); G.addColorStop(1, 'rgba(255,176,82,0)'); g.fillStyle = G; g.beginPath(); g.arc(0, 0, R0, 0, 7); g.fill(); g.restore();      // 地上的暖光
@@ -174,7 +177,7 @@ const HomeUI = (() => {
     shadow(a, 0.42); sprite(sh.source, f * fw, fw, sh.source.height, ...pt(a.x, a.y), 2.2 * (sh.artScale || 1) * S.u, a.face, { y: a.moving ? Math.abs(Math.sin(a.t * 12)) * 0.08 : 0 });
   }
   function drawDog(a) {
-    const p = a.pose, im = p && a.img[p.p], K = ((ART_MANIFEST.poseK || {})[a.id] || {})[p && p.p] || 1, h = World.dogActorHeight(a.id) * 1.45 * S.u, at = pt(a.x, a.y, a.z || 0);
+    const p = a.pose, im = p && a.img[p.p], K = ((ART_MANIFEST.poseK || {})[a.id] || {})[p && p.p] || 1, h = Math.min(tall(a), a.den ? DEN_HEIGHT : Infinity) * S.u, at = pt(a.x, a.y, a.z || 0);
     const low = a.low = (a.low || 0) + ((a.rest ? 0.16 + h / S.u * 0.13 : 0) - (a.low || 0)) * 0.15;      // 趴著時身體壓在睡墊正中央，慢慢移過去
     if (a.rest || p && (p.p === 'lie' || p.p === 'sleep')) shadow(a, h / S.u * 0.38, low - 0.12, 0.28); else { if (a.meal) drawItem(a.meal.it); shadow(a, 0.36); } if (!Art.dogReady(a.id)) { tag(S.real ? '小狗準備中' : '示範犬載入中', at[0], at[1] - S.u * 0.4, 0.26); return; }
     let top = h * 0.7;      // 頭頂離腳底多高，情緒圖示放在這上面
@@ -198,7 +201,15 @@ const HomeUI = (() => {
   // 球：圖和戶外同一顆，離地高度 z
   function drawBall() {
     const b = S.ball, g = S.g, im = b.it ? pic('home_yarn') : pic('prop_ball') || pic('icon_toy'), [x, y0] = pt(b.x, b.y), y = pt(b.x, b.y, b.z)[1], r = (b.it ? 0.28 : 0.24) * S.u; g.fillStyle = 'rgba(60,40,20,.22)'; g.beginPath(); g.ellipse(x, y0, r * 0.85, r * 0.45, 0, 0, 7); g.fill();
-    g.save(); g.translate(x, y - r * 0.8); g.rotate(b.r); if (im && b.it) { const k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k; g.drawImage(im, -W / 2, S.hh + r * 0.8 - W * (1 - ART.PAD), W, W); } else if (im) g.drawImage(im, -r, -r, r * 2, r * 2); else { g.fillStyle = '#e8d34a'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, 7); g.fill(); } g.restore();
+    g.save();
+    if (im && b.it) {
+      // 原稿球心 (246,345)，排除右側線頭。靜止與滾動共用同一個落點。
+      const W = im.naturalWidth * S.hw * 2 / ART.CELL, cx = W * 246 / 512, cy = W * 345 / 512;
+      g.translate(x + cx - W / 2, y + S.hh + cy - W * (1 - ART.PAD));
+      g.rotate(b.r); g.drawImage(im, -cx, -cy, W, W);
+      g.restore(); return;
+    }
+    g.translate(x, y - r * 0.8); g.rotate(b.r); if (im) g.drawImage(im, -r, -r, r * 2, r * 2); else { g.fillStyle = '#e8d34a'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, 7); g.fill(); } g.restore();
   }
   // 睡墊的使用者：前角放小狗的頭像；挑選睡墊時每一張都標出來
   const faces = {};
@@ -217,8 +228,64 @@ const HomeUI = (() => {
     return out;
   }
   const actorBox = (a, draw) => ({ x0: a.x - 0.25, x1: a.x + 0.25, y0: a.y - 0.25, y1: a.y + 0.25, draw });
+  const { decor, table, child } = HomeGrid;
+  const isTop = i => HomeGrid.layer(i) === 'top';
+  const tables = () => S.items.filter(i => i.on && table(i));
+  function slots(i) {
+    if (isTop(i)) return tables().map(({x,y}) => ({...i,x,y}));
+    const L = [];
+    for (let x=1; x<S.room.w; x++) L.push({...i,x,y:0});
+    for (let y=1; y<S.room.d; y++) L.push({...i,x:0,y});
+    return L;
+  }
+  function anchor(i, host) {
+    if (!isTop(i)) return i.x ? pt(i.x+.5,0,2.35) : pt(0,i.y+.5,2.35);
+    const t = host || tables().find(t => t.x===i.x && t.y===i.y);
+    if (!t) return pt(i.x+.5,i.y+.5);
+    const [w,d] = HomeGrid.size(t.kind,t.dir);
+    // 依桌板中心校正，與碰撞高度分開。
+    const height = {table:1.16,desk:1.02,nightstand:.67,lowtable:.56};
+    return pt(t.x+w/2,t.y+d/2,height[t.kind]);
+  }
+  function wallFrame(i) {
+    return i.x ? wallY(i.x+.04,.92,1.89,2.81) : wallX(i.y+.04,.92,1.89,2.81);
+  }
+  function drawDecor(i,host) {
+    const [x,y] = anchor(i,host), im = artOf(i), W = S.u * .92;
+    if (!im) { tag(HOME_ITEMS[i.kind].name + (i.kind==='photo' ? i.dir?'↘':'↙':''),x,y-(isTop(i)?W*.27:0),.21); return; }
+    // 相框的最低角在原稿中央，底邊中點則偏 50 px。旋轉時讓底邊中點留在桌心。
+    if (isTop(i)) {
+      const dx = i.kind==='photo' ? (i.dir ? -50 : 50)/512 : 0;
+      S.g.drawImage(mini(im,W),x-W/2+dx*W,y-W*(i.kind==='photo' ? .91 : .97),W,W);
+    }
+    else { const q = wallFrame(i); skew(mini(im,W),q[3],q[2],q[0]); }
+  }
+  function furnished(t) {
+    drawSolid(t);
+    const i = child(S.items,t);
+    if (i && i.id !== S.held?.id) drawDecor(i,t);
+  }
+  function preview(i) {
+    for (const s of slots(i)) {
+      if (HomeGrid.check(S.room,S.items,s)) continue;
+      const [x,y] = anchor(s);
+      if (isTop(s)) { S.g.beginPath(); S.g.ellipse(x,y,S.u*.36,S.u*.18,0,0,7); S.g.fillStyle='rgba(66,189,96,.55)'; S.g.fill(); }
+      else poly(wallFrame(s),'rgba(66,189,96,.3)','#357f43');
+    }
+    if (!i.why) drawDecor(i);
+  }
+  function snap(i,p) {
+    let best = Infinity, target;
+    for (const s of slots(i)) {
+      const [x,y] = anchor(s), dist = Math.hypot(p[0]-x,p[1]-y);
+      if (dist < best) { best=dist; target=s; }
+    }
+    i.x=i.y=0;
+    if (target && best <= Math.max(16,S.u*(isTop(i) ? .8 : .59))) { i.x=target.x; i.y=target.y; }
+    recheck();
+  }
   function solids(withActors) {
-    const L = HomeGrid.placed(S.items).filter(i => !HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id) && !(withActors && S.dogs.some(d => d.meal && d.meal.it === i)) && !(withActors && S.ball && S.ball.it === i.id)).map(i => { const [w, d] = HomeGrid.size(i.kind, i.dir); return { x0: i.x, x1: i.x + w, y0: i.y, y1: i.y + d, it: i, draw: () => drawSolid(i) }; });
+    const L = HomeGrid.placed(S.items).filter(i => !decor(i) && !HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id) && !(withActors && S.dogs.some(d => d.meal && d.meal.it === i)) && !(withActors && S.ball && S.ball.it === i.id)).map(i => { const [w, d] = HomeGrid.size(i.kind, i.dir); return { x0: i.x, x1: i.x + w, y0: i.y, y1: i.y + d, it: i, draw: () => furnished(i) }; });
     if (withActors) { L.push(...partition(S.room)); L.push(actorBox(S.hero, drawHero)); S.dogs.forEach(d => { if (!d.den) L.push(actorBox(d, () => drawDog(d))); }); if (S.ball) L.push({ x0: S.ball.x - 0.12, x1: S.ball.x + 0.12, y0: S.ball.y - 0.12, y1: S.ball.y + 0.12, draw: drawBall }); } return sorted(L);
   }
   // 地板和牆不會動：畫面位置、大小、模式沒變就用上次畫好的
@@ -231,11 +298,14 @@ const HomeUI = (() => {
     const g = S.g; g.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); g.clearRect(0, 0, S.w, S.h); g.imageSmoothingQuality = 'high'; if (!S.ready) { g.font = '700 16px sans-serif'; g.textAlign = 'center'; g.fillStyle = '#fff4d6'; g.fillText('準備房間…', S.w / 2, S.h / 2); return; } background();
     const flat = HomeGrid.placed(S.items).filter(i => HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id)); ['rug', 'floor'].forEach(l => flat.filter(i => HomeGrid.layer(i) === l).forEach(i => drawItem(i))); if (S.real) flat.filter(i => i.kind === 'mat').forEach(drawOwner);
     if (S.tapAt && S.tapAt.t > 0) { S.tapAt.t -= 0.03; g.globalAlpha = S.tapAt.t; poly(quad(S.tapAt.x, S.tapAt.y, 1, 1), 'rgba(255,255,255,.6)', '#8a6a4a'); g.globalAlpha = 1; }
+    for (const i of S.items) if (i.on && HomeGrid.layer(i)==='wall' && i.id!==S.held?.id) drawDecor(i);
     const H = S.held; if (H) { HomeGrid.cells(H).forEach(([x, y]) => { if (HomeGrid.inside(S.room, x, y)) poly(quad(x, y, 1, 1), H.why ? 'rgba(220,60,50,.42)' : 'rgba(70,180,80,.42)', H.why ? '#b3261e' : '#2f7a1e', 2); }); if (HOME_ITEMS[H.kind].flat) drawItem(H, 0.8); }
     solids(true).forEach(o => o.draw());
     if (S.line) S.line.cells.forEach(([x, y]) => { const bad = wallWhy(x, y), del = S.tool === 'erase'; poly(quad(x, y, 1, 1), bad ? 'rgba(220,60,50,.5)' : del ? 'rgba(90,90,90,.45)' : S.tool === 'door' ? 'rgba(80,120,200,.5)' : 'rgba(70,180,80,.5)', bad ? '#b3261e' : '#4a3420', 1.5); });
     if (S.edit) for (const z of S.room.zones || []) { if (z.cells) { const mx = z.cells.reduce((a, c) => a + c[0], 0) / z.cells.length, my = z.cells.reduce((a, c) => a + c[1], 0) / z.cells.length, c = z.cells.reduce((a, c) => Math.hypot(c[0] - mx, c[1] - my) < Math.hypot(a[0] - mx, a[1] - my) ? c : a); tag(z.name, ...pt(c[0] + 0.5, c[1] + 0.5), 0.42); continue; } const q = z.y ? pt(z.x + z.w / 2 - 2, z.y + z.d + 0.45) : pt(z.x + z.w / 2, 0, 0.55); tag(z.name, q[0], q[1], 0.42); }
-    if (H) { if (!HOME_ITEMS[H.kind].flat) drawItem(H, 0.78); const [w, d] = HomeGrid.size(H.kind, H.dir), q = pt(H.x + w / 2, H.y + d / 2, HOME_ITEMS[H.kind].h + 0.75), s = Math.max(11, S.u * 0.32); g.beginPath(); g.arc(q[0], q[1], s, 0, 7); g.fillStyle = H.why ? '#c9372c' : '#3c9a35'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = s * 0.24; g.lineCap = 'round'; g.beginPath(); if (H.why) { g.moveTo(q[0] - s * 0.38, q[1] - s * 0.38); g.lineTo(q[0] + s * 0.38, q[1] + s * 0.38); g.moveTo(q[0] + s * 0.38, q[1] - s * 0.38); g.lineTo(q[0] - s * 0.38, q[1] + s * 0.38); } else { g.moveTo(q[0] - s * 0.42, q[1]); g.lineTo(q[0] - s * 0.1, q[1] + s * 0.34); g.lineTo(q[0] + s * 0.44, q[1] - s * 0.34); } g.stroke(); }
+    if (H && decor(H)) preview(H);
+    else if (H) { if (!HOME_ITEMS[H.kind].flat) drawItem(H, 0.78);
+      const attached = child(S.items,byId(H.id)); if (attached) drawDecor(attached,H); const [w, d] = HomeGrid.size(H.kind, H.dir), q = pt(H.x + w / 2, H.y + d / 2, HOME_ITEMS[H.kind].h + 0.75), s = Math.max(11, S.u * 0.32); g.beginPath(); g.arc(q[0], q[1], s, 0, 7); g.fillStyle = H.why ? '#c9372c' : '#3c9a35'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = s * 0.24; g.lineCap = 'round'; g.beginPath(); if (H.why) { g.moveTo(q[0] - s * 0.38, q[1] - s * 0.38); g.lineTo(q[0] + s * 0.38, q[1] + s * 0.38); g.moveTo(q[0] + s * 0.38, q[1] - s * 0.38); g.lineTo(q[0] - s * 0.38, q[1] + s * 0.38); } else { g.moveTo(q[0] - s * 0.42, q[1]); g.lineTo(q[0] - s * 0.1, q[1] + s * 0.34); g.lineTo(q[0] + s * 0.44, q[1] - s * 0.34); } g.stroke(); }
   }
 
   // ---------- 走路 ----------
@@ -358,7 +428,7 @@ const HomeUI = (() => {
   function ball(a, x, y, z = 0, id = null) { if (x === null) { S.ball = null; return; } const b = S.ball || (S.ball = { x, y, z, r: 0, it: id }); b.r += ((x - b.x) - (y - b.y)) * 2.4; b.x = x; b.y = y; b.z = Math.max(0, z); b.by = a; }
   // 狗屋的門：正面中間。sill 門檻、bed 趴下的位置、cells 門前可以站的格子、face 頭朝外
   // 趴下時整隻往後挪一點（隨體型），頭才會剛好在門洞中間
-  function door(it, a) { const [w, d] = HomeGrid.size(it.kind, it.dir), r = it.dir % 2, m = [it.x + w / 2, it.y + d / 2], k = tall(a) * 0.17; return r ? { sill: [it.x + w - 0.05, m[1]], bed: [m[0] + 0.72 - k, m[1] + k], cells: HomeGrid.front(S.room, it), face: 1 } : { sill: [m[0], it.y + d - 0.05], bed: [m[0] + k, m[1] + 0.72 - k], cells: HomeGrid.front(S.room, it), face: -1 }; }
+  function door(it, a) { const [w, d] = HomeGrid.size(it.kind, it.dir), r = it.dir % 2, m = [it.x + w / 2, it.y + d / 2], k = Math.min(tall(a), DEN_HEIGHT) * 0.19; return r ? { sill: [it.x + w - 0.05, m[1]], bed: [m[0] + 0.82 - k, m[1] + k], cells: HomeGrid.front(S.room, it), face: 1 } : { sill: [m[0], it.y + d - 0.05], bed: [m[0] + k, m[1] + 0.82 - k], cells: HomeGrid.front(S.room, it), face: -1 }; }
   // 點著火的壁爐前面，離火一格、沒有別隻狗的位置
   function hearth(a) {
     if (!lit()) return null; const B = solid(), Rr = reachable(), L = [];
@@ -428,10 +498,13 @@ const HomeUI = (() => {
   }
   function put() {
     const H = S.held; if (!H) return false; if (H.why) { Sound.play('error'); UI.toast(`放不下：${H.why}`, 1800); return false; }
-    const it = byId(H.id); if (!it.on || it.x !== H.x || it.y !== H.y || it.dir !== H.dir) remember(); it.x = H.x; it.y = H.y; it.dir = H.dir; it.on = true; S.held = null; settle(); Sound.play('plant'); panel(); return true;
+    const it = byId(H.id); if (!it.on || it.x !== H.x || it.y !== H.y || it.dir !== H.dir) remember();
+    const attached = child(S.items,it);
+    if (attached) { attached.x=H.x; attached.y=H.y; }
+    it.x = H.x; it.y = H.y; it.dir = H.dir; it.on = true; S.held = null; settle(); Sound.play('plant'); panel(); return true;
   }
   function drop() { S.held = null; panel(); }      // 取消：原本擺著的留在原位，新拿的回到清單
-  function store() { const it = byId(S.held.id); remember(); it.on = false; S.held = null; settle(); panel(); }
+  function store() { const it = byId(S.held.id); remember(); const attached = child(S.items,it); if (attached) attached.on=false; it.on = false; S.held = null; settle(); panel(); }
   function rotate() { const H = S.held; if (!H || HOME_ITEMS[H.kind].dirs < 2) return; H.dir = 1 - H.dir; clampHeld(); recheck(); }
   function nudge(x, y) { if (!S.held) return; S.held.x += x; S.held.y += y; clampHeld(); recheck(); }
   const copy = () => S.items.map(i => ({ ...i }));
@@ -504,7 +577,7 @@ const HomeUI = (() => {
       row('home-row').append(btn('套用並儲存', applyAll, 'main', !!S.wait || !!shut), btn('復原上一步', undo, '', !S.hist.length || !!S.wait), btn('取消修改', cancelAll, '', !!S.wait)); return;
     }
     if (H) {
-      const f = HOME_ITEMS[H.kind], t = row('home-tip ' + (H.why ? 'bad' : 'good')); t.textContent = H.why ? `✕ ${f.name}：${H.why}` : `✓ ${f.name}：可以放在這裡`;
+      const f = HOME_ITEMS[H.kind], t = row('home-tip ' + (H.why ? 'bad' : 'good')); t.textContent = H.why ? `✕ ${f.name}：${H.why}` : `✓ ${f.name}：可以放在這裡`; if (decor(H)) t.textContent += isTop(H) ? ' · 點桌面綠點' : ' · 點綠色牆位'; else if (child(S.items,byId(H.id))) t.textContent += ' · 擺飾會一起移動或收回';
       const r = row('home-row'); r.append(btn('放這裡', put, 'main', !!H.why)); if (f.dirs > 1) r.append(btn('旋轉', rotate)); if (!H.isNew) r.append(btn('收回', store)); r.append(btn('取消', drop));
     } else if (S.real) {
       const n = HomeGrid.placed(S.items).length; row('home-tip').textContent = S.wait ? '儲存中…' : `已擺 ${n}／${S.real.max} 件${S.items.length ? Mobile.on ? '。點家具再點格子' : '。拖曳家具，或點家具再點格子' : '。倉庫裡還沒有家具，先去製作'}`;
@@ -515,7 +588,7 @@ const HomeUI = (() => {
     }
     const tr = row('home-tray');
     if (S.real) { stock(tr, H, btn); return; }
-    S.items.forEach(i => { const f = HOME_ITEMS[i.kind], b = btn('', () => pick(i.id), i.on ? 'on' : ''); b.dataset.item = i.id; const im = artOf({ kind: i.kind, dir: 0 }), s = el(im ? 'img' : 'i'); if (im) { s.src = thumb(im); s.alt = ''; } else s.style.background = COLOR[i.kind]; b.append(s, el('span', '', f.name), el('small', '', i.on ? '已擺放' : `${f.w}×${f.d} 格`)); if (H && H.id === i.id) b.classList.add('sel'); tr.appendChild(b);
+    S.items.forEach(i => { const f = HOME_ITEMS[i.kind], b = btn('', () => pick(i.id), i.on ? 'on' : ''); b.dataset.item = i.id; const im = artOf({ kind: i.kind, dir: 0 }), s = el(im ? 'img' : 'i'); if (im) { s.src = thumb(im); s.alt = ''; } else s.style.background = COLOR[i.kind]; b.append(s, el('span', '', f.name), el('small', '', i.on ? '已擺放' : decor(i) ? isTop(i) ? '桌面' : '牆面' : `${f.w}×${f.d} 格`)); if (H && H.id === i.id) b.classList.add('sel'); tr.appendChild(b);
       b.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0) S.press = { id: e.pointerId, x: e.clientX, y: e.clientY, item: i.id, tray: true }; }); });
   }
 
@@ -536,11 +609,24 @@ const HomeUI = (() => {
   function inPoly(p, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > p[1]) !== (P[j][1] > p[1]) && p[0] < (P[j][0] - P[i][0]) * (p[1] - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; }
   const bodyOf = i => { const [w, d] = HomeGrid.size(i.kind, i.dir), h = HOME_ITEMS[i.kind].h; return [pt(i.x, i.y, h), pt(i.x + w, i.y, h), pt(i.x + w, i.y), pt(i.x + w, i.y + d), pt(i.x, i.y + d), pt(i.x, i.y + d, h)]; };
   function hit(p) {      // 點到哪件家具：先看前面的，再看睡墊、地毯
-    if (S.held && inPoly(p, bodyOf(S.held))) return S.held.id;
+    const onDecor = i => {
+      if (!isTop(i)) return inPoly(p,wallFrame(i));
+      const [x,y] = anchor(i);
+      return Math.abs(p[0]-x)<S.u*.32 && p[1]<=y+S.u*.055 && p[1]>y-S.u*(i.kind==='photo' ? .49:.76);
+    };
+    if (S.held && (decor(S.held) ? onDecor(S.held) : inPoly(p,bodyOf(S.held)))) return S.held.id;
     const L = solids(false).map(o => o.it).reverse(), flat = HomeGrid.placed(S.items).filter(i => HOME_ITEMS[i.kind].flat && !(S.held && S.held.id === i.id)).sort((a, b) => (HomeGrid.layer(a) === 'rug') - (HomeGrid.layer(b) === 'rug'));
-    const it = [...L, ...flat].find(i => inPoly(p, bodyOf(i))); return it ? it.id : null;
+    // 依繪製順序反查，桌飾在所屬桌板之前，牆飾在家具之後。
+    for (const t of L) {
+      const i = child(S.items,t);
+      if (i && i.id!==S.held?.id && onDecor(i)) return i.id;
+      if (inPoly(p,bodyOf(t))) return t.id;
+    }
+    const floor = flat.find(i => inPoly(p,bodyOf(i)));
+    if (floor) return floor.id;
+    return S.items.find(i => i.on && HomeGrid.layer(i)==='wall' && onDecor(i))?.id ?? null;
   }
-  function holdAt(p, off, clamp) { const H = S.held, g = back(...p), [w, d] = HomeGrid.size(H.kind, H.dir), [ox, oy] = off || [w / 2, d / 2]; H.x = Math.round(g[0] - ox); H.y = Math.round(g[1] - oy); if (clamp) clampHeld(); recheck(); }
+  function holdAt(p, off, clamp) { if (decor(S.held)) return snap(S.held,p); const H = S.held, g = back(...p), [w, d] = HomeGrid.size(H.kind, H.dir), [ox, oy] = off || [w / 2, d / 2]; H.x = Math.round(g[0] - ox); H.y = Math.round(g[1] - oy); if (clamp) clampHeld(); recheck(); }
   function down(e) {
     e.preventDefault(); S.ptr.set(e.pointerId, [e.clientX, e.clientY]);
     if (S.ptr.size === 2) { const [a, b] = [...S.ptr.values()]; S.press = null; S.line = null; if (S.drag) endDrag(true); S.pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: S.zoom, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; return; }
@@ -565,7 +651,7 @@ const HomeUI = (() => {
     const P = S.press; if (!P || P.id !== e.pointerId) return; S.press = null; if (P.cell) { const L = S.line; S.line = null; if (L && e.type !== 'pointercancel') paint(L.cells); return; } if (S.drag) { endDrag(e.type === 'pointercancel'); return; } if (P.moved || P.tray || e.type === 'pointercancel') return;
     const p = local(e), g = back(...p), c = g.map(Math.floor), on = HomeGrid.inside(S.room, ...c);
     if (S.edit) {
-      if (S.held) { if (P.item === S.held.id && !P.touch && !S.held.isNew) return; if (on) { holdAt(p, null, true); if (!P.touch) put(); } else drop(); }      // 滑鼠點一下就放；手指先看預覽，再按「放這裡」
+      if (S.held) { if (P.item === S.held.id && !P.touch && !S.held.isNew) return; if (on || decor(S.held)) { holdAt(p, null, true); if (!P.touch) put(); } else drop(); }      // 滑鼠點一下就放；手指先看預覽，再按「放這裡」
       else if (P.item) pick(P.item);
       return;
     }

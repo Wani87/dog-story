@@ -44,6 +44,14 @@ const HOME_RECIPES = {
   // 第二批 2B
   yarn:       { plan: 400,  items: { crop_corn: 8 } },
   doghouse:   { plan: 1500, items: { wood_rare: 20, ore_common: 6 } },
+  // 第三批材料沿用規格表草案，正式圖未齊前不開放購買。
+  desklamp: { plan: 600, items: { wood_common: 2, ore_rare: 4 } },
+  vase: { plan: 500, items: { ore_rare: 3 } },
+  photo: { plan: 500, items: { wood_rare: 3 } },
+  walllamp: { plan: 800, items: { ore_rare: 6 } },
+  clock: { plan: 1300, items: { wood_rare: 6, ore_rare: 8 } },
+  picture: { plan: 800, items: { wood_rare: 5 } },
+  pennant: { plan: 1000, items: { wood_legend: 2, ore_rare: 2 } },
   fireplace:  { plan: 2000, items: { ore_common: 8, ore_rare: 15 } }
 };
 const Home = (() => {
@@ -64,7 +72,7 @@ const Home = (() => {
     const odd = all.filter(i => !known(i)), items = all.filter(known), base = HOME_ROOMS[d.room], used = new Set(), done = [];
     if (base.free) { const seen = new Set(); h.walls = (Array.isArray(h.walls) ? h.walls : []).filter(w => Array.isArray(w) && HomeGrid.wallOk(base, w[0], w[1]) && !seen.has(HomeGrid.key(w[0], w[1])) && seen.add(HomeGrid.key(w[0], w[1]))).map(w => [w[0], w[1], w[2] === 1 ? 1 : 0]); }
     const room = roomOf(h.type, h.walls); let top = 0; all.forEach(i => { const m = /^h(\d+)$/.exec(isObj(i) && i.id); if (m) top = Math.max(top, +m[1]); }); let next = Math.max(top + 1, Number.isSafeInteger(h.next) ? h.next : 1);
-    items.forEach(i => {
+    HomeGrid.ordered(items).forEach(i => {
       if (typeof i.id !== 'string' || !i.id || used.has(i.id)) i.id = 'h' + next++; used.add(i.id);
       const fine = Number.isInteger(i.x) && Number.isInteger(i.y) && Number.isInteger(i.dir) && i.dir >= 0 && i.dir < HOME_ITEMS[i.kind].dirs;
       if (!fine) { i.x = 0; i.y = 0; i.dir = 0; i.on = false; }
@@ -135,12 +143,18 @@ const Home = (() => {
   // 家具不會變多變少，編號、種類、朝向都不變。沒有必須綁在一起的家具；之後有桌面擺飾時要整組搬
   function plan(s, type) {
     const h = s.home, d = HOMES[type], room = roomOf(type, []), items = h.items.map(i => ({ ...i, on: false })), by = new Map(items.map(i => [i.id, i])), done = [], stay = [], near = [], back = [], late = [], beds = isObj(h.beds) ? h.beds : {};
-    const rank = i => beds[i.id] ? 0 : HOME_ITEMS[i.kind].need ? 1 : HomeGrid.layer(i) === 'rug' ? 3 : 2, out = d.empty ? [] : h.items.filter(i => i.on).sort((a, b) => rank(a) - rank(b)); if (d.empty) h.items.forEach(i => { if (i.on) back.push(i.id); });      // 有主人的睡墊先搬，再來是要留走道的
+    const rank = i => beds[i.id] ? 0 : HOME_ITEMS[i.kind].need ? 1 : HomeGrid.layer(i) === 'rug' ? 3 : 2, out = d.empty ? [] : h.items.filter(i => i.on && !HomeGrid.decor(i)).sort((a, b) => rank(a) - rank(b)); if (d.empty) h.items.forEach(i => { if (i.on) back.push(i.id); });      // 有主人的睡墊先搬，再來是要留走道的
     const fits = (i, x, y) => done.length < d.max && !HomeGrid.check(room, done, { ...i, x, y, on: true }), place = (i, x, y, L) => { Object.assign(i, { x, y, on: true }); done.push(i); L.push(i.id); };
     out.forEach(o => { const i = by.get(o.id), [w, dd] = HomeGrid.size(o.kind, o.dir), [x, y] = d.shift(o.x, o.y, w, dd); if (fits(i, x, y)) place(i, x, y, stay); else late.push([i, x, y]); });
     late.forEach(([i, x, y]) => {      // 剛好卡到內牆或門洞：在兩格內找最近的空位，找不到就回倉庫
       const L = []; for (let a = -2; a < 3; a++) for (let b = -2; b < 3; b++) if (a || b) L.push([x + a, y + b, Math.hypot(a, b)]); const c = L.sort((p, q) => p[2] - q[2]).find(p => fits(i, p[0], p[1])); if (c) place(i, c[0], c[1], near); else back.push(i.id);
     });
+    if (!d.empty) for (const o of h.items.filter(i => i.on && HomeGrid.decor(i))) {
+      const i = by.get(o.id), parent = h.items.find(t => HomeGrid.child(h.items,t) === o);
+      const target = parent ? by.get(parent.id) : o;
+      if (target.on && fits(i,target.x,target.y)) place(i,target.x,target.y,stay);
+      else back.push(i.id);
+    }
     items.forEach(i => tag(room, i)); return { items, stay, near, back, kept: h.items.filter(i => !i.on).map(i => i.id) };
   }
   // 升級：扣差額、換房型、搬家具、保留入住和睡墊，一次寫入。回傳 { why } 失敗原因（全部維持原狀），或 { plan } 搬家結果
@@ -163,7 +177,7 @@ const Home = (() => {
     if (!Array.isArray(items) || items.length !== have.size || new Set(items.map(i => i.id)).size !== items.length || items.some(i => have.get(i.id) !== i.kind)) return '家具數量和倉庫對不起來，請重新進屋';
     if (count(items) > d.max) return `最多只能擺 ${d.max} 件家具`;
     const done = [];
-    for (const i of items) { if (!i.on) continue; if (![i.x, i.y, i.dir].every(Number.isInteger) || i.dir < 0 || i.dir >= HOME_ITEMS[i.kind].dirs) return `${HOME_ITEMS[i.kind].name}：方向或位置不對`; const why = HomeGrid.check(room, done, i); if (why) return `${HOME_ITEMS[i.kind].name}：${why}`; done.push(i); }
+    for (const i of HomeGrid.ordered(items)) { if (!i.on) continue; if (![i.x, i.y, i.dir].every(Number.isInteger) || i.dir < 0 || i.dir >= HOME_ITEMS[i.kind].dirs) return `${HOME_ITEMS[i.kind].name}：方向或位置不對`; const why = HomeGrid.check(room, done, i); if (why) return `${HOME_ITEMS[i.kind].name}：${why}`; done.push(i); }
     return '';
   }
   // 套用布置並存檔。回傳 '' 成功，否則是原因（正式資料維持原狀）
