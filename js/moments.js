@@ -27,7 +27,7 @@ const Moments = (() => {
     // 主角的趣味演出（單格）。own＝只用事件裡的那隻狗，沒有就不放；hx 主角左右移 %、flip 小狗轉向左邊、tip 小狗的鼻尖要碰到哪裡 [x%, y%, 寬 %]。次數限制在 memories.js 的 Fun
     react_welcome:         { t: '我回來了！', name: '回家了', hint: '巡山回到莊園，有留守的小狗來迎接', dog: 'run', own: 1, at: { hx: -7, flip: 1, d: [80, 74, 43] } },
     react_licked:          { t: '哈哈，好癢！', name: '滿臉口水', hint: '摸摸信賴度 40 以上的小狗', dog: 'hello', own: 1, at: { hx: -15, flip: 1, tip: [52, 42, 58] } },
-    react_chased:          { t: '等等我呀！', name: '你追我跑', hint: '晚上陪小狗玩球', dog: 'run', own: 1, at: { hx: 9, d: [19, 74, 42] } },
+    react_chased:          { t: '等等我呀！', name: '你追我跑', hint: '白天和小狗玩丟球', dog: 'run', own: 1, at: { hx: 9, d: [19, 74, 42] } },
     react_gift:            { t: '給我的嗎？', name: '早安禮物', hint: '信賴度 80 以上的小狗，早上偶爾會送禮' },
     react_badgift:         { t: '這是…什麼味道？', name: '奇怪的禮物', hint: '小狗的禮物不一定都是好東西' },
     react_anniversary:     { t: '謝謝你來到我身邊', name: '一起一年了', hint: '和小狗相遇滿一年', big: 1 },

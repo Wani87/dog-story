@@ -319,8 +319,8 @@ const DogUI = (() => {
   }
 
   // ---------- 夜間陪伴面板（拖曳版） ----------
-  // 左邊小狗大圖，右邊玩具／食物／手掌：把東西拖到小狗身上放開 = 互動。滑鼠與手機觸控都用 Pointer Events。
-  // 規則不變：玩球與餵食每次 -1 小時、受每日信賴度上限；摸摸免費（每隻每晚第一次加信賴度）。
+  // 左邊小狗大圖，右邊丟球（白天）／食物／手掌：把東西拖到小狗身上放開 = 互動。滑鼠與手機觸控都用 Pointer Events。
+  // 規則不變：餵食每次 -1 小時、受每日信賴度上限；白天點球就開始丟球（toss.js），一場 -1 小時；摸摸免費（每隻每天第一次加信賴度）。
   // 專屬動作圖：art_drop/dog_<小狗id>_eat.png（吃東西）、dog_<小狗id>_belly.png（翻肚子），真透明 PNG、橫排 2 格（每格正方形）。
   // 原圖很大，不直接讀：放好後執行 python3 tools/build_night.py . 壓成 js/art/night-<小狗id>.js，由 Art.needNight 載入。沒有就用 CSS 近似動作。
   let inCare = false;
@@ -404,12 +404,12 @@ const DogUI = (() => {
         stats.txt.textContent = `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`;
       }
 
-      // 玩玩具：跳動 + 玩具繞圈 + 愛心
-      async function animPlay(icon) {
-        const toy = el('span', 'care-toy', icon); dogWrap.appendChild(toy);
-        dogWrap.classList.add('play');
-        for (let i = 0; i < 8; i++) { dogImg.setFrame(i % 2 ? 2 : 1); if (i % 3 === 0) hearts(1); await wait(200); }
-        dogWrap.classList.remove('play'); toy.remove(); dogImg.setFrame(0);
+      // 丟球：換成丟球畫面，玩完回到這裡
+      async function toss() {
+        if (busy || Game.isNight()) return; busy = true;
+        const done = await Toss.play(sel); if (done === undefined) return finish();      // 按了脫困：整個關掉
+        if (done) await playful(sel, 'react_chased', 0.35);
+        busy = false; if (alive) render();
       }
       // 吃東西：食物落進碗裡 → 低頭咀嚼（有專屬圖就換圖）→ 碎屑與愛心
       async function animEat(iconHtml) {
@@ -451,17 +451,15 @@ const DogUI = (() => {
         clearTimeout(bellyTimer); bellyTimer = setTimeout(() => { if (wrap._bellyEnd) wrap._bellyEnd(); }, 1400);
       }
 
-      async function interact(kind, feed, iconHtml) {
+      async function interact(feed, iconHtml) {
         const d = Dogs.owned(s, sel);
         if (busy) return;
         if (!Game.canSpend()) { UI.toast('時間不夠了'); return; }
-        let gain = 0, ignore = false, msg = '';
-        if (kind === 'play') gain = DOG_RULES.PLAY, msg = '🎾 一起玩球！';
-        if (kind === 'feed') { gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)); ignore = !!feed.ignoreCap; msg = `🍖 吃了${feed.label}！`; }
+        const gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)), ignore = !!feed.ignoreCap, msg = `🍖 吃了${feed.label}！`;
         if (!ignore && Dogs.remainingToday(s, sel) <= 0) { UI.toast('今天已經玩得很開心了，明天再來吧'); return; }
         if (d.trust >= 100) { if (!await Moments.trust(sel)) UI.toast('信賴度已滿！'); return; }
         busy = true;
-        if (kind === 'feed') { s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key]; }
+        s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key];
         const before = Math.floor(d.trust / 10);
         const g = Dogs.gainTrust(s, sel, gain, ignore);
         Dogs.together(s, sel);
@@ -472,9 +470,9 @@ const DogUI = (() => {
         const up = Math.floor(d.trust / 10) > before;
         UI.toast(`${msg} 信賴度 +${g}` + (up ? '　✨ 能力提升了！' : ''));
         refreshStats();
-        if (kind === 'play') await animPlay('🎾'); else await animEat(iconHtml);
+        await animEat(iconHtml);
         if (!alive) return;
-        if (kind === 'play') await playful(sel, 'react_chased', 0.35); else await Moments.trust(sel); if (!alive) return;
+        await Moments.trust(sel); if (!alive) return;
         Game.spendHours();
         Game.emit('inv');
         busy = false;
@@ -526,7 +524,7 @@ const DogUI = (() => {
         bellyOn = false; clearTimeout(bellyTimer);
         const d = Dogs.owned(s, sel), def = DOG_BY_ID[sel];
         const box = el('div', 'care care2');
-        box.appendChild(el('h2', '', '🌙 互動時間　' + Game.clockText()));
+        box.appendChild(el('h2', '', (Game.isNight() ? '🌙' : '☀️') + ' 互動時間　' + Game.clockText()));
         const tabs = el('div', 'care-tabs');
         s.dogs.forEach(x => {
           const b = el('button', x.id === sel ? 'on' : ''); b.appendChild(thumb(x.id, 44, 0, x.shiny));
@@ -545,13 +543,14 @@ const DogUI = (() => {
         const txt = el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`); left.appendChild(txt);
         stats = { bar: f, txt };
         main.appendChild(left);
-        // 右：玩具 / 食物 / 手掌
+        // 右：丟球（白天） / 食物 / 手掌
         const right = el('div', 'care-right');
-        right.appendChild(el('div', 'care-cap', '把東西拖到小狗身上放開（玩具、餵食各 -1 小時）'));
-        right.appendChild(el('div', 'care-h', '🧸 玩具'));
-        const toy = el('div', 'care-item'); toy.innerHTML = '<span class="ci-ico">🎾</span><span class="ci-t">球　-1h</span>'; Art.dress(toy);
-        makeDrag(toy, toy.firstChild.innerHTML, { drop: () => interact('play'), hint: '把球拖到小狗身上放開' });
-        right.appendChild(toy);
+        right.appendChild(el('div', 'care-cap', '把食物拖到小狗身上放開（每次 -1 小時）'));
+        if (!Game.isNight()) {
+          right.appendChild(el('div', 'care-h', '🎾 丟球'));
+          const toy = el('button', 'care-item care-ball'); toy.type = 'button'; toy.innerHTML = `<span class="ci-ico">🎾</span><span class="ci-t">點一下開始（${Dogs.tossCost(s, sel) ? '-1 小時' : '免費'}）</span>`; Art.dress(toy);
+          toy.onclick = toss; right.appendChild(toy);
+        }
         right.appendChild(el('div', 'care-h', '🍖 食物'));
         const foods = el('div', 'care-foods');
         const opts = Dogs.feedOptions(s, sel);
@@ -562,7 +561,7 @@ const DogUI = (() => {
           Art.fill(ico, m ? m[1] : o.label);
           const t = el('span', 'ci-t'); Art.fill(t, `${m ? m[2] : ''} ×${o.n}（+${o.gain}）`);
           it.appendChild(ico); it.appendChild(t);
-          makeDrag(it, ico.innerHTML, { drop: () => interact('feed', o, ico.innerHTML), hint: '把食物拖到小狗身上放開' });
+          makeDrag(it, ico.innerHTML, { drop: () => interact(o, ico.innerHTML), hint: '把食物拖到小狗身上放開' });
           foods.appendChild(it);
         });
         right.appendChild(foods);
@@ -580,7 +579,7 @@ const DogUI = (() => {
   }
 
 
-  // ---------- 莊園裡點小狗：帶出門 / 留在家；晚上才能摸摸、陪伴 ----------
+  // ---------- 莊園裡點小狗：帶出門 / 留在家；摸摸、陪伴；白天可以拔河、丟球 ----------
   function yard(id) {
     return new Promise(res => {
       const s = Game.s;
@@ -596,7 +595,9 @@ const DogUI = (() => {
         box.appendChild(el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, id)} 點`));
         box.appendChild(el('div', 'sub', statText(Dogs.workStats(s, id))));
         const row = el('div', 'care-row');
-        if (Game.isNight()) { const pet = el('button', '', '🤚 摸摸（免費）'); pet.onclick = () => pat(id, render); row.appendChild(pet); }
+        if (!Game.isNight()) { const tug = el('button', '', '[[brook_toy|🧸]] 拔河（免費）'); tug.onclick = () => finish('tug'); row.appendChild(tug);
+          const ball = el('button', '', `🎾 丟球（${Dogs.tossCost(s, id) ? '-1 小時' : '免費'}）`); ball.onclick = () => finish('toss'); row.appendChild(ball); }
+        { const pet = el('button', '', '🤚 摸摸（免費）'); pet.onclick = () => pat(id, render); row.appendChild(pet); }
         const inP = Dogs.inParty(s, id);
         const pb = el('button', inP ? 'on' : '', inP ? '✔ 隨行中・留在家' : '🐾 帶牠出門');
         pb.onclick = () => {
@@ -605,8 +606,8 @@ const DogUI = (() => {
           Game.save(); World.setParty(s.party); UI.refresh(s); render();
         };
         row.appendChild(pb);
-        if (Game.isNight()) {
-          const cb = el('button', '', '🌙 陪伴牠（拖玩具、餵食）'); cb.onclick = () => finish('care'); row.appendChild(cb);
+        {
+          const cb = el('button', '', (Game.isNight() ? '🌙' : '☀️') + ' 陪伴牠（餵食、撫摸）'); cb.onclick = () => finish('care'); row.appendChild(cb);
         }
         const mb = el('button', '', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(id, render); row.appendChild(mb);
         box.appendChild(row);
@@ -617,5 +618,5 @@ const DogUI = (() => {
     });
   }
 
-  return { encounter, dex, book, care, yard, pat, close, thumb };
+  return { encounter, dex, book, care, yard, pat, playful, close, thumb };
 })();

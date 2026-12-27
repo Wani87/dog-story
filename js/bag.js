@@ -25,7 +25,7 @@ const BagUI = (() => {
   // 一件物品的完整資料
   function info(s, k) {
     const kind = kindOf(k), it = Village.itemInfo(k), n = s.inventory[k] || 0, o = { key: k, kind, code: it.code, emoji: it.emoji, name: k === 'treat' ? '高級狗零食' : it.name, n, rarity: '普通', text: ITEM_TEXT[k] || '', use: [], from: [] };
-    const cap = DOG_RULES.DAILY_CAP + (s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0), feed = g => `晚上餵小狗，信賴度 +${g}（和其他互動共用每隻每天 ${cap} 點上限）`;
+    const cap = DOG_RULES.DAILY_CAP + (s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0), feed = g => `餵小狗，信賴度 +${g}（和其他互動共用每隻每天 ${cap} 點上限）`;
     if (kind === 'seed') {
       const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
       o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
@@ -41,11 +41,11 @@ const BagUI = (() => {
       o.recipes = recipes(s, k); if (!o.recipes.length) o.use.push('需要它的工具和裝飾都已經完成了');
     } else if (k.startsWith('forage_')) {
       const f = FORAGE[k.slice(7)], sn = CONFIG.SEASONS[f.season];
-      o.use.push(`晚上餵小狗：${sn}季的小狗信賴度 +${DOG_RULES.FEED_FORAGE_SEASON}，其他小狗 +${DOG_RULES.FEED_FORAGE}（共用每隻每天 ${cap} 點上限）`, `拿 ${WILD.CLUE_COST} 份給村民，換一則還沒聽過的傳奇小狗消息`);
+      o.use.push(`餵小狗：${sn}季的小狗信賴度 +${DOG_RULES.FEED_FORAGE_SEASON}，其他小狗 +${DOG_RULES.FEED_FORAGE}（共用每隻每天 ${cap} 點上限）`, `拿 ${WILD.CLUE_COST} 份給村民，換一則還沒聽過的傳奇小狗消息`);
       o.from.push(`${sn}天的山林和莊園空地，每天早上會重新長出來`, '白天帶小狗到森林巡山');
     } else if (k === 'feed') { o.use.push(feed(DOG_RULES.FEED_PET)); o.from.push('讓小狗在挖掘點挖挖看'); }
     else if (k === WILD.GEM.id) { o.rarity = '極稀有'; o.use.push('無法販賣。到「衣櫃」兌換「紅塵客棧」特殊服裝（兌換後這顆會用掉）'); o.from.push('讓小狗在挖掘點挖挖看，全遊戲只有一顆，機會極小'); const tt = Titles.worn(s); if (tt) o.use.push('🏆 稱號：' + tt.name); }
-    else if (k === 'treat') o.use.push(`晚上餵小狗，信賴度 +${DOG_RULES.TREAT_GAIN}，而且不受每天的上限限制`);
+    else if (k === 'treat') o.use.push(`餵小狗，信賴度 +${DOG_RULES.TREAT_GAIN}，而且不受每天的上限限制`);
     sellers(k).forEach(x => o.from.push(`村莊的${x.name}有賣，一個 ${x.price} 金幣`));
     o.sell = buyers(k); return o;
   }

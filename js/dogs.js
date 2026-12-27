@@ -31,7 +31,7 @@ const DOG_RULES = {
   STARTER: 'shiba_sakura', // 第一天務農必遇見
   CABIN_BONUS: 3,          // 原木小狗屋：每日上限額外 +3
   DAILY_CAP: 15,           // 每隻小狗每天互動可獲得的信賴度上限
-  PLAY: 5, PET: 1, FEED_CROP: 6, FEED_FISH: 8,
+  PLAY: 5, PET: 1, TUG: 2, FEED_CROP: 6, FEED_FISH: 8,      // PLAY＝白天丟球一場；TUG＝白天拔河，不花時間，每隻每天加一次
   FEED_FORAGE: 7, FEED_FORAGE_SEASON: 15,   // 山產：一般／和小狗同一季
   FEED_PET: 12,            // 寵物飼料（小狗挖到的）
   TREAT_GAIN: 12           // 高級狗零食（Step 4 販售），可突破每日上限
@@ -312,15 +312,32 @@ const Dogs = {
 
   // ---------- 夜間互動 ----------
   remainingToday(s, id) { return Math.max(0, DOG_RULES.DAILY_CAP + (s.deco && s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0) - (s.dogDaily[id] || 0)); },
-  // 摸摸：只有晚上可以，不花時間；每隻每晚第一次才加信賴度。回傳要顯示的文字
+  // 摸摸：白天晚上都可以，不花時間；每隻每天第一次才加信賴度。回傳要顯示的文字
   pet(s, id) {
     this.together(s, id); // 即使信賴已滿，摸摸仍算相處。
     const d = this.owned(s, id), name = DOG_BY_ID[id].name, day = `${s.year}-${s.month}-${s.day}`, m = s.flags.petted = s.flags.petted || {};
     if (d.trust >= 100) return `🤚 摸摸 ${name}～ 牠對你的信賴已滿！`;
-    if (m[id] === day) return `🤚 摸摸 ${name}～ 牠很開心（信賴度每晚只加一次）`;
+    if (m[id] === day) return `🤚 摸摸 ${name}～ 牠很開心（信賴度每天只加一次）`;
     const g = this.gainTrust(s, id, DOG_RULES.PET);
     if (!g) return `🤚 摸摸 ${name}～ 今天的信賴度已經加滿了`;
     m[id] = day; return `🤚 摸摸 ${name}　信賴度 +${g}`;
+  },
+  // 拔河：不花時間，贏或輸都一樣；每隻每天第一次才加信賴度（tugged 是選填，舊存檔沒有就當作還沒玩）
+  tug(s, id) {
+    this.together(s, id);
+    const d = this.owned(s, id), day = `${s.year}-${s.month}-${s.day}`, m = s.flags.tugged = s.flags.tugged || {};
+    if (d.trust >= 100) return '牠對你的信賴已滿，玩得很開心！';
+    if (m[id] === day) return '今天的信賴度已經加過了，純粹玩得開心';
+    const g = this.gainTrust(s, id, DOG_RULES.TUG); m[id] = day;
+    return g ? `信賴度 +${g}` : '今天的信賴度已經加滿了';
+  },
+  // 丟球：白天玩，一場 1 小時、信賴度 +5（和以前晚上玩球一樣）。信賴度已滿或今天加滿了就不花時間，純粹玩
+  tossCost(s, id) { return this.owned(s, id).trust < 100 && this.remainingToday(s, id) > 0 ? 1 : 0; },
+  toss(s, id) {
+    this.together(s, id);
+    if (this.owned(s, id).trust >= 100) return '牠對你的信賴已滿，玩得很開心！';
+    const g = this.gainTrust(s, id, DOG_RULES.PLAY);
+    return g ? `信賴度 +${g}` : '今天的信賴度已經加滿了，這場不花時間';
   },
   // 增加信賴度；回傳實際增加量（受每日上限限制，ignoreCap 為 true 時不受限）
   gainTrust(s, id, amount, ignoreCap = false) {

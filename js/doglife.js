@@ -94,7 +94,7 @@ const DogLife = (() => {
   function* sleep(a, sec, first = 1.5) { let z = first; yield* act(a, sec, t => { if (t > z) { z = t + R(3.4, 6); pop(a, '💤', 1.3, 0.45); } return SLEEP(t); }); }
 
   // ---------- 動作 ----------
-  let ballBy = null, bowlBy = null;
+  let ballBy = null, bowlBy = null, ropeAt = -30;
   const ACTS = {
     // —— 安靜的 ——
     look: { name: '東張西望', w: 1.2, near: 1, trait: ['keen'], use: ['look'], *run(a) {
@@ -177,6 +177,8 @@ const DogLife = (() => {
         yield* act(a, 1.6, t => ({ f: SIT, ...wagging(t) }));
       } finally { ballBy = null; }
     } },
+    // 叼著紅白拉繩來找主人拔河（畫繩子的在 world.js，doing 是 toy 就會畫）：一次一隻，每隻每天來一次，兩次之間隔一下
+    toy: { name: '叼拉繩找人玩', w: 2.4, invite: 1, near: 1, use: ['walk'], can: a => clock - ropeAt > 45 && a.ropeDay !== Wild.dayKey(Game.s) && W.heroDist(P(a)) < 12 && !count('toy'), *run(a) { ropeAt = clock; a.ropeDay = Wild.dayKey(Game.s); yield* reunion(a, 'toy'); ropeAt = clock; } },
     bench: { name: '到長椅旁休息', w: 0.5, use: ['walk'], can: () => !!W.bench(), *run(a) { const b = W.bench(); if (yield* go(a, W.spot(b.x, b.z + 1.1, 0.2, 0.9), 2, 25)) { const k = ['nap', 'lie', 'sunbathe'][Math.floor(R(0, 3))]; yield* ready(a, ACTS[k].use); yield* ACTS[k].run(a); } } },
     // —— 找同伴 ——
     hello: { name: '碰鼻子打招呼', w: 1, pair: 1, use: ['hello', 'walk'], *run(a, b) {
@@ -304,7 +306,7 @@ const DogLife = (() => {
     a.doing = null; a.act = null; stop(a);
   }
   // 每隻狗固定有兩件特別愛做的事，加上性格，所以大家的日常不一樣
-  const solo = Object.keys(ACTS).filter(k => !ACTS[k].pair);
+  const solo = Object.keys(ACTS).filter(k => !ACTS[k].pair && !ACTS[k].invite);      // 邀請類不算在內，每隻固定愛做的事才不會變
   const loves = id => { const h = hash(id); return [solo[h % solo.length], solo[(h >> 5) % solo.length]]; };
   // 找同伴：熟伴遠一點也會去找，而且優先
   function mate(a) {
@@ -406,8 +408,13 @@ const DogLife = (() => {
     }
     if(kind==='toy'){emo(a,a.trait==='keen'?'fx_curious':'fx_play',3)}
     yield* follow(a,a.trait==='keen'?4.3:a.trait==='greedy'?3.1:3.7,5);face(a,W.hero());
-    if(kind==='toy')Sound.play('bark',a.dogId);else emo(a,'fx_heart',2);
-    yield* act(a,3,t=>kind==='toy'?{f:0,...breathe(t,.012)}:{p:'tail',f:swap(t,5),alt:sitting(t)});
+    if(kind==='toy'){      // 叼著繩子等主人回應，主人走遠就算了
+      Sound.play('bark',a.dogId);let next=5;
+      for(let t=0;t<16&&W.heroDist(P(a))<6;t+=yield){if(t>next){next+=5;emo(a,'fx_play',2)}face(a,W.hero());a.act={f:0,...breathe(t,.012)}}
+      a.act=null;return;
+    }
+    emo(a,'fx_heart',2);
+    yield* act(a,3,t=>({p:'tail',f:swap(t,5),alt:sitting(t)}));
   }
   function tick(a, dt, night) {
     const d = W.heroDist(P(a));

@@ -339,7 +339,7 @@
         zones.push({ id: 'sign', d: dist2(p, S.sign.x + 1.8, S.sign.z) / 3.2, title: '🏘️ 村莊入口', items: [act('village')] });
       }
       zones.push({ id: 'home', d: dist2(p, L.house.x, L.house.z) / 3.4, title: `🏠 小屋${Home.def(Game.s) ? `（${Home.def(Game.s).name}）` : ''}`, items: [{ label: '🌙 結束今天（睡覺）', run: () => { if (!Busy.is()) goToSleep(); } }, ...(Home.owned(Game.s) ? [{ label: '🏡 進屋', run: enterHome }, ...(Home.nextOf(Game.s) ? [{ label: `🏡 升級住宅（${Home.quote(Game.s, Home.nextOf(Game.s)).price.toLocaleString()} 金幣）`, run: upgradeHome }] : [])] : [{ label: `🏡 購買住宅（${HOMES.cabin.price.toLocaleString()} 金幣）`, run: buyHome }]), { label: '🏡 參觀樣品屋（免費）', run: visitSample }] });
-      // 莊園裡走動的小狗：靠近就能互動，晚上可以摸摸
+      // 莊園裡走動的小狗：靠近就能互動、摸摸；白天叼著拉繩的可以直接拔河，正在玩球的可以一起丟球
       World.dogsNear(p.x, p.z, 3.2).slice(0, 1).forEach(({ id, d }) => {
         const guardian = Divine.byId(id);
         if (guardian) {
@@ -347,8 +347,11 @@
           return;
         }
         const o = Dogs.owned(Game.s, id), def = DOG_BY_ID[id];
-        zones.push({ id: 'dog_' + id, d: d / 3.2 * 0.8, title: `🐶 ${Dogs.prefix(o)}${def.name}　信賴 ${o.trust}/100`, items: [
-          ...(night ? [{ label: '🤚 摸摸（免費）', run: () => petDog(id) }] : []),
+        const rope = !night && ropeDog(id), ball = !night && ballDog(id);
+        zones.push({ id: 'dog_' + id, d: d / 3.2 * (rope ? 0.3 : ball ? 0.5 : 0.8), title: rope ? `🐶 ${def.name}叼著拉繩，想跟你拔河！` : ball ? `🐶 ${def.name}在玩球，想跟你一起玩！` : `🐶 ${Dogs.prefix(o)}${def.name}　信賴 ${o.trust}/100`, items: [
+          ...(rope ? [{ label: '[[brook_toy|🧸]] 一起拔河', run: () => tugDog(id) }] : []),
+          ...(ball ? [{ label: `🎾 一起玩丟球（${Dogs.tossCost(Game.s, id) ? '-1 小時' : '免費'}）`, run: () => tossDog(id) }] : []),
+          { label: '🤚 摸摸（免費）', run: () => petDog(id) },
           { label: '🐾 互動選單', run: () => dogYard(id) }] });
       });
     }
@@ -514,7 +517,21 @@
     try { if (await travelTo('forest') === false) return false; } catch (e) { return; } finally { Busy.set(false); }
     UI.toast('🌲 森林溪流：在碼頭釣魚、在步道巡山');
   }
-  // 莊園裡的小狗：晚上可以摸摸（免費，每隻每晚加一次信賴度）與互動選單
+  // 拔河：叼著紅白拉繩的小狗，或互動選單裡選（規則和畫面在 tug.js）
+  const ropeDog = id => World.dogActors[id]?.doing === 'toy';
+  async function tugDog(id) {
+    if (Busy.is() || modalOpen()) return;
+    Busy.set(true);
+    try { if (await Tug.play(id)) await Moments.trust(id); } catch (e) { console.error(e); } finally { Busy.set(false); }
+  }
+  // 丟球：白天從互動選單、陪伴面板，或正在玩球的小狗開始（規則和畫面在 toss.js）
+  const ballDog = id => World.dogActors[id]?.doing === 'ball';
+  async function tossDog(id) {
+    if (Busy.is() || modalOpen() || Game.isNight()) return;
+    Busy.set(true);
+    try { if (await Toss.play(id)) await DogUI.playful(id, 'react_chased', 0.35); } catch (e) { console.error(e); } finally { Busy.set(false); }
+  }
+  // 莊園裡的小狗：可以摸摸（免費，每隻每天加一次信賴度）與互動選單
   function petDog(id) {
     if (Busy.is()) return;
     World.dogFace(id, World.actors.hero.root.position.x, World.actors.hero.root.position.z);
@@ -531,6 +548,8 @@
     const act = await DogUI.yard(id);
     Busy.set(false);
     if (act === 'care') { await doAction('dogcare', id); }
+    if (act === 'tug') await tugDog(id);
+    if (act === 'toss') await tossDog(id);
   }
 
   async function visitNpc(id) {
@@ -947,11 +966,11 @@
     document.querySelector('#game').addEventListener('click', e => {
       if (World.area === 'village' || Busy.is() || modalOpen()) return;
       const id = World.pickDog(e.clientX, e.clientY);
-      if (id) dogYard(id);
+      if (id) { if (!Game.isNight() && ropeDog(id)) tugDog(id); else dogYard(id); }
     });
     // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置
     document.getElementById('btn-unstick').addEventListener('click', () => {
-      ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); ContestUI.abort(); CraftUI.abort(); LiveUI.abort(); MoveUI.abort(); HomeUI.abort();
+      ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); Tug.abort(); Toss.abort(); ContestUI.abort(); CraftUI.abort(); LiveUI.abort(); MoveUI.abort(); HomeUI.abort();
       World.cancelRoute(); World.unstick(); World.setHeroPose(null);
       Busy.set(false);
       UI.toast('已幫你脫困！如果還是不對，請用' + Meadow.path('save') + ' 複製存檔碼後重新整理頁面', 4000);

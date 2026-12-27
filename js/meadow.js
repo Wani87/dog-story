@@ -11,8 +11,8 @@ const Meadow=(()=>{
  const path=k=>(Mobile.on?(k==='req'?'「日誌」':'「更多」'):'「功能」')+' → '+(k==='req'?'「委託」':'「存檔」');
  function hub(box,s,refresh){
    const row=add(box,'div','',null,'meadow-hub');
-   const can=Game.isNight(s)&&Game.canSpend()&&s.dogs.length;
-   const care=add(row,'button',can?'🐶 餵食、摸摸與玩球':!s.dogs.length?'首次務農認識小狗':!Game.isNight(s)?'晚上 18 時開放陪伴':'今晚該休息了',()=>{DogUI.close();action('dogcare')});
+   const can=Game.canSpend()&&s.dogs.length;
+   const care=add(row,'button',can?(Game.isNight()?'🐶 餵食與摸摸':'🐶 餵食、摸摸與丟球'):!s.dogs.length?'首次務農認識小狗':'今晚該休息了',()=>{DogUI.close();action('dogcare')});
    care.disabled=!can;care.id='care-shortcut';
    const panel=add(box,'details','',null,'brook');
    add(panel,'summary','夥伴中心 · 隨行 '+s.party.length+' ｜ 待讀 '+stories(s).length);
@@ -70,6 +70,7 @@ const Meadow=(()=>{
      task('farm','💧 照顧',Farming.sown(s).filter(i=>!s.farm[i].farmed).length);
      if(Farming.seeds(s).length)task('sow','🌱 播種',Farming.empty(s).length);
      else link(d,'🎒 種子不足，晚上找雜貨商',()=>$('btn-inv').click());
+     if(s.dogs.length)link(d,'🐶 陪伴小狗',()=>action('dogcare'));
      link(d,'🌲 前往森林溪流'+(s.flags.seen_forest?'':' · 尚未探索'),api.forest);
    }else if(Game.canSpend()){
      if(!UI.inVillage)link(d,'🏘️ 前往村莊'+(s.flags.seen_village?'':' · 尚未探索'),()=>action('village'));
@@ -625,4 +626,108 @@ const Meadow=(()=>{
  Object.assign(api,{year,milestones});
 // ADD
  return api;
+})();
+
+// 丟球與拔河專用，原圖朝右，每格寬高各視為 100。依序為跑步兩格、警戒、伸展、撿球。
+// 只在對應的專屬動作圖使用，缺圖及異色犬仍由 muzzle 依實際圖格判讀。
+const PlayMouth = (() => {
+  const offsets = {run:0, alert:4, stretch:6, ball:8};
+  const points = {
+    shiba_sakura: [84, 59, 78, 62, 77, 44, 79, 65, 81, 69],
+    poodle_wreath: [84, 54, 81, 54, 77, 46, 83, 67, 85, 67],
+    corgi_straw: [83, 59, 74, 60, 75, 48, 80, 70, 80, 70],
+    retriever_sun: [82, 56, 80, 56, 75, 45, 77, 65, 81, 66],
+    collie_basket: [83, 59, 82, 55, 77, 47, 76, 69, 81, 71],
+    akita_leaf: [83, 59, 79, 60, 77, 46, 78, 66, 79, 67],
+    husky_scarf: [80, 56, 79, 57, 75, 43, 80, 68, 76, 71],
+    samoyed_snow: [82, 59, 82, 60, 77, 44, 78, 70, 77, 75],
+    rainbow_hound: [83, 58, 85, 60, 82, 42, 79, 70, 77, 70],
+    moon_dog: [82, 56, 78, 56, 75, 46, 82, 69, 79, 69],
+    thunder_wolf: [82, 56, 77, 56, 76, 45, 78, 68, 78, 69],
+    bichon_clover: [82, 50, 81, 56, 75, 44, 77, 65, 81, 66],
+    shiba_bandana: [84, 55, 80, 55, 78, 45, 81, 64, 80, 69],
+    beagle_spring: [81, 54, 79, 59, 76, 38, 78, 69, 81, 64],
+    dachshund_spring: [85, 57, 84, 59, 81, 43, 80, 68, 76, 72],
+    maltese_spring: [82, 54, 77, 52, 77, 52, 83, 70, 74, 70],
+    pomeranian_spring: [82, 56, 82, 58, 80, 48, 80, 67, 79, 70],
+    bichon_strawberry: [82, 56, 77, 55, 75, 47, 80, 67, 76, 70],
+    maltese_strawberry: [82, 59, 79, 56, 74, 44, 76, 69, 78, 69],
+    pug_bee: [78, 54, 75, 58, 71, 45, 74, 61, 75, 68],
+    jrt_sailor: [80, 57, 76, 59, 77, 42, 81, 64, 80, 68],
+    frenchie_goggles: [77, 56, 71, 54, 70, 49, 76, 66, 76, 64],
+    corgi_watermelon: [82, 52, 80, 51, 73, 49, 82, 66, 77, 67],
+    beagle_acorn: [81, 53, 81, 56, 81, 43, 80, 69, 78, 74],
+    bernese_barrel: [83, 57, 77, 51, 77, 43, 75, 66, 77, 69],
+    cavalier_beret: [82, 54, 79, 48, 80, 42, 80, 69, 77, 66],
+    pomeranian_pinecone: [83, 56, 80, 57, 80, 47, 75, 64, 80, 67],
+    deer_forest: [87, 50, 84, 53, 77, 48, 80, 70, 77, 72],
+    pomeranian_xmas: [83, 54, 80, 53, 80, 43, 77, 67, 78, 70],
+    schnauzer_earmuff: [83, 54, 77, 56, 72, 49, 78, 64, 81, 70],
+    dachshund_plaid: [85, 57, 83, 57, 80, 38, 79, 69, 81, 71],
+    unicorn_crystal: [82, 59, 82, 59, 78, 48, 81, 68, 75, 68],
+    clockwork_astral: [83, 54, 85, 55, 78, 47, 77, 69, 80, 70],
+    qilin_crimson: [85, 56, 84, 58, 79, 49, 77, 67, 80, 67],
+    fox_three: [80, 57, 81, 59, 77, 46, 74, 71, 75, 72],
+    papillon_daisy: [83, 59, 78, 60, 76, 47, 74, 68, 79, 71],
+    cocker_cherry: [79, 51, 82, 48, 80, 40, 79, 54, 79, 83],
+    westie_lily: [74, 52, 83, 49, 73, 48, 83, 62, 78, 74],
+    sheltie_lavender: [82, 55, 78, 64, 77, 45, 74, 68, 79, 67],
+    chow_peach: [82, 59, 78, 62, 76, 40, 73, 69, 75, 68],
+    schnauzer_tulip: [73, 52, 82, 49, 75, 48, 79, 57, 81, 78],
+    chihuahua_flower: [81, 62, 78, 62, 76, 44, 76, 71, 76, 70],
+    shiba_rain: [77, 48, 84, 47, 71, 43, 86, 52, 81, 76],
+    collie_apple: [75, 52, 84, 49, 72, 47, 78, 60, 83, 87],
+    oldenglish_cotton: [81, 61, 74, 63, 75, 43, 75, 70, 78, 69],
+    labrador_sprout: [77, 53, 85, 54, 76, 44, 80, 67, 80, 85],
+    bichon_rabbit: [80, 56, 83, 55, 76, 49, 78, 67, 82, 90],
+    dalmatian_wave: [81, 59, 77, 63, 78, 40, 75, 72, 81, 70],
+    labrador_rescue: [80, 53, 80, 50, 75, 40, 81, 58, 83, 86],
+    bullterrier_dive: [79, 56, 84, 56, 75, 45, 80, 73, 79, 88],
+    italiangreyhound_lemon: [77, 54, 85, 49, 73, 39, 82, 62, 82, 66],
+    basset_hawaii: [81, 57, 76, 55, 77, 45, 80, 69, 79, 68],
+    boston_soda: [74, 52, 80, 50, 75, 45, 81, 57, 77, 90],
+    chihuahua_pineapple: [75, 51, 82, 52, 75, 47, 78, 72, 74, 90],
+    samoyed_sailor: [80, 55, 83, 54, 80, 46, 81, 63, 80, 90],
+    husky_ice: [80, 55, 85, 52, 77, 44, 81, 61, 80, 89],
+    aussie_surf: [83, 53, 84, 55, 76, 45, 76, 65, 80, 90],
+    poodle_mango: [79, 54, 82, 53, 71, 48, 77, 64, 74, 90],
+    dachshund_shell: [83, 55, 84, 58, 85, 53, 83, 69, 85, 90],
+    kai_chestnut: [78, 51, 86, 51, 80, 42, 81, 64, 80, 90],
+    bulldog_pumpkin: [75, 59, 72, 56, 74, 43, 69, 71, 76, 66],
+    roughcollie_wheat: [80, 53, 81, 53, 81, 40, 81, 62, 82, 89],
+    scottie_mushroom: [75, 56, 78, 59, 78, 48, 82, 68, 80, 85],
+    cocker_caramel: [80, 48, 84, 44, 74, 43, 81, 57, 76, 89],
+    akita_ginkgo: [78, 53, 83, 52, 77, 44, 81, 58, 80, 90],
+    saintbernard_maple: [78, 53, 81, 47, 75, 42, 76, 64, 77, 88],
+    doberman_forest: [80, 52, 85, 50, 77, 36, 78, 63, 80, 90],
+    cardigan_yam: [82, 57, 84, 57, 82, 51, 81, 66, 83, 90],
+    rottweiler_coffee: [77, 53, 83, 53, 75, 44, 78, 65, 79, 87],
+    beagle_harvest: [78, 55, 83, 55, 77, 44, 80, 58, 82, 91],
+    pomeranian_squirrel: [81, 60, 81, 59, 77, 47, 79, 65, 80, 89],
+    malamute_aurora: [83, 58, 78, 62, 76, 41, 75, 70, 77, 69],
+    pyrenees_snow: [81, 58, 78, 61, 74, 41, 76, 71, 74, 70],
+    newfoundland_hearth: [85, 50, 83, 53, 80, 38, 80, 66, 81, 88],
+    bichon_snowman: [78, 57, 84, 57, 73, 47, 82, 66, 77, 90],
+    retriever_reindeer: [82, 52, 82, 53, 78, 45, 84, 67, 83, 89],
+    saintbernard_santa: [78, 53, 81, 48, 76, 45, 78, 63, 79, 88],
+    gsd_cedar: [83, 59, 75, 58, 79, 44, 74, 72, 77, 70],
+    poodle_cocoa: [78, 52, 81, 49, 73, 45, 72, 62, 78, 88],
+    frenchie_penguin: [74, 53, 82, 51, 78, 45, 82, 60, 82, 89],
+    japanesespitz_ice: [78, 51, 83, 53, 78, 44, 80, 64, 83, 90],
+    shihtzu_gingerbread: [82, 60, 76, 64, 76, 44, 75, 71, 74, 64],
+    yorkie_newyear: [79, 57, 83, 54, 75, 48, 79, 64, 81, 90],
+    spirit_sakura: [77, 53, 82, 53, 81, 45, 78, 68, 80, 91],
+    spirit_butterfly: [79, 53, 79, 55, 81, 46, 75, 73, 76, 91],
+    spirit_ocean: [81, 52, 86, 54, 79, 42, 79, 65, 80, 88],
+    spirit_sun: [79, 56, 81, 56, 80, 48, 82, 65, 77, 88],
+    spirit_maple: [84, 53, 86, 52, 77, 46, 81, 61, 81, 90],
+    spirit_pumpkin: [77, 59, 86, 60, 77, 56, 82, 71, 81, 87],
+    spirit_frost: [80, 53, 83, 54, 81, 43, 80, 64, 84, 90],
+    spirit_galaxy: [86, 56, 86, 51, 78, 47, 80, 63, 83, 90],
+  };
+  return (id, pose, image, frames, frame) => {
+    const p = points[id], k = offsets[pose] + 2 * frame;
+    if (!p || frames !== 2 || !Number.isFinite(k) || (frame && pose !== 'run')) return Meadow.muzzle(image, frames, frame);
+    return { x:p[k]/100, y:p[k+1]/100 };
+  };
 })();

@@ -87,3 +87,43 @@ const Outfits = (() => {
   const isOpen = () => !$('panel').classList.contains('hidden') && !!document.querySelector('#panel-body .wardrobe');
   return { ensure, current, unlocked, redeem, apply, open: render, close, isOpen, legendCount, list: OUTFITS };
 })();
+
+
+// 丟球、拔河共用。每格 543×724，鞋底 y=699。依序為蓄力球心、放球、前拳、接球球心。
+const PlayArt = (() => {
+  const points = {
+    spring:          [[88,211],[541,226],[422,366],[390,396]],
+    summer:          [[104,226],[544,236],[434,342],[407,394]],
+    autumn:          [[79,224],[524,231],[428,357],[401,397]],
+    winter:          [[80,237],[536,222],[426,375],[406,383]],
+    tide:            [[67,205],[534,230],[429,352],[414,402]],
+    cedar:           [[99,218],[542,223],[435,353],[422,393]],
+    koi_robe:        [[51,194],[549,232],[429,346],[406,392]],
+    star_cape:       [[78,223],[543,233],[430,369],[408,393]],
+    dragon_koi:      [[95,171],[552,238],[457,328],[402,409]],
+    inn_red:         [[191,238],[542,249],[437,344],[423,406]],
+    moon_guard:      [[98,206],[536,222],[449,332],[403,394]],
+    rainbow_walk:    [[168,209],[522,246],[439,357],[416,388]],
+    legend_shepherd: [[63,221],[542,228],[436,350],[413,389]]
+  };
+  async function load() {
+    const id = Outfits.current(Game.s).id;
+    const season = ['spring','summer','autumn','winter'][Game.seasonIndex()];
+    async function image(key) {
+      try {
+        const src = await Art.pic(key);
+        if (!src) return null;
+        const im = new Image(); im.src = src; await im.decode(); return im;
+      } catch { return null; }
+    }
+    const [source,bg] = await Promise.all([points[id] && image('outfit_'+id+'_play'), image('play_bg_'+season)]);
+    const sheet = source && { source, frames:4, points:points[id], foot:699/724 };
+    return { sheet, background(g, cam=0) {
+      if (!bg) return;
+      const x = -Math.round(cam*0.24)%768;
+      g.drawImage(bg,x,0,768,340);
+      if (x < -128) g.drawImage(bg,x+768,0,768,340);
+    }};
+  }
+  return { load };
+})();
