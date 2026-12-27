@@ -950,7 +950,10 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 
 #twig-story .twig-mark {display:flex; align-items:flex-end; margin:0 6px 6px 0}
 #twig-story .twig-mark img {width:64px;height:64px}
-#twig-story .twig-mark img+img {margin-left:-24px;transform:translateY(5px)}
+#twig-story .twig-mark img+img {transform:translateY(5px)}
+@media (max-height:500px) {
+  #twig-story .twig-mark.pair img {width:46px;height:46px}
+}
 #twig-story section.story-plate {height:auto;aspect-ratio:2.5;padding:0}
 
 /* 拔河（tug.js） */
@@ -988,7 +991,7 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 #twig-story section[data-view="side"] {justify-content:flex-start}
 #twig-story section[data-view="side"] canvas {width:min(29%,84px);height:auto;margin-left:3%}
 #twig-story section[data-view="detail"] canvas[hidden] {display:none}
-#twig-story section[data-view="pair"] canvas {width:32%;height:auto}
+#twig-story section[data-view="pair"] canvas {width:min(32%,100px);height:auto}
 #twig-story section[data-view="pair"] {gap:2px}
 
 #twig-story .memory-choice {position:absolute;right:4px;top:4px;width:clamp(28px,14%,44px);height:auto;aspect-ratio:1;object-fit:contain;border-radius:50%;box-shadow:0 1px 4px #57351955;background:#fff6dc;border:2px solid #fff9e9}
@@ -999,8 +1002,191 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 #twig-story section.story-plate canvas.memory-friend {position:absolute;left:5px;bottom:4px;width:18%;height:auto;background:#fff8e7ed;border:2px solid #f4da98;border-radius:50%}
 
 #twig-story .story-reaction[data-ready] {
-  position:absolute; left:4px; bottom:4px; width:min(24%,68px); aspect-ratio:1;
+  position:absolute; left:4px; bottom:4px; width:min(18%,48px); aspect-ratio:1;
   background:#fff7e6ed left center/200% 100% no-repeat; border:2px solid #fff7e6;
   border-radius:50%;box-shadow:0 1px 4px #45281255; pointer-events:none
 }
 #twig-story section canvas[hidden]{display:none}
+
+/* Keep the choice badge clear of the bees and antennae. */
+#twig-story section:is([data-scene="memo_fixp_2"],[data-scene="memo_fixp_4"],[data-scene="memo_fixp_6"],[data-scene="memo_route70_4"]) .memory-choice {
+  top:auto; bottom:4px
+}
+#twig-story section[data-scene="memo_fixq_4"] .story-reaction[data-ready] {top:4px;bottom:auto}
+#twig-story section:is([data-scene="memo_fixr_2"],[data-scene="memo_fixr_6"],[data-scene="memo_fixr_7"]) .memory-choice {
+  left:4px; right:auto
+}
+#twig-story section:is([data-scene="memo_fixr_4"],[data-scene="memo_fixr_5"]) .story-reaction[data-ready] {top:4px;bottom:auto}
+
+/* Keep the shell and the spoon visible in both Westie branches. */
+#twig-story section[data-scene="memo_route70_7"] .story-reaction[data-ready] {top:4px;bottom:auto}
+#twig-story section[data-scene="memo_fixv_1"] .memory-choice {top:auto;bottom:4px}
+#twig-story section[data-scene="memo_schnauzer_tulip_2"] {
+  height:auto; aspect-ratio:768 / 298; padding:0
+}
+#twig-story section[data-scene="memo_fixz_2"] .memory-choice {left:4px;right:auto}
+
+#twig-story section:is([data-scene="memo_route8_1"],[data-scene="memo_route8_2"],[data-scene="memo_fixab_5"]) .memory-choice {top:auto;bottom:4px}
+
+#twig-story section:is([data-scene="memo_chihuahua_pineapple_0"],[data-scene="memo_chihuahua_pineapple_1"]) {height:auto;aspect-ratio:768 / 297;padding:0}
+
+#twig-story section:is([data-scene="memo_fixag_4"],[data-scene="memo_fixag_5"],[data-scene="memo_fixah_7"]) .memory-choice {left:4px;right:auto}
+#twig-story section[data-scene="memo_fixag_4"] .story-reaction[data-ready] {bottom:auto;top:2px;left:48%;width:15%}
+#twig-story section[data-scene="memo_kai_chestnut_2"] {height:auto;aspect-ratio:768 / 302;padding:0}
+
+#twig-story section[data-scene="memo_fixah_4"] .story-reaction[data-ready] {left:3px;bottom:3px}
+#twig-story section:is([data-scene="memo_fixaf_0"],[data-scene="memo_route71_3"]) .memory-choice {left:3px;right:auto}
+#twig-story section:is([data-scene="memo_fixae_3"],[data-scene="memo_fixeg_1"]) .memory-choice {top:auto;bottom:3px;left:auto;right:3px}
+
+#twig-story section[data-scene="memo_fixag_4"] .memory-choice {width:13%;left:2px;top:2px}
+
+#twig-story section:is([data-scene="memo_fixan_3"],[data-scene="memo_fixam_7"],[data-scene="memo_fixak_1"],[data-scene="memo_fixak_5"]) .memory-choice {top:auto;bottom:3px}
+#twig-story section:is([data-scene="memo_fixan_2"],[data-scene="memo_fixan_3"],[data-scene="memo_fixal_2"]) .story-reaction[data-ready] {left:38%;bottom:2px;width:14%}
+#twig-story section[data-scene="memo_akita_ginkgo_1"] {height:auto;aspect-ratio:768 / 279;padding:0}
+
+#twig-story section[data-scene="memo_akita_ginkgo_2"] {height:auto;aspect-ratio:768 / 309;padding:0;justify-content:flex-end}
+#twig-story section[data-scene="memo_akita_ginkgo_2"] canvas:not(.memory-friend) {width:18%;height:auto;margin:0 16% 0 0}
+#twig-story section:is([data-scene="memo_fixam_4"],[data-scene="memo_fixam_6"],[data-scene="memo_fixam_7"]) .memory-choice {left:42%;right:auto;bottom:2px;top:auto;width:12%}
+
+#twig-story section:is([data-scene="memo_fixao_3"],[data-scene="memo_fixap_3"],[data-scene="memo_fixap_7"]) .memory-choice {top:auto;bottom:3px}
+#twig-story section:is([data-scene="memo_fixap_3"],[data-scene="memo_bichon_snowman_1"]) .story-reaction[data-ready] {bottom:auto;top:2px;width:14%}
+
+#twig-story section[data-scene="memo_bichon_snowman_1"] {height:auto;aspect-ratio:768 / 277;padding:0}
+#twig-story section[data-scene="memo_bichon_snowman_1"] .memory-choice {width:12%;top:2px;right:2px}
+
+#twig-story section[data-scene="memo_spirit_sakura_2"] {height:auto;aspect-ratio:768 / 299;padding:0}
+#twig-story section[data-scene="memo_spirit_sakura_2"] canvas:not(.memory-friend) {width:18%;height:auto;margin:0 0 0 6%}
+#twig-story section:is([data-scene="memo_fixav_4"],[data-scene="memo_fixav_5"]) .story-reaction[data-ready] {bottom:auto;top:2px;width:14%}
+#twig-story section[data-scene="memo_fixat_1"] .story-reaction[data-ready] {bottom:2px;left:44%;width:14%}
+
+#twig-story section:is([data-scene="memo_fixel_2"],[data-scene="memo_fixax_6"],[data-scene="memo_fixaw_5"]) .memory-choice {top:auto;bottom:3px;right:3px}
+#twig-story section:is([data-scene="memo_fixel_2"],[data-scene="memo_fixax_6"],[data-scene="memo_fixay_1"]) .story-reaction[data-ready] {top:2px;bottom:auto;width:14%}
+#twig-story section[data-scene="memo_fixaw_5"] .story-reaction[data-ready] {bottom:auto;top:2px;left:2px;width:13%}
+
+#twig-story section[data-scene="memo_fixaz_5"] .story-reaction[data-ready] {bottom:auto;top:2px;width:13%}
+#twig-story section[data-scene="memo_fixaz_1"] .memory-choice {left:3px;right:auto}
+
+#twig-story section:is([data-scene="memo_fixbd_4"],[data-scene="memo_fixbi_3"],[data-scene="memo_fixbh_7"]) .memory-choice {top:auto;bottom:3px}
+#twig-story section:is([data-scene="memo_fixbh_6"],[data-scene="memo_fixep_1"],[data-scene="memo_fixbf_6"]) .story-reaction[data-ready] {top:2px;bottom:auto;width:13%}
+#twig-story section[data-scene="memo_rainbow_hound_2"] {height:auto;aspect-ratio:768 / 294;padding:0}
+
+#twig-story section[data-scene="memo_fixbj_5"] .memory-choice {top:auto;bottom:3px}
+#twig-story section[data-scene="memo_fixbl_5"] .story-reaction[data-ready] {top:2px;bottom:auto;width:13%}
+
+#twig-story section[data-scene="memo_jrt_sailor_1"] canvas:not(.memory-friend) {width:16%;height:auto;margin:0 0 0 58%}
+#twig-story section[data-scene="memo_fixbn_1"] .memory-choice {top:auto;bottom:3px}
+
+#twig-story section:is([data-scene="memo_fixbp_5"],[data-scene="memo_fixbs_0"],[data-scene="memo_fixbr_2"]) .memory-choice {top:auto;bottom:3px}
+#twig-story section:is([data-scene="memo_fixbp_5"],[data-scene="memo_fixbs_0"],[data-scene="memo_fixbp_6"]) .story-reaction[data-ready] {top:2px;bottom:auto;width:13%}
+
+#twig-story section:is([data-scene="memo_fixbr_6"],[data-scene="memo_fixbp_6"],[data-scene="memo_fixbq_2"],[data-scene="memo_fixbq_1"],[data-scene="memo_unicorn_crystal_2"]) .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+#twig-story section[data-scene="memo_fixbr_3"] .memory-choice {right:auto;left:3px}
+
+#twig-story section:is([data-scene="memo_fixbt_3"],[data-scene="memo_fixbt_7"],[data-scene="memo_fixbv_2"],[data-scene="memo_fixbv_6"]) .memory-choice {top:auto;bottom:3px}
+
+#twig-story section:is([data-scene="memo_route1_0"],[data-scene="memo_fixca_2"],[data-scene="memo_fixca_5"],[data-scene="memo_cocker_cherry_4"],[data-scene="memo_fixbz_2"],[data-scene="memo_fixbz_3"]) .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+#twig-story section[data-scene="memo_fixby_5"] .memory-choice {right:auto;left:2px}
+
+#twig-story section[data-scene="memo_labrador_sprout_4"] {background-position:center top !important}
+
+#twig-story section[data-scene="memo_route56_0"] .story-reaction[data-ready] {bottom:auto;top:3px;width:13%}
+#twig-story section:is([data-scene="memo_fixcc_6"],[data-scene="memo_fixcc_2"],[data-scene="memo_fixce_4"],[data-scene="memo_fixce_5"]) .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+#twig-story section[data-scene="memo_labrador_rescue_4"] {background-position:center top !important}
+
+#twig-story section[data-scene="memo_route36_3"] .memory-choice {top:2px;bottom:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_scottie_mushroom_4"] {height:auto;aspect-ratio:768 / 312;padding:0}
+
+#twig-story section[data-scene="memo_fixch_5"] .story-reaction[data-ready] {top:2px;bottom:auto;width:13%}
+
+#twig-story section[data-scene="memo_fixci_0"] .memory-choice {left:4px;right:auto}
+
+#twig-story section[data-scene="memo_fixcj_2"] .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+/* 豐收米格魯沿用共通版面 */
+#twig-story section[data-scene="memo_route37_4"] .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixcl_4"] .story-reaction[data-ready] {left:auto;right:2px}
+
+#twig-story section[data-scene="memo_route68_3"] .memory-choice {left:3px;right:auto}
+
+#twig-story section:is([data-scene="memo_fixcn_4"],[data-scene="memo_fixcn_5"]) .memory-choice {top:auto;bottom:2px}
+
+#twig-story section[data-scene="memo_fixcn_4"] .memory-choice {left:2px;right:auto;top:2px;bottom:auto}
+
+#twig-story section:is([data-scene="memo_fixcp_4"],[data-scene="memo_fixcp_5"]) .memory-choice {top:auto;bottom:2px}
+#twig-story section[data-scene="memo_spirit_ocean_2"] {width:100%;height:auto!important;aspect-ratio:768/306;min-height:0!important;max-width:100%;background-size:100% 100%!important}
+@media(max-height:500px) and (orientation:landscape){#twig-story section[data-scene="memo_spirit_ocean_2"] {max-width:220px;width:32%}}
+
+#twig-story section:is([data-scene="memo_fixcq_3"],[data-scene="memo_fixcq_5"]) .memory-choice {top:auto;bottom:2px}
+#twig-story section[data-scene="memo_fixcq_5"] .story-reaction[data-ready]{top:2px;bottom:auto}
+
+#twig-story section[data-scene="memo_fixcr_2"] .memory-choice {top:auto;bottom:2px;left:2px;right:auto}
+
+#twig-story section:is([data-scene="memo_fixcs_4"],[data-scene="memo_fixcs_5"],[data-scene="memo_fixet_0"]) .memory-choice {top:auto;bottom:2px}
+#twig-story section[data-scene="memo_fixet_0"] .memory-choice {left:2px;right:auto}
+#twig-story section:is([data-scene="memo_fixcs_4"],[data-scene="memo_fixd_3"]) .memory-choice {width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section:is([data-scene="memo_fixct_6"],[data-scene="memo_fixct_7"]) .story-reaction[data-ready]{top:2px;bottom:auto}
+#twig-story section:is([data-scene="memo_fixct_2"],[data-scene="memo_fixct_7"]) .memory-choice{top:auto;bottom:2px}
+#twig-story section[data-scene="memo_fixct_3"] .memory-choice {top:auto;bottom:2px;left:2px;right:auto}
+
+#twig-story section[data-scene="memo_fixcu_7"] .memory-choice {top:auto;bottom:2px}
+
+#twig-story section[data-scene="memo_fixcv_2"] .memory-choice {top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixcw_7"] .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixcx_3"] .story-reaction[data-ready]{bottom:auto;top:2px}
+
+#twig-story section[data-scene="memo_fixcy_5"] .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixcz_6"] .memory-choice{width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixda_5"] .story-reaction[data-ready]{bottom:auto;top:1px}
+
+#twig-story section:is([data-scene="memo_fixdb_1"],[data-scene="memo_fixdb_3"],[data-scene="memo_fixdb_4"],[data-scene="memo_fixdb_7"]) .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section:is([data-scene="memo_fixdc_2"],[data-scene="memo_fixdc_7"]) .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section:is([data-scene="memo_fixdd_4"],[data-scene="memo_fixdd_5"]) .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixde_7"] .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section:is([data-scene="memo_fixdf_5"],[data-scene="memo_fixdf_6"]) .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixdg_1"] .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section:is([data-scene="memo_fixdh_6"],[data-scene="memo_fixdh_7"]) .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+#twig-story section[data-scene="memo_fixdh_5"] .story-reaction[data-ready]{bottom:auto;top:1px}
+#twig-story section[data-scene="memo_fixdg_7"] .memory-choice{bottom:2px;top:auto;width:12%;height:auto;aspect-ratio:1}
+
+/* husky_ice */
+#twig-story section[data-scene="memo_fixdj_5"] .memory-choice{top:auto;bottom:2px}
+
+/* roughcollie_wheat */
+#twig-story section[data-scene="memo_fixdj_2"] .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+/* saintbernard_maple */
+
+#twig-story section:is([data-scene="memo_fixdl_1"],[data-scene="memo_fixdo_7"],[data-scene="memo_fixdo_3"],[data-scene="memo_fixdo_4"]) .memory-choice{top:auto;bottom:2px;width:12%;height:auto;aspect-ratio:1}
+
+#twig-story section[data-scene="memo_fixdp_7"] .memory-choice{top:auto;bottom:2px}
+
+#twig-story section[data-scene="memo_fixdr_3"] .memory-choice{top:auto;bottom:2px;left:3px;right:auto}
+
+#twig-story section:is([data-scene="memo_fixdt_0"],[data-scene="memo_fixdt_3"]) .memory-choice{top:auto;bottom:2px}
+
+#twig-story section[data-scene="memo_fixdu_3"] .memory-choice{right:auto;left:2px;top:auto;bottom:2px}
+
+#twig-story section:is([data-scene="memo_fixei_3"],[data-scene="memo_fixej_0"],[data-scene="memo_fixej_2"]) .memory-choice{top:auto;bottom:2px}
+
+#twig-story section:is([data-scene="memo_fixdy_7"],[data-scene="memo_fixdy_4"],[data-scene="memo_fixdz_3"]) .memory-choice{top:auto;bottom:2px}
+
+/* maple */
+
+/* spirit_galaxy */
+#twig-story section:is([data-scene="memo_fixec_5"],[data-scene="memo_fixec_3"],[data-scene="memo_route46_0"]) .memory-choice{top:auto;bottom:2px}
+#twig-story section[data-scene="memo_fixdh_5"] .story-reaction[data-ready]{left:auto;right:3px;top:auto;bottom:2px}
+
+

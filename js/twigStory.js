@@ -106,6 +106,7 @@ const TwigStory = (() => {
           '摸摸耳朵':'hello','碰碰鼻尖':'sniff','吹聲短哨':'alert','招招手':'hello',
           '坐下陪牠':'lie','一起跑回去':'run'})[action]||'look';
         reaction.className='story-reaction';
+        if(card==='memo_fixb_0'){reaction.style.top='4px';reaction.style.bottom='auto'}
         const kind=poseKey==='run'?'gait':'life';
         reaction.dataset.prop=kind+'-'+who+'-'+poseKey;
         const original=scene.querySelector('canvas');
