@@ -900,3 +900,30 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 #meadow :is(article,details,summary),.dex .brook{overflow-wrap:anywhere}
 #meadow :focus-visible,.brook :focus-visible{outline:3px solid #24654b;outline-offset:-3px}
 @media(max-height:420px){#meadow{max-height:92dvh;padding:10px}#meadow header{font-size:16px}}
+
+/* 版本公告貼齊上方，保留遊戲操作區。 */
+#farm-update {
+  position:fixed; z-index:12; top:calc(env(safe-area-inset-top,0px) + 58px);
+  left:50%; transform:translateX(-50%); width:min(460px,calc(100vw - 20px));
+  color:#503721; background:#fff8e9; border:2px solid #9f693c;
+  border-radius:16px; box-shadow:0 3px 10px #45220e38;
+  font-size:14px; line-height:1.4; pointer-events:auto;
+}
+#farm-update summary { display:flex; align-items:center; gap:10px; padding:9px 14px; cursor:pointer; list-style:none }
+#farm-update summary::-webkit-details-marker { display:none }
+#farm-update summary strong { font-size:16px }
+#farm-update summary span { font-size:13px; font-weight:bold; color:#35603c; background:#e2efd0; border-radius:10px; padding:2px 8px }
+#farm-update summary::after { content:""; width:8px; height:8px; border:solid #795538; border-width:0 2px 2px 0; transform:rotate(45deg); margin-left:auto }
+#farm-update details[open] summary::after { transform:rotate(225deg) }
+#farm-update details>div { max-height:min(19vh,150px); overflow:auto; padding:0 12px; touch-action:pan-y; overscroll-behavior:contain }
+#farm-update p { display:flex; align-items:baseline; gap:8px; margin:0 0 6px; overflow-wrap:anywhere; text-align:left }
+#farm-update p b { color:#86501f; flex:none; font-size:13px }
+#farm-update footer { display:flex; gap:6px; padding:5px 10px 10px }
+#farm-update button { flex:1; min-width:0; min-height:42px; padding:5px 3px; color:#543920; background:#efe2cc; border:none; border-radius:10px; font:inherit; cursor:pointer }
+#farm-update button:first-child { color:white; background:#42683d; font-weight:bold }
+@media(max-height:520px) {
+  #farm-update { top:calc(env(safe-area-inset-top,0px) + 4px); font-size:13px }
+  #farm-update summary { padding:5px 12px }
+  #farm-update details>div { max-height:13vh }
+  #farm-update button { min-height:34px }
+}

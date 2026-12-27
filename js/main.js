@@ -697,63 +697,109 @@
       }
       return version;
     };
-    const current = latest([...document.querySelectorAll('script[src],link[rel="stylesheet"]')].map(e=>e.src || e.href).join('\n'));
+    const assets = [...document.querySelectorAll('script[src],link[rel="stylesheet"]')].map(e=>e.src || e.href).join('\n');
+    const current = latest(assets);
     if (!current) return;
-    const here = new URL(location.href);
-    if (here.searchParams.has('_farmUpdate')) {
+    const here = new URL(location.href), refreshed = here.searchParams.has('_farmUpdate');
+    if (refreshed) {
       here.searchParams.delete('_farmUpdate');
       history.replaceState(history.state,'',here);
     }
     const minute = 60000;
-    let checking = false, pending = 0, snooze = 0, lastCheck = 0, showing = false;
+    let checking = false, saving = false, pending = null, snooze = 0, lastCheck = 0, banner;
     const syncing = () => typeof CloudSave !== 'undefined' && CloudSave.busy;
     const safe = () => !document.hidden && !Busy.is() && !modalOpen() && !Game.recovery && !syncing()
       && !HomeUI.isOpen && !document.querySelector('.cloud-pick,.ask-box,#secret');
+    // 遠端公告只取純文字，未填或沿用舊公告時仍可通知更新。
+    function release(version,raw,html) {
+      const label = [...html.matchAll(/\?v=(\d{8}[a-z]{0,3})(?=["'&\s]|$)/g)].find(m=>latest(m[0])===version)?.[1];
+      let notes = {};
+      try { const data = JSON.parse(raw); if (label && data?.version===label) notes=data; } catch {}
+      const lines = key => Array.isArray(notes[key]) ? notes[key].filter(t=>typeof t==='string' && t.trim()).slice(0,8) : [];
+      return {version,label,added:lines('added'),fixed:lines('fixed')};
+    }
+    if (refreshed) pending = release(current,document.getElementById('farm-release')?.textContent,assets);
     async function readVersion() {
       const url = new URL('index.html',location.href);
-      url.searchParams.set('_check', Math.floor(Date.now()/minute));
+      url.searchParams.set('_check',Math.floor(Date.now()/minute));
       const controller = new AbortController(), timer = setTimeout(()=>controller.abort(),10000);
       try {
         const res = await fetch(url,{cache:'no-store',signal:controller.signal});
-        if (!res.ok) return 0;
+        if (!res.ok) return null;
         const html = await res.text();
-        if (!html.includes('<title>四季牧犬物語</title>') || !html.includes('</html>')) return 0;
-        return latest(html);
+        if (!html.includes('<title>四季牧犬物語</title>') || !html.includes('</html>')) return null;
+        const raw = html.match(/<script type="application\/json" id="farm-release">([\s\S]*?)<\/script>/)?.[1];
+        return release(latest(html),raw,html);
       } finally { clearTimeout(timer); }
     }
+    function close() { banner?.remove(); banner=null; }
     async function check() {
-      if (checking || showing || document.hidden || Date.now()-lastCheck < 30000) return;
-      checking = true; lastCheck = Date.now();
+      if (checking || saving || document.hidden || Date.now()-lastCheck < 30000) return;
+      checking=true; lastCheck=Date.now();
       try {
-        const v = await readVersion();
-        if (v) pending = v > current ? v : 0;
-      } catch { /* 斷線時保留遊戲，稍後再檢查 */ }
-      finally { checking = false; }
+        const next=await readVersion();
+        if (next?.version>current && next.version!==pending?.version) {
+          close(); pending=next; snooze=0;
+        } else if (next?.version===current && pending?.version>current) { close(); pending=null; }
+      } catch { /* 斷線時保留進度 */ }
+      finally { checking=false; }
       offer();
     }
-    async function offer() {
-      if (!pending || checking || showing || Date.now()<snooze || !safe()) return;
-      showing = true;
-      Busy.set(true);
+    function offer() {
+      if (!pending || saving || checking || Date.now()<snooze) return;
+      if (!safe()) { if (banner) banner.hidden=true; return; }
+      if (banner) { banner.hidden=false; return; }
+      const installed=pending.version===current;
+      banner=document.createElement('section');
+      banner.id='farm-update';
+      banner.setAttribute('aria-label','版本更新');
+      banner.setAttribute('aria-live','polite');
+      banner.addEventListener('keydown',e=>e.stopPropagation());
+      function add(parent,type,text) {
+        const el=document.createElement(type);
+        if (text) el.textContent=text;
+        parent.append(el); return el;
+      }
+      const details=add(banner,'details'), summary=add(details,'summary');
+      details.open=true;
+      add(summary,'strong',installed?'已更新至新版':'有新版本可用');
+      add(summary,'span','v'+pending.label);
+      const body=add(details,'div');
+      for (const [label,list] of [['新增',pending.added],['修正',pending.fixed]]) {
+        for (const text of list) {
+          const row=add(body,'p');
+          add(row,'b',label);add(row,'span',text);
+        }
+      }
+      if (!body.childElementCount) add(body,'p',installed?'已載入最新版本。':'重新整理即可載入最新版本。');
+      const actions=add(details,'footer');
+      if (!installed) add(actions,'button','儲存並重新整理').onclick=refresh;
+      add(actions,'button',installed?'知道了':'稍後提醒（10 分鐘後）').onclick=()=>{
+        if (installed) pending=null;
+        else snooze=Date.now()+10*minute;
+        close();
+      };
+      document.body.append(banner);
+    }
+    async function refresh() {
+      if (!safe() || saving || checking) return;
+      saving=true; Busy.set(true); close();
+      snooze=Date.now()+10*minute;
       try {
-        const yes = await UI.choose('遊戲已更新！\n要儲存目前進度並載入新版嗎？',
-          [{label:'儲存並重新整理',value:true}],'稍後提醒（10 分鐘後）');
-        snooze = Date.now() + 10*minute;
-        if (!yes) return;
-        UI.toast('正在確認版本與進度…');
-        if (await readVersion() <= current) throw Error('version');
+        const next=await readVersion();
+        if (!next || next.version<=current) throw Error('version');
         if (syncing() || document.hidden || modalOpen() || HomeUI.isOpen) {
-          snooze = Date.now()+minute;
+          snooze=Date.now()+minute;
           UI.toast('請稍候，遊戲會在操作完成後再提醒。'); return;
         }
         if (!await Game.flushForUpdate()) {
           UI.toast('無法確認存檔，已取消重新整理。請先備份存檔碼。',5000); return;
         }
-        const url = new URL(location.href);
-        url.searchParams.set('_farmUpdate',pending);
+        const url=new URL(location.href);
+        url.searchParams.set('_farmUpdate',next.version);
         location.replace(url);
       } catch { UI.toast('暫時無法載入新版，請確認網路連線後再試。',4000); }
-      finally { Busy.set(false); showing = false; }
+      finally { Busy.set(false); saving=false; }
     }
     setTimeout(check,15000);
     setInterval(check,5*minute);
