@@ -62,7 +62,7 @@ const TwigStory = (() => {
     dialog.id='twig-story'; dialog.setAttribute('aria-labelledby','twig-heading');
     dialog.innerHTML='<header><small></small><button type="button">先收起</button></header><h2 id="twig-heading"></h2><section aria-hidden="true"></section><p aria-live="polite"></p><footer></footer>';
     const find = q => dialog.querySelector(q);
-    let page = 0, choice = replay ? (n === 0 ? d.twig.mark : d.twig.play) : undefined;
+    let page = 0, choice = replay ? (n === 0 ? status(d).decor : status(d).habit) : undefined;
     const finish = () => {
       if (Game.s !== s || !dialog.open) return;
       if (!replay && status(d).done === n && status(d).available && (n === 2 || choice != null)) {
@@ -77,14 +77,73 @@ const TwigStory = (() => {
       const scene=find('section'), footer=find('footer'), last=page===3;
       find('small').textContent=DOG_BY_ID[who].name+'　·　'+(tale?.title || '田邊那根歪木枝')+'　'+(page+1)+' / 4';
       find('h2').textContent=['第一章','第二章','最終章'][n]+'　'+names[n];
-      const running = n === 0 || (n === 1 ? choice === 1 : status(d).habit === 1);
-      const pose = last && running ? 2 : page === 0 ? 1 : 0;
-      scene.replaceChildren(DogUI.thumb(who,102,pose,d.shiny));
+      const line=(tale?DogTales.pages(d,n,choice,status(d)):pages(n,d,choice))[page];
+      const pose=/跑|躍|跳起|衝|奔/.test(line)?2:/坐|睡|趴|依偎|靠|枕/.test(line)?0:1;
+      const view=DogTales.view(who,n*4+page);
+      scene.replaceChildren(DogUI.thumb(who,view==='detail'?62:84,pose,d.shiny));
+      scene.dataset.view=view;
       const decor = n ? status(d).decor : last ? choice : null;
       if(!tale) scene.append(marker(decor,n===2 && page>0));
       else scene.dataset.job=DOG_BY_ID[who].trigger;
       Meadow.chapter(scene,d,page,n);
-      find('p').textContent=(tale?DogTales.pages(d,n,choice,status(d)):pages(n,d,choice))[page];
+      scene.classList.remove('story-plate');
+      scene.style.removeProperty('aspect-ratio');
+      const card=DogTales.card(who,n,page,decor,n===1?choice:status(d).habit);
+      const token=DogTales.token(who,n*4+page,decor,n===1?choice:status(d).habit);
+      const badge=token?new Image():null;
+      if(badge){
+        badge.alt='';
+        badge.dataset.prop=token;
+        badge.className='memory-choice';
+        scene.append(badge);
+        Art.pic(token).then(uri=>{if(uri)badge.src=uri;else badge.remove()});
+      }
+      // The second decision gets the actual dog's pose, separate from the player's cue.
+      const reaction=n===1&&last&&!Dogs.isShiny(d)?document.createElement('span'):null;
+      if(reaction){
+        const action=(tale?.options||options)[1][choice];
+        const poseKey=({'輕聲誇牠':'look','拍手叫好':'tail','並肩坐下':'lie','伸個懶腰':'stretch',
+          '摸摸耳朵':'hello','碰碰鼻尖':'sniff','吹聲短哨':'alert','招招手':'hello',
+          '坐下陪牠':'lie','一起跑回去':'run'})[action]||'look';
+        reaction.className='story-reaction';
+        const kind=poseKey==='run'?'gait':'life';
+        reaction.dataset.prop=kind+'-'+who+'-'+poseKey;
+        const original=scene.querySelector('canvas');
+        scene.append(reaction);
+        Art.needPoses(kind,who).then(poses=>{
+          const uri=poses?.[poseKey];
+          if(!uri){reaction.remove();return}
+          reaction.style.backgroundImage='url("'+uri+'")';
+          reaction.dataset.ready='1';
+          if(original)original.hidden=true;
+        }).catch(()=>reaction.remove());
+      }
+      if(card){
+        const anchor=scene.firstElementChild;
+        Art.pic(card).then(async uri=>{
+          if(!uri)return;
+          const art=new Image();
+          art.src=uri;
+          try { await art.decode(); } catch { return; }
+          if(!scene.isConnected || scene.firstElementChild!==anchor)return;
+          scene.dataset.scene=card;
+          scene.replaceChildren(...[badge,reaction].filter(Boolean));
+          scene.classList.add('story-plate');
+          if(who===id && n===2 && last){
+            const pal=Pals.of(s,id).find(p=>p.n>=PALS.NEED);
+            if(pal){
+              const friend=DogUI.thumb(pal.id,64,0,Dogs.owned(s,pal.id).shiny);
+              friend.className='memory-friend';
+              friend.dataset.prop=pal.id;
+              scene.append(friend);
+            }
+          }
+          scene.style.backgroundImage='url("'+uri+'")';
+          scene.style.aspectRatio=art.naturalWidth+' / '+art.naturalHeight;
+          scene.style.backgroundSize='100% 100%';
+        });
+      }
+      find('p').textContent=line;
       footer.replaceChildren();
       const go = i => { page=i; render(); };
       if (page) footer.append(button('上一頁',()=>go(page-1)));
@@ -107,8 +166,16 @@ const TwigStory = (() => {
   function marker(decor, double) {
     const m=document.createElement('span');
     m.className='twig-mark' + (double ? ' pair' : '');
-    m.textContent=decor===1 ? '●' : decor===0 ? '⋈' : '';
-    m.classList.toggle('stone',decor===1);
+    const key=decor===1?'twig_stone':decor===0?'twig_ribbon':'twig_plain';
+    Art.pic('twig_plain').then(()=>{
+      for(const code of double?[key,'twig_short']:[key]){
+        const uri=Art.icon(code);
+        if(!uri)continue;
+        const img=new Image();
+        img.alt=''; img.src=uri; img.dataset.prop=code;
+        m.append(img);
+      }
+    });
     m.setAttribute('aria-label',decor===1 ? '木枝與白石' : decor===0 ? '繫著布條的木枝' : '木枝');
     return m;
   }

@@ -159,11 +159,6 @@ button.pick { display: flex; align-items: center; gap: 10px; text-align: left; }
 #twig-story section canvas { position: static; width: 102px; height: 102px; }
 #twig-story section[data-job="fish"] { background:linear-gradient(#fff1cf 0%,#ceeae7 64%,#81c6d4 65%,#b7e4ef); }
 #twig-story section[data-job="patrol"] { background:linear-gradient(#ebf2cd 0%,#bcdaac 62%,#94bf79 63%,#d8d89e); }
-.twig-mark { display:inline-block; position:relative; vertical-align:bottom; width:32px; height:32px; margin:0 6px; font:bold 20px/18px sans-serif; color:#bc493e; text-align:center; isolation:isolate; }
-.twig-mark::before, .twig-mark.pair::after { content:''; position:absolute; bottom:0; left:14px; width:5px; height:30px; background:#935d36; border-radius:4px; transform:rotate(9deg); z-index:-1; }
-.twig-mark.pair::after { left:28px; height:20px; transform:rotate(-12deg); }
-.twig-mark.stone { line-height:51px; color:white; text-shadow:0 1px 3px #655039; }
-#twig-story .twig-mark { margin:0 20px 17px 0; transform:scale(1.6); }
 #twig-story p { white-space: pre-line; font-size: 17px; line-height: 1.75; min-height: 7em; margin: 14px 0; }
 #twig-story footer button { font-size: 14px; background: #eadcbd; flex: 1 0 auto; }
 #twig-story footer button:last-child, #twig-story footer button:nth-child(2) { background: #d5e8b8; color: #34552e; }
@@ -953,6 +948,11 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 .readable #release-history{font-size:18px}
 @media(max-height:470px){#release-history{max-height:95dvh}#release-history header{padding:5px 14px}#release-history nav{padding-bottom:5px}}
 
+#twig-story .twig-mark {display:flex; align-items:flex-end; margin:0 6px 6px 0}
+#twig-story .twig-mark img {width:64px;height:64px}
+#twig-story .twig-mark img+img {margin-left:-24px;transform:translateY(5px)}
+#twig-story section.story-plate {height:auto;aspect-ratio:2.5;padding:0}
+
 /* 拔河（tug.js） */
 .tug { width:min(600px, calc(94vw - 48px)); text-align:center; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
 .tug h2 .aico { vertical-align:-5px }
@@ -984,3 +984,23 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 .toss .toss-line b { position:relative; height:10px; margin-top:6px; border-radius:0 5px 5px 0; background:#f08a24; box-shadow:2px 0 0 #7a3d0c }
 .toss .toss-line span:last-child { min-width:4.6em; text-align:right }
 #panel button.care-ball { width:100%; border:0; margin:0; font:inherit; text-align:left; cursor:pointer }
+
+#twig-story section[data-view="side"] {justify-content:flex-start}
+#twig-story section[data-view="side"] canvas {width:min(29%,84px);height:auto;margin-left:3%}
+#twig-story section[data-view="detail"] canvas[hidden] {display:none}
+#twig-story section[data-view="pair"] canvas {width:32%;height:auto}
+#twig-story section[data-view="pair"] {gap:2px}
+
+#twig-story .memory-choice {position:absolute;right:4px;top:4px;width:clamp(28px,14%,44px);height:auto;aspect-ratio:1;object-fit:contain;border-radius:50%;box-shadow:0 1px 4px #57351955;background:#fff6dc;border:2px solid #fff9e9}
+
+#twig-story .twig-mark img {filter:drop-shadow(0 0 2px #fff5ca) drop-shadow(0 1px 2px #48240e99)}
+#twig-story .memory-choice {border-radius:28%}
+
+#twig-story section.story-plate canvas.memory-friend {position:absolute;left:5px;bottom:4px;width:18%;height:auto;background:#fff8e7ed;border:2px solid #f4da98;border-radius:50%}
+
+#twig-story .story-reaction[data-ready] {
+  position:absolute; left:4px; bottom:4px; width:min(24%,68px); aspect-ratio:1;
+  background:#fff7e6ed left center/200% 100% no-repeat; border:2px solid #fff7e6;
+  border-radius:50%;box-shadow:0 1px 4px #45281255; pointer-events:none
+}
+#twig-story section canvas[hidden]{display:none}

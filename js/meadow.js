@@ -432,6 +432,7 @@ const Meadow=(()=>{
    const job=pilot>=0?pilot:/河|溪|魚|湖|波紋|海岸/.test(line)?1:/松果|山路|山頂|林|灌木/.test(line)?2:/農田|花圃|田埂|菜園/.test(line)?0:['farm','fish','patrol'].indexOf(dog.trigger);
    const props=[['農具與歪木枝','田埂與幼苗','並排的木枝'],['岸邊扁石','小魚與漣漪','花環倒影'],['松果與半簍','竹簍與雛鳥','飛鳥與屋頂']];
    const icon=[['seed_tomato','hoe_1','crop_tomato'],['rod_1','fish_carp','fish_koi'],['deco_log','forage_matsutake','gem_dustruby']][job][n];
+   if(DOG_EDITION[id])return {key:'memo_'+id+'_'+n,place:t.titles[n],item:DOG_EDITION[id][9],icon:null,beat:t.titles[n],line};
    return {key:pilot>=0?'spring_story_'+(pilot*3+n):'brook_scene_'+(dog.season*3+job),place:['田間','水邊','山林'][job],item:pilot>=0?props[pilot][n]:icon,icon:pilot>=0?null:icon,beat:['初遇與選擇','發現與回應','一起留下的習慣'][n],line};
  }
  api.storyboard=storyboard;
@@ -445,10 +446,9 @@ const Meadow=(()=>{
    scene.style.backgroundSize='cover';
    scene.style.backgroundRepeat='no-repeat';
    scene.dataset.chapter=String(n);
-   if(scene.firstElementChild)scene.firstElementChild.style.transform='translateX('+((page-1)*7)+'px)';
-   const cue=['fx_curious','fx_sparkle','fx_alert','fx_heart'][page];
-   add(scene,'span','[['+cue+'|]]',null,'m-mood');
-   if(frame.icon&&Art.icon(frame.icon))add(scene,'span','[['+frame.icon+'|]]',null,'m-item');
+   // Leave the focal object clear. Close-ups use the full panel.
+   if(scene.dataset.view==='detail')scene.firstElementChild.hidden=true;
+
  }
  Object.assign(api,{illustrate,chapter,decor,souvenir});
  const letters=[
@@ -627,7 +627,6 @@ const Meadow=(()=>{
 // ADD
  return api;
 })();
-
 // 丟球與拔河專用，原圖朝右，每格寬高各視為 100。依序為跑步兩格、警戒、伸展、撿球。
 // 只在對應的專屬動作圖使用，缺圖及異色犬仍由 muzzle 依實際圖格判讀。
 const PlayMouth = (() => {
