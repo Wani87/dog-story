@@ -24,7 +24,12 @@ const Art = (() => {
       'home_doghouse_l','home_doghouse_r','home_doghouse_l_front','home_doghouse_r_front','home_fireplace_l','home_fireplace_r','home_fire','home_yarn'])
       if (!M.codes.includes(code)) M.codes.push(code);
   }
-  if(M)for(const [n,kb] of [['spring',580],['brook',280],['meadow_title',616],['meadow_prop',52]])if(!M.parts.core.some(([key])=>key===n))M.parts.core.push([n,kb]);
+  if(M)for(const [n,kb] of [['brook',14],['meadow_prop',52]])if(!M.parts.core.some(([key])=>key===n))M.parts.core.push([n,kb]);
+  // 用到才載，開場不等：2A 家具跟著室內包（進屋、看圖紙時），巨大作物進遊戲後在背景載；故事插圖和開始畫面背景一張一個檔，用 pic() 拿。
+  // 代號要寫在這裡（或上面 2B、第三批那一段），have() 才知道已經有圖
+  const LATER={hm:['spring_home',210,'home_basket home_doll home_bench_l home_bench_r home_screen_l home_screen_r home_showcase_l home_showcase_r'],giant:['spring_giant',204,'farm_giant_pumpkin farm_giant_watermelon farm_giant_cabbage']};
+  if(M)for(const p in LATER){const [n,kb,codes]=LATER[p],L=M.parts[p]??=[];if(!L.some(([key])=>key===n))L.push([n,kb]);for(const c of codes.split(' '))if(!M.codes.includes(c))M.codes.push(c)}
+  const PIC=/^(meadow_title|brook_scene|spring_story)_\d+$/;
   if (M && !M.parts.core.some(([n])=>n==='ui_icons')) M.parts.core.push(['ui_icons',262]);
   if (M && !M.parts.core.some(([name])=>name==='promise_crops')) M.parts.core.push(['promise_crops',295]);
   const used = [];                       // 已套用美術的 sheet 名稱
@@ -37,7 +42,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"home2b":"20261227l","decor":"20261227l","brook": "20261227k", "dog-divine_cedar": "20261226j", "dog-divine_lotus": "20261226j", "gait-divine_cedar": "20261226j", "gait-divine_lotus": "20261226j", "life-divine_cedar": "20261226j", "life-divine_lotus": "20261226j", "meadow_prop": "20261227k", "meadow_story": "20261227k", "meadow_title": "20261227k", "night-divine_cedar": "20261226j", "night-divine_lotus": "20261226j", "promise_crops": "20261227k", "secret1": "20261226i", "spirit1": "20261226j", "spring": "20261227k", "ui_icons": "20261227k", "wd1": "20261226j"}[name] || '20261226f'); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"home2b":"20261227l","decor":"20261227l","brook":"20261227p","dog-divine_cedar":"20261226j","dog-divine_lotus":"20261226j","gait-divine_cedar":"20261226j","gait-divine_lotus":"20261226j","life-divine_cedar":"20261226j","life-divine_lotus":"20261226j","meadow_prop":"20261227k","meadow_story":"20261227k","meadow_title":"20261227k","night-divine_cedar":"20261226j","night-divine_lotus":"20261226j","promise_crops":"20261227k","secret1":"20261226i","spirit1":"20261226j","spring":"20261227k","ui_icons":"20261227k","wd1":"20261226j","brook_scene_0":"20261227p","brook_scene_1":"20261227p","brook_scene_2":"20261227p","brook_scene_3":"20261227p","brook_scene_4":"20261227p","brook_scene_5":"20261227p","brook_scene_6":"20261227p","brook_scene_7":"20261227p","brook_scene_8":"20261227p","brook_scene_9":"20261227p","brook_scene_10":"20261227p","brook_scene_11":"20261227p","spring_story_0":"20261227p","spring_story_1":"20261227p","spring_story_2":"20261227p","spring_story_3":"20261227p","spring_story_4":"20261227p","spring_story_5":"20261227p","spring_story_6":"20261227p","spring_story_7":"20261227p","spring_story_8":"20261227p","meadow_title_0":"20261227p","meadow_title_1":"20261227p","meadow_title_2":"20261227p","meadow_title_3":"20261227p","spring_home":"20261227p","spring_giant":"20261227p"}[name] || '20261226f'); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -107,7 +112,10 @@ const Art = (() => {
     return fish ? Promise.all([reactP[code], fish]).then(([art]) => art) : reactP[code];
   }
   const bigIcon = k => { const d = ART_LOADED['react-fish']; return d && d.big[k] || null; };
+  const TITLE_KB = 160;
   const dogReady = id => !M || !!dogOK[id];
+  // 一張一個檔的大圖（檔名就是代號）。回傳圖片網址，沒有或載入失敗是 null，下次會重試
+  const pic = code => icon(code) ? Promise.resolve(icon(code)) : PIC.test(code) ? script(code).then(() => icon(code), e => { console.warn(e); return null; }) : Promise.resolve(null);
   // 開場：core ＋ 預設小狗 ＋ 隊伍與值日犬。onProgress(0~1)
   function preload(onProgress = () => {}, snapshot) {
     if (!M) return Promise.resolve(true);
@@ -122,10 +130,11 @@ const Art = (() => {
       if(s.divine)ids.push(...Divine.home(s).map(d => d.id));
     } catch (e) { /* 初次遊玩或損壞資料由 Game.init 處理 */ }
     ids = [...new Set(['shiba_sakura', ...ids])];
-    const total = [...M.parts.core, ...(M.parts[sp] || []), ...(M.parts.fm || []), ...(season === 3 && M.parts.fw || [])].reduce((a, f) => a + f[1], 0) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
+    const total = [...M.parts.core, ...(M.parts[sp] || []), ...(M.parts.fm || []), ...(season === 3 && M.parts.fw || [])].reduce((a, f) => a + f[1], TITLE_KB) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
+    const bg = pic('meadow_title_' + season).then(() => { add(TITLE_KB); });      // 開始畫面只要當季那張；沒載到就用原本的底色，不擋開場
     let got = 0; const add = kb => { got += kb; onProgress(Math.min(1, got / total)); };
     const farm = M.parts.fm ? needPart('fm', add) : Promise.resolve(true);      // 農莊的建築、動物、擺設：和 core 同時下載
-    return Promise.all([need('core', add).then(ok => farm.then(f => ok && f)), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => r[0] && r[1]);
+    return Promise.all([need('core', add).then(ok => farm.then(f => ok && f)), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => bg.then(() => r[0] && r[1]));
   }
   // 某一季的樹與草地（s0～s3）。開場載入當季，其餘在背景載入；換季時還沒好就先沿用上一季的圖
   function needSeason(i, onFile) { if (!M || !M.parts['s' + i]) return Promise.resolve(true); const p = needPart('s' + i, onFile); return i === 3 && M.parts.fw ? Promise.all([p, needPart('fw', onFile)]).then(r => r.every(Boolean)) : p; }
@@ -302,5 +311,5 @@ const Art = (() => {
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
   function readyImgs(more = []) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, pic, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

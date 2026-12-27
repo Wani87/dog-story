@@ -436,8 +436,9 @@ const Meadow=(()=>{
  api.storyboard=storyboard;
  function chapter(scene,d,page,n){
    const frame=storyboard(d.id,n);
-   scene.style.backgroundImage='url("'+Art.icon(frame.key)+'")';
    scene.dataset.scene=frame.key;
+   const paint=uri=>{if(uri&&scene.dataset.scene===frame.key)scene.style.backgroundImage='url("'+uri+'")'},have=Art.icon(frame.key);
+   if(have)paint(have);else{scene.style.backgroundImage='';Art.pic(frame.key).then(paint)}      // 插圖讀到才載；翻得快時不會貼到別章
    scene.classList.add('meadow-chapter');
    scene.style.backgroundPosition=(35+page*10)+'% '+(52+n*15)+'%';
    scene.style.backgroundSize='cover';

@@ -989,7 +989,10 @@
     Mobile.init(); PatrolUI.init();
     // 背景預載圖片，場景留到第一次進入時由 readyArea 建立。
     setTimeout(async () => {
+      const giants = async () => { if (await Art.need('giant')) sync(); };      // 巨大作物的圖：載好前先畫成四棵普通的
+      if (Game.s.farm.some(t => t.big !== undefined)) await giants();
       if (await Art.need('mb')) await Art.readyImgs(Object.keys(World.FX)); await Art.need('ct'); UI.refresh(Game.s);      // 小狗情緒特效、回憶簿
+      await giants();
       for (const a of ['forest', 'village']) await Art.need(a);
       await Art.needSeason((Game.seasonIndex(Game.s) + 1) % 4);
 
