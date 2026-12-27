@@ -674,3 +674,11 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 .yearbook button,.home-memory{border:0;border-radius:10px;background:#fffaf0;color:#573920;font:inherit;font-weight:600;text-align:left;padding:10px}
 .yearbook small{display:block;color:#837158;margin-top:4px}#home-panel .home-memory{max-width:100%;padding:6px 12px;background:#fff0c9}
 #twig-story section>img{width:88px;height:88px}
+/* 雲端同步碼（cloudsave.js） */
+.cloud { background: #f6ebcf; border-radius: 14px; padding: 12px; } .cloud-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; } .cloud-row .cp { margin: 0; flex: none; }
+.cloud-row input { flex: 1; min-width: 0; font: 600 16px ui-monospace, Consolas, monospace; padding: 9px 10px; border: 2px solid #e3cf9f; border-radius: 10px; background: #fffaf0; color: #4a3524; }
+.cloud-code { font: 700 17px ui-monospace, Consolas, monospace; letter-spacing: .5px; background: #fffaf0; border-radius: 10px; padding: 10px; text-align: center; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.cloud .cp { min-height: 42px; }
+.cloud-pick { position: fixed; inset: 0; z-index: 75; background: rgba(10,12,30,.65); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+.cloud-box { background: #fff8e8; color: #4a3524; border-radius: 18px; padding: 18px; width: min(420px, 100%); display: grid; gap: 10px; }
+.cloud-card { display: grid; gap: 4px; text-align: left; border: 2px solid #e3cf9f; border-radius: 14px; background: #fff; color: inherit; padding: 12px 14px; font-size: 15px; line-height: 1.5; } .cloud-card i { font-style: normal; font-weight: 700; color: #a05a10; }

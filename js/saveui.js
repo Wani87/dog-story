@@ -29,6 +29,7 @@ const SaveUI = (() => {
     const box = el('div', 'v-box wide');
     box.appendChild(el('h2', '', '💾 存檔'));
     box.appendChild(el('div', 'sub', Game.storageOK ? '進度會自動存在這個瀏覽器裡，關閉或重新整理時也會馬上存。要換裝置或備份，可複製下面的存檔碼。' : '這個環境無法自動存檔。請定期複製存檔碼，下次貼上就能繼續。'));
+    if (typeof CloudSave !== 'undefined') CloudSave.panel(box);      // 雲端同步碼，只在 Pages 版出現
     box.appendChild(el('h4', '', '我的存檔碼'));
     box.appendChild(el('div','sub',new Date().toLocaleDateString()+' · '+Game.summary()));
     if(!Game.backupOK)box.appendChild(el('div','sub','備份空間不足，請另存檔案。'));

@@ -266,11 +266,11 @@ const Game = (() => {
   // 備份清單：[{ key, label, raw }]，讀得出來的才列出
   function backups() {
     const out = [];
-    for (const b of [...BAKS, '_bakhome','_comfort','_promise']) {
+    for (const b of [...BAKS, '_bakhome','_comfort','_promise','_cloud']) {
       try {
         const raw = localStorage.getItem(C.SAVE_KEY + b); if (!raw) continue;
         const d = JSON.parse(raw); if (!d || !Array.isArray(d.farm) || !Array.isArray(d.dogs)) continue;
-        out.push({ key: b, raw, label: `${b === '_promise' ? '四季新作物更新前　' : b === '_comfort' ? '首次更新前　' : b === '_bakhome' ? '升級住宅前　' : ''}第${d.year}年 第${d.month}月${d.day}日（${d.dogs.length} 隻小狗、${d.gold || 0} 金幣）` });
+        out.push({ key: b, raw, label: `${b === '_cloud' ? '雲端同步時沒選的那份　' : b === '_promise' ? '四季新作物更新前　' : b === '_comfort' ? '首次更新前　' : b === '_bakhome' ? '升級住宅前　' : ''}第${d.year}年 第${d.month}月${d.day}日（${d.dogs.length} 隻小狗、${d.gold || 0} 金幣）` });
       } catch (e) { /* 壞掉的備份不列出 */ }
     }
     return out;
