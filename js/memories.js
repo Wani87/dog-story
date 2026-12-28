@@ -7,7 +7,7 @@ const MEMORY = {
   meet:        { name: '初次相遇', emoji: '🌱', hint: '成為夥伴的那一天' },
   adventure:   { name: '共同冒險', emoji: '⛰️', hint: '第一次一起巡山' },
   gift:        { name: '第一份禮物', emoji: '🎁', hint: '信賴度 80 以上，早上偶爾會送禮' },
-  friend:      { name: '結交好友', emoji: '🐾', hint: '常和同一隻狗一起隨行，會變成熟伴' },
+  friend:      { name: '結交好友', emoji: '🐾', hint: '一起玩或一起隨行，成為熟伴' },
   trust:       { name: '最好的朋友', emoji: '💖', hint: '信賴度到 100' },
   champion:    { name: '首次奪冠', emoji: '🏆', hint: '贏得一次小狗大賽' },
   anniversary: { name: '相遇週年', emoji: '🎂', hint: '一起生活滿一年' },
@@ -48,8 +48,30 @@ const Pals = {
     const peers=s.party.filter(id=>id!==d.id && this.isPal(s,d.id,id));
     return peers.includes(d.pinPal) ? d.pinPal : peers[0];
   },
+  // 只記最近一次加深友情的日期與玩伴，舊存檔沒有日期就視為今天尚未玩過。
+  played(s,d) { return d.palPlayDay === Wild.dayKey(s); },
+  deepen(s,a,b) {
+    const table=this.all(s), k=this.key(a,b);
+    if(this.isPal(s,a,b)) return false;
+    table[k]=(table[k]||0)+1;
+    if(table[k]!==PALS.NEED)return false;
+    Memory.note(s,a,'friend',{friendOf:b});
+    Memory.note(s,b,'friend',{friendOf:a});
+    return true;
+  },
+  playTogether(s,a,b) {
+    const x=Dogs.owned(s,a), y=Dogs.owned(s,b);
+    if(!x || !y || a===b || this.isPal(s,a,b) || this.played(s,x) || this.played(s,y))return false;
+    x.palPlayDay=y.palPlayDay=Wild.dayKey(s);
+    x.palPlayWith=b;
+    y.palPlayWith=a;
+    this.deepen(s,a,b);
+    return true;
+  },
   restore(s) {
     for(const d of s.dogs){
+      if(!this.played(s,d)) delete d.palPlayDay;
+      if(d.palPlayWith===d.id || typeof d.palPlayWith!=='string' || !Dogs.owned(s,d.palPlayWith))delete d.palPlayWith;
       const valid=id=>typeof id==='string' && id!==d.id && Dogs.owned(s,id) && this.isPal(s,d.id,id);
       if(!valid(d.pinPal)) delete d.pinPal;
       if(Array.isArray(d.recentPals)) d.recentPals=[...new Set(d.recentPals.filter(valid))].slice(0,3);
@@ -87,11 +109,15 @@ const Pals = {
     const P = this.all(s), L = s.party, fresh = [];
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const k = this.key(L[i], L[j]), n = P[k] || 0; if (n >= PALS.NEED || Math.random() >= PALS.CHANCE) continue;
-      if (n + 1 < PALS.NEED) P[k] = n + 1;
-      else { P[k] = PALS.NEED; fresh.push([L[i], L[j]]); Memory.note(s, L[i], 'friend', { friendOf: L[j] }); Memory.note(s, L[j], 'friend', { friendOf: L[i] }); }
+      if(this.deepen(s,L[i],L[j])) fresh.push([L[i],L[j]]);
     }
     const ks=Object.keys(P).filter(k=>P[k]<PALS.NEED);
-    if(ks.length>PALS.KEEP) ks.sort((a,b)=>P[a]-P[b]).slice(0,ks.length-PALS.KEEP).forEach(k=>delete P[k]);
+    if(ks.length>PALS.KEEP){
+      // 每隻狗最多保護最近一次主動約玩的組合，避免當晚就清掉剛加的點數。
+      const recent=new Set(s.dogs.filter(d=>d.palPlayWith).map(d=>this.key(d.id,d.palPlayWith)));
+      ks.sort((a,b)=>Number(recent.has(a))-Number(recent.has(b)) || P[a]-P[b])
+        .slice(0,ks.length-PALS.KEEP).forEach(k=>delete P[k]);
+    }
     return fresh;
   }
 };

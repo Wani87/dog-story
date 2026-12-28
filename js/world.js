@@ -1942,6 +1942,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   let dogGeneration = 0, addPartyActor;
   function syncDogs(s) {
     const generation = ++dogGeneration;
+    stillT=0; inviteWait=0; lastVisitor=null;
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     for (const id in dogActors) {
@@ -2025,7 +2026,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   let farmBall = null, farmBowl = null;
   const clods = [], holes = [];
   DogLife.init({
-    emote, paws: pawTrack, steer: (a, g) => steer(a, V3(g.x, 0, g.z)), faceBy, pop, spot: (x, z, r0, r1) => randomFarmSpot(x, z, r0, r1), home: dogHomeSpot, hour: () => displayHour,
+    invite: offerVisit, emote, paws: pawTrack, steer: (a, g) => steer(a, V3(g.x, 0, g.z)), faceBy, pop, spot: (x, z, r0, r1) => randomFarmSpot(x, z, r0, r1), home: dogHomeSpot, hour: () => displayHour,
     hero: () => actors.hero.root.position,
     heroDist: p => Math.hypot(actors.hero.root.position.x - p.x, actors.hero.root.position.z - p.z),
     homeDist: p => Math.hypot(p.x - L.doghouse.x, p.z - L.doghouse.z),
@@ -2069,11 +2070,35 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return b;
   }
 
-  let stillT = 0;
+  let stillT = 0, inviteWait=0, lastVisitor=null;
+  function offerVisit(a) {
+    if(inviteWait>0 || area!=='farm' || heroMoving || nightNow() || !World.canMove?.() || !a.root.visible)return;
+    if(!World.onVisit?.(a.dogId))return;
+    inviteWait=65;
+    lastVisitor=a.dogId;
+    const h=DogLife.habit(Dogs.owned(Game.s,a.dogId));
+    emote(a,h.action==='care'?'fx_hungry':h.action==='pet'?'fx_heart':'fx_play',2.5);
+    if(h.action==='tug'||h.action==='toss')a.bounce=.8;
+  }
+  function idleVisit(){
+    if(inviteWait>0){DogLife.event('stay');return;}
+    const nearby=partyIds.map(id=>dogActors[id]).filter((a,i)=>a?.root.visible &&
+      (i!==0 || (!scouting && !sniffing.tier)) &&
+      a.root.position.distanceTo(actors.hero.root.position)<4.5);
+    if(!nearby.length || (lastVisitor && partyIds.includes(lastVisitor))){
+      if(DogLife.event('stay'))return;
+    }
+    if(nearby.length){
+      const i=nearby.findIndex(a=>a.dogId===lastVisitor);
+      offerVisit(nearby[(i+1)%nearby.length]);
+    }
+  }
   function updateWanderers(dt) {
     const hp = actors.hero.root.position, night = nightNow();
     // 主人在莊園停下來一陣子：附近一隻有空的狗會過來陪
-    if (area !== 'farm' || heroMoving || night || !World.canMove || !World.canMove()) stillT = 0; else if ((stillT += dt) > 12) { DogLife.event('stay'); stillT = -30; }
+    inviteWait=Math.max(0,inviteWait-dt);
+    if (area !== 'farm' || heroMoving || night || !World.canMove?.()) stillT=0;
+    else if ((stillT+=dt)>12){idleVisit();stillT=-30;}
     for (const id in dogActors) {
       const a = dogActors[id];
       a.replanT = (a.replanT || 0) - dt;
@@ -2780,7 +2805,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
   return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
-    canMove: null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
+    canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
     get farmTiles() { return farmTiles; }, fieldDist, syncTwigs,
     setHouse,

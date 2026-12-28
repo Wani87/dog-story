@@ -4,7 +4,7 @@
 const Mobile = (() => {
   const $ = id => document.getElementById(id), q = new URLSearchParams(location.search).get('mobile');
   const on = q === '1' || (q !== '0' && !!window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches);
-  const KEEP = ['btn-music', 'btn-sfx', 'btn-quality','btn-hints','btn-motion','btn-large'];      // 按了之後選單不關（可以連續調）
+  const KEEP = ['btn-music', 'btn-sfx', 'btn-dog', 'btn-ambient', 'btn-quality','btn-hints','btn-motion','btn-large'];      // 按了之後選單不關（可以連續調）
   const isOpen = () => !$('fn-sheet').classList.contains('hidden');
   function close() { $('fn-sheet').classList.add('hidden'); }
   function open(tab='all') { Orchard.menu(tab); UI.refresh(Game.s); $('fn-sheet').classList.remove('hidden'); $('fn-box').scrollTop = 0; }

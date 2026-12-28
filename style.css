@@ -664,6 +664,22 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 .yearbook>div{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));max-height:48vh;overflow:auto}
 .yearbook button,.home-memory{border:0;border-radius:10px;background:#fffaf0;color:#573920;font:inherit;font-weight:600;text-align:left;padding:10px}
 .yearbook small{display:block;color:#837158;margin-top:4px}#home-panel .home-memory{max-width:100%;padding:6px 12px;background:#fff0c9}
+.yearbook select{max-width:100%}
+.yearbook>footer{display:flex;justify-content:space-between;align-items:center;gap:4px;margin:6px 0}
+.yearbook>footer button{min-height:44px;padding:6px}
+.yearbook>footer button:disabled{opacity:.55}
+.yearbook>nav{display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:4px}
+.yearbook>nav button{padding:4px 0;text-align:center;min-width:0}
+.yearbook>nav button[aria-pressed=true]{background:#456444;color:#fff}
+.yearbook .annual-cover{margin:10px 0;padding:12px;background:#fffaf0;border-radius:14px;text-align:left;line-height:1.5;display:flow-root}
+.annual-cover p{margin:4px 0}
+.annual-cover canvas{position:static;float:right;width:56px;height:56px;image-rendering:pixelated}
+.annual-totals{clear:both;display:flex;flex-wrap:wrap;gap:4px 12px;padding-top:8px;font-size:14px}
+.yearbook .annual-cover small,.yearbook button small{color:#725436}
+.yearbook button[data-season]{border-left:5px solid #df908e}
+.yearbook button[data-season="1"]{border-color:#7eaa65}
+.yearbook button[data-season="2"]{border-color:#df9d47}
+.yearbook button[data-season="3"]{border-color:#75a3cb}
 #twig-story section>img{width:88px;height:88px}
 
 /* Everyday farm */
@@ -672,6 +688,13 @@ aside.walk-card {pointer-events:none; top:12%; left:50%; transform:translateX(-5
 #today-card button{border:0;background:transparent;color:#633a21;font-family:inherit;font-size:14px;font-weight:bold;padding:0 13px;min-height:44px}
 #today-card button:not([hidden]){display:block}
 #today-card #today-hint{background:#ffe6ad;width:100%;font-size:14px}
+#today-card #today-learn{width:100%;color:#345b39;background:#e3efcf}
+#meadow #learn-next{background:#42663b;color:white;border-color:#34532f}
+#meadow #learn-progress{background:#e3efcf;color:#34532f}
+#meadow .learn-tip{border-bottom:1px solid #dec9a7}
+#meadow .learn-tip summary{padding:11px 0;cursor:pointer;font-weight:bold}
+#meadow .learn-tip p{margin:0 0 12px;line-height:1.65}
+@media(max-height:480px){#today-card #today-learn:not([hidden]){display:none}}
 body:is(.fielding,.review):is(body) #today-card,body:has(#start-overlay:not(.hidden),#near-prompt:not(.hidden)) #today-card{display:none}
 #near-prompt:not(.hidden){border:2px solid #e1ab55}
 
@@ -687,7 +710,13 @@ body:is(.review,.fielding) #farm-dock,body:has(#start-overlay:not(.hidden),#stic
 #fn-box[data-tab=act] :is(#fn-main,#fn-vol,#fn-set),
 #fn-box[data-tab=more] :is(#fn-do,#fn-info,#btn-inv,#btn-dex,#btn-req,#btn-album),
 #fn-box[data-tab=journal] :is(#fn-do,#fn-vol,#fn-set),
-#fn-box[data-tab=journal] #fn-main button:not(:is(#btn-req,#btn-dex,#btn-album,#btn-crops,#btn-mail,#btn-year,#btn-goals,#btn-pages)){display:none}
+#fn-box[data-tab=journal] #fn-main button:not(:is(#btn-req,#btn-dex,#btn-album,#btn-crops,#btn-mail,#btn-year,#btn-goals,#btn-pages,#btn-brief)){display:none}
+#fn-box[data-tab=more] #btn-brief{display:none}
+#meadow .morning-list{list-style:none;padding:0;line-height:1.6;overflow-wrap:anywhere}
+#meadow .morning-list li{padding:10px 4px;border-bottom:1px solid #dec9a7;white-space:pre-line}
+#meadow .morning-list li:first-child{background:#e3efcf;color:#34532f;border-radius:12px;padding:10px}
+#meadow article.day-lines{margin:6px 0 14px;line-height:1.65;overflow-wrap:anywhere}
+#meadow article.day-lines:first-of-type{background:#e5ebf6;color:#354364}
 #fn-box[data-tab=journal] #fn-main{grid-template-columns:repeat(3,1fr)}
 @media(max-height:520px){body.touch #near-prompt{bottom:calc(80px + var(--sb));max-width:58vw}#today-card{max-width:40vw}body.touch #stick{width:86px;height:86px}}
 
@@ -772,6 +801,22 @@ body.touch #fn-box #fn-set .small{min-height:46px}
 #meadow::backdrop{background:#20140488}
 #meadow header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#fff8e8;z-index:1;font-size:19px;padding:10px 0;border-bottom:1px solid #edd9b8}
 #meadow header button{width:44px}
+#fn-box[data-tab=journal] #btn-park{display:none}
+#btn-park{display:block;width:100%;margin:10px 0;background:#daedc1;color:#365930;min-height:44px}
+#meadow.park{width:min(550px,96vw)}
+.park-picks,.park-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.park-picks label{font-size:14px;font-weight:bold;min-width:0}
+#meadow .park-picks select{display:block;margin-top:4px;width:100%;min-width:0;text-overflow:ellipsis}
+.park-field{position:relative;isolation:isolate;overflow:hidden;border-radius:16px;margin:12px 0 6px;background:#bbd898 center/cover;aspect-ratio:1.8}
+#meadow .park-field .park-target{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:none;box-shadow:none;cursor:crosshair}
+.park-field canvas{position:absolute;bottom:5%;width:24%;height:auto;pointer-events:none;filter:drop-shadow(0 3px 1px #4e4c3240)}
+.park-ball{position:absolute;width:5%;aspect-ratio:1;border-radius:50%;transform:translateX(-50%);background:linear-gradient(45deg,#d45536 40%,#fff6c5 40% 60%,#d45536 60%);box-shadow:0 2px 3px #58341755;pointer-events:none}
+#meadow .park-spot{position:absolute;top:12%;transform:translateX(-50%);border-radius:50%;font-size:18px;background:#fff3bc;border:2px solid #96613a;box-shadow:0 3px 0 #85583150}
+#meadow .park-controls button:first-child:enabled{background:#436636;color:white}
+.park-note{min-height:3em;margin:6px 0;line-height:1.5;text-align:center}
+.park-bond{background:#e4efcf;color:#335431;border-radius:12px;padding:10px;margin:10px 0;font-weight:bold}
+.park small{display:block;line-height:1.6}
+@media(max-height:480px){.park-field{max-height:40vh;margin:6px auto}.park-note{min-height:0}}
 #meadow .m-row{width:100%;display:block;text-align:left;margin:7px 0;font-size:16px}
 #meadow p{line-height:1.65;white-space:pre-line}
 .m-pin{position:fixed;transform:translate(-50%,-90%);border:2px solid #ba8146;border-radius:20px;background:#fff6dc;min-width:44px;min-height:44px;color:#613b18;z-index:3;font-weight:bold}
@@ -1190,3 +1235,49 @@ body.touch .dex-bar .dex-tabs{gap:2px}
 #twig-story section[data-scene="memo_fixdh_5"] .story-reaction[data-ready]{left:auto;right:3px;top:auto;bottom:2px}
 
 
+
+/* 莊園生活：邀請不擋移動，選擇玩伴時才開面板 */
+.dog-visit{position:fixed;z-index:7;top:calc(78px + var(--st,0px));left:50%;transform:translateX(-50%);width:min(420px,94vw);display:flex;background:#fff8e7;border:2px solid #d49b53;border-radius:20px;box-shadow:0 4px 14px #50361f40;overflow:hidden}
+.dog-visit button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:40px;border:0;background:transparent;color:#633f28;font:inherit;cursor:pointer}
+.dog-visit button:first-child{flex:1;text-align:left;padding:9px 0 9px 9px}
+.dog-visit button:last-child{font-size:22px}
+.dog-visit span{font-size:13px;line-height:1.45;flex:1}
+.dog-visit b{display:block;font-size:14px}
+.dog-visit strong{font-size:13px;padding:7px;border-radius:12px;background:#ffdc88;max-width:76px;text-align:center}
+body:has(.dog-visit) #today-card{visibility:hidden}
+body:has(#toast.show) .dog-visit{visibility:hidden}
+.life-habit{color:#79512b;line-height:1.6;margin:4px 0}
+.care-row button.pal-invite{background:#cee7ba;color:#355529}
+.play-date{text-align:center;width:min(338px,78vw);color:#603e24}
+.play-date h2{margin:0 0 12px}
+.play-date select{width:100%;padding:10px;border:1px solid #c2955c;border-radius:12px;background:#fffcf4;color:inherit;font:inherit;min-height:44px}
+.play-date p{margin:10px 0;line-height:1.6}
+.play-date .meadow-link{margin-top:10px;background:transparent}
+.pal-stage{margin-top:14px;display:grid;grid-template-columns:1fr 24px 1fr;align-items:center;padding:16px 5px 10px;background:linear-gradient(#e1f3ee 0%,#fff6ce 58%,#d8edab 59%,#c8e396);border-radius:20px}
+.play-dog{display:grid;justify-items:center;gap:6px;font-size:13px;align-self:start}
+.play-dog b{line-height:1.4}
+.play-dog canvas,.play-frames{display:block;width:min(90px,26vw);height:min(90px,26vw);background-size:200% 100%;background-repeat:no-repeat;filter:drop-shadow(0 3px 1px #43542035)}
+.pal-heart{color:#cd5546;font-size:22px;align-self:center;padding-bottom:25px}
+@media(prefers-reduced-motion:no-preference){
+ .play-frames{animation:pal-frames .64s steps(1) 5}
+ .playing .pal-heart{animation:pal-beat .9s ease-in-out 3}
+ .playing .play-dog:first-child{animation:pal-hop 1.2s ease-in-out 2}
+ .playing .play-dog:last-child{animation:pal-hop 1.2s ease-in-out .48s 2}
+}
+@keyframes pal-frames{50%{background-position:100% 0}}
+@keyframes pal-beat{50%{transform:scale(1.3)}}
+@keyframes pal-hop{0%,50%,100%{transform:translateY(0)}25%{transform:translateY(-7px)}}
+.dog-visit strong{white-space:pre;line-height:1.45;min-width:46px}
+.play-dog:last-child :is(canvas,.play-frames){transform:scaleX(-1)}
+.pal-stage.greeting .pal-heart{align-self:start;position:relative;top:-14px}
+.play-date .sub b{display:block;color:#87522a;margin-bottom:4px}
+@media(prefers-reduced-motion:no-preference){
+ .greeting .play-dog:first-child,.greeting .play-dog:last-child{animation:pal-hello 2.4s ease-in-out}
+ .greeting .play-dog:first-child{--approach:24%}
+ .greeting .play-dog:last-child{--approach:-24%}
+}
+@keyframes pal-hello{0%,100%{transform:none}35%,65%{transform:translateX(var(--approach))}}
+#ambient-now{grid-column:1/-1;display:block;text-align:center;font-size:13px;color:#71502d;line-height:1.5;min-height:1.5em}
+#fn-vol .vol-row button[aria-pressed=false]{background:#e7dfd1;color:#63594c}
+#fn-vol .vol-row button{white-space:nowrap}
+@media (max-width:370px){#fn-vol .vol-row{grid-template-columns:82px minmax(0,1fr) 38px;gap:6px}}

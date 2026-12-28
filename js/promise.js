@@ -197,26 +197,79 @@ const Yearbook=(()=>{
   ];
   function restore(s){
     const old=s.pairRead;delete s.pairRead;
+    for(const dog of s.dogs)if(!valid(dog.parkDay))delete dog.parkDay;
+    const history=s.yearStats;
+    s.yearStats={};
+    for(const [key,r] of Object.entries(history||{})){
+      const [year,season]=key.split('-').map(Number);
+      if(!/^[1-9]\d*-[0-3]$/.test(key)||year>s.year||!valid(r?.day)||r.day[0]!==year||
+        Math.floor((r.day[1]-1)/2)!==season||typeof r.page!=='string'||
+        !Number.isInteger(r.mask)||r.mask<1||r.mask>=2**30)continue;
+      if(!(r.mask&dayBit(r.day[1],r.day[2])))continue;
+      const row=s.yearStats[key]={mask:r.mask,day:r.day,page:r.page.slice(0,900),dogs:{}};
+      const days=recordedDays(r);
+      for(const k of [...metrics,'score'])row[k]=count(r[k]);
+      for(const [id,n] of Object.entries(r.dogs||{}))if(Dogs.owned(s,id)&&count(n))row.dogs[id]=Math.min(n,days);
+    }
+    s.bookStars=Array.isArray(s.bookStars)?[...new Set(s.bookStars.filter(k=>typeof k==='string'&&k.length<=120))]:[];
     pairs.forEach(([a,b])=>{
       const k=Pals.key(a,b);
       if(valid(old?.[k])&&Dogs.owned(s,a)&&Dogs.owned(s,b))(s.pairRead||={})[k]=old[k];
     });
     if(typeof s.displayPage!=='string'||s.displayPage.length>120)delete s.displayPage;
   }
+  const metrics=['planted','harvest','fish','tended','help','credit','debit','wins'];
+  const count=n=>Number.isSafeInteger(n)&&n>0?n:0;
+  const dayBit=(month,day)=>1<<((month-1)%2*15+day-1);
+  const recordedDays=r=>r.mask.toString(2).replace(/0/g,'').length;
+  // 每季 30 天，每天只結算一次。每季保留一篇完整日記，不受最近 60 天的輪替影響。
+  function record(s,page,ledger){
+    const season=Wild.season(s),key=s.year+'-'+season,bit=dayBit(s.month,s.day);
+    const r=(s.yearStats??={})[key]??={mask:0,dogs:{}};
+    if(r.mask&bit)return;
+    const today=Wild.dayKey(s),j=s.journal?.date===today?s.journal:{};
+    const pals=s.dogs.filter(d=>d.togetherLast===today||s.dogDaily[d.id]>0);
+    const help=s.help?.day===today?s.help.by.reduce((n,row)=>n+count(row[1]),0):0;
+    const wins=Number(!!(s.day===CONTEST.DAY&&s.contest.done&&s.contest.won));
+    const values={...j,help,wins,credit:ledger.credit,debit:ledger.debit};
+    for(const k of metrics)r[k]=count(r[k])+count(values[k]);
+    for(const d of pals)r.dogs[d.id]=(r.dogs[d.id]||0)+1;
+    r.mask|=bit;
+    const score=wins*100+s.dogs.filter(d=>d.met?.join('-')===today).length*20+
+      Math.min(10,pals.length)+['planted','harvest','fish','tended','help'].filter(k=>values[k]).length;
+    if(!r.day||score>r.score){r.day=date(s);r.score=score;r.page=page.slice(0,900)}
+  }
+  function recollection(d,key){
+    const name=DOG_BY_ID[d.id].name,friend=DOG_BY_ID[d.mem?.friendOf]?.name;
+    return {
+      meet:'從這一天起，牧場多了一雙小腳印。還記得第一次見到'+name+'時，你最先注意到的是什麼嗎？',
+      adventure:'第一次帶著'+name+'去巡山。往後再走上那條山路，就有了一段可以一起想起的往事。',
+      gift:name+'第一次送來禮物。那天早上，牠也有一份驚喜想交給你。',
+      friend:friend?name+'和'+friend+'成了熟伴。從一起出門到在牧場裡找對方玩，牠們也有了自己的小圈子。':name+'在牧場交到了第一位熟伴。',
+      trust:'一次次的陪伴，讓'+name+'對你的信賴達到了滿分。',
+      champion:'這是'+name+'第一次拿下大賽冠軍的紀念。',
+      anniversary:'第一年過去了。四季又回到相遇的季節，'+name+'還在你身邊。',
+      legend:'傳說中的'+name+'來到了牧場。這一天，故事裡的小狗成了你的夥伴。'
+    }[key];
+  }
   function entries(s){
-    const list=[];
+    const list=[],seen=new Set(),owned=new Set(s.dogs.map(d=>d.id));
     for(const d of s.dogs){
       const name=DOG_BY_ID[d.id].name;
-      for(const m of Memory.list(s,d.id))if(m.got)list.push({title:name+' · '+MEMORY[m.key].name,day:m.day,ids:[d.id]});
+      if(valid(d.parkDay))list.push({key:'park:'+d.id,title:name+' · 第一次逛公園',day:d.parkDay,ids:[d.id],
+        text:'這是你和'+name+'第一次在小狗公園玩耍的日子。草地上多了一串小腳印。'});
+      for(const m of Memory.list(s,d.id))if(m.got)list.push({key:'memory:'+d.id+':'+m.key,title:name+' · '+MEMORY[m.key].name,text:recollection(d,m.key),day:m.day,ids:[d.id]});
       const t=PromiseBook.tales[d.id];
       if(t&&d.after){
         list.push({key:'four:'+d.id,title:t.titles[0],day:d.after.day,text:t.replies[d.after.route],ids:[d.id]});
         if(d.after.end)list.push({key:'five:'+d.id,title:t.titles[1],day:d.after.end,text:t.endings[d.after.route]+' '+t.last,ids:[d.id]});
       }
       for(const [other,when] of Object.entries(d.teamDays||{})){
-        if(!Dogs.owned(s,other)||!Array.isArray(when))continue;
+        if(!owned.has(other)||!Array.isArray(when))continue;
         const key='work:'+Pals.key(d.id,other)+':'+when.slice(0,3).join('-');
-        if(!list.some(m=>m.key===key))list.push({key,title:name+'和'+DOG_BY_ID[other].name+' · 首次合作',day:when.slice(0,3),text:Pals.tales[when[3]],ids:[d.id,other]});
+        if(seen.has(key))continue;
+        seen.add(key);
+        list.push({key,title:name+'和'+DOG_BY_ID[other].name+' · 首次合作',day:when.slice(0,3),text:Pals.tales[when[3]],ids:[d.id,other]});
       }
     }
     for(const e of VillageDays.events){
@@ -228,6 +281,10 @@ const Yearbook=(()=>{
       if(Dogs.owned(s,a)&&Dogs.owned(s,b)&&(day||Pals.isPal(s,a,b)))
         list.push({key:'pair:'+pair,pair,title,text,day,ids:[a,b]});
     }
+    for(const r of Object.values(s.yearStats||{})){
+      const season=Math.floor((r.day[1]-1)/2);
+      list.push({title:CONFIG.SEASONS[season]+'季精選日記',day:r.day,ids:[],text:r.page.split('\n').slice(1).join('\n'),highlight:true});
+    }
     return list;
   }
   const stamp=m=>valid(m.day)?Game.dateText({year:m.day[0],month:m.day[1],day:m.day[2]}):m.pair?'熟伴新篇':'以前的日子';
@@ -235,6 +292,21 @@ const Yearbook=(()=>{
     const ui=open(m.title,stamp(m),m.ids,refresh);if(!ui)return;
     if(m.crop)Art.fill(ui.box.querySelector('section'),'[[crop_'+m.crop+'|🌱]]');
     ui.text.textContent=m.text||m.title;
+    if(m.highlight)ui.box.querySelector('section').remove();
+    if(m.key){
+      const star=node('button','',()=>{
+        if(s!==Game.s)return;
+        const stars=s.bookStars??=[];
+        if(stars.includes(m.key))stars.splice(stars.indexOf(m.key),1);else stars.push(m.key);
+        Game.save();paintStar();
+      });
+      function paintStar(){
+        const on=!!s.bookStars?.includes(m.key);
+        star.textContent=on?'★ 取消收藏':'☆ 收藏';
+        star.setAttribute('aria-pressed',String(on));
+      }
+      paintStar();ui.footer.append(star);
+    }
     const finish=pin=>{
       if(s===Game.s){
         if(m.pair&&!m.day)(s.pairRead||={})[m.pair]=date(s);
@@ -246,32 +318,93 @@ const Yearbook=(()=>{
     if(m.key&&m.text)ui.footer.append(node('button',s.displayPage===m.key?'取消家中展示':'在家中展示',()=>finish(true)));
     ui.footer.append(node('button',m.pair&&!m.day?'收進回憶簿':'讀完了',()=>finish(false)));
   }
+  function cover(s,year,season){
+    const card=node('section','');card.className='annual-cover';
+    const rows=Array.from({length:4},(_,i)=>season<0||season===i?s.yearStats?.[year+'-'+i]:null).filter(Boolean);
+    const days=rows.reduce((n,r)=>n+recordedDays(r),0);
+    const sum=k=>rows.reduce((n,r)=>n+r[k],0);
+    const title='第 '+year+' 年 · '+(season<0?'四季足跡':CONFIG.SEASONS[season]+'季足跡');
+    card.append(node('strong',title));
+    if(!days){
+      card.append(node('p','這段時間還沒有結算紀錄。新統計從更新後第一次睡覺開始。'));
+      return card;
+    }
+    const dogs={};
+    for(const row of rows)for(const [id,n] of Object.entries(row.dogs))dogs[id]=(dogs[id]||0)+n;
+    const best=Object.entries(dogs).sort((a,b)=>b[1]-a[1])[0];
+    if(best){
+      const [id,n]=best;
+      card.prepend(DogUI.thumb(id,64,0,Dogs.owned(s,id)?.shiny));
+      card.append(node('p',DOG_BY_ID[id].name+'和你一起度過了 '+n+' 天'));
+    }
+    card.append(node('small','已記錄 '+days+' 天 · 奪冠 '+sum('wins')+' 次'));
+    const grid=node('div','');grid.className='annual-totals';
+    for(const [key,label] of [['planted','播種'],['harvest','收成'],['fish','釣魚'],['tended','親手照顧'],['help','小狗值日'],['credit','收入'],['debit','支出']]){
+      const item=node('span',label+' ');item.append(node('b',sum(key).toLocaleString()));grid.append(item);
+    }
+    card.append(grid);return card;
+  }
   function album(box){
     const s=Game.s,wrap=node('details',''),select=node('select',''),list=node('div','');
     wrap.className='yearbook';select.setAttribute('aria-label','回憶年份');
-    wrap.append(node('summary','這一年 · 牧場回憶'),select,list);box.append(wrap);
+    let season=-1,page=0;
+    const size=48,pager=node('footer','');
+    const filters=node('nav',''),intro=node('header','');
+    filters.setAttribute('aria-label','回憶季節');
+    for(const [i,name] of ['全年',...CONFIG.SEASONS].entries()){
+      filters.append(node('button',name,()=>{season=i-1;page=0;paint()}));
+    }
+    wrap.append(node('summary','這一年 · 牧場回憶'),select,filters,intro,list);box.append(wrap);
     const years=[...new Set(entries(s).filter(m=>valid(m.day)).map(m=>m.day[0]))].sort((a,b)=>b-a);
     select.add(new Option('這一年',String(s.year)));
     select.add(new Option('所有回憶','all'));
+    select.add(new Option('★ 我的收藏','stars'));
     select.add(new Option('熟伴短篇','pair'));
     select.add(new Option('以前的日子','old'));
     for(const year of years)if(year!==s.year)select.add(new Option('第 '+year+' 年',String(year)));
-    function paint(){
-      const v=select.value;list.replaceChildren();
-      const values=entries(s).filter(m=>v==='all'||(v==='pair'?m.pair:v==='old'?!valid(m.day)&&!m.pair:valid(m.day)?m.day[0]===+v:m.pair&&+v===s.year));
-      wrap.querySelector('summary').textContent='這一年 · 牧場回憶（'+values.length+'）';
+    function paint(keep=false){
+      const top=keep?list.scrollTop:0;
+      const v=select.value;list.replaceChildren();pager.remove();
+      const annual=Number.isInteger(+v),stars=new Set(s.bookStars);
+      if(annual){
+        select.after(filters);
+        Array.from(filters.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===season+1)));
+        intro.replaceChildren(cover(s,+v,season));
+      }else{filters.remove();intro.replaceChildren()}
+      const values=entries(s).filter(m=>{
+        if(v==='all')return true;
+        if(v==='stars')return stars.has(m.key);
+        if(v==='pair')return m.pair;
+        if(v==='old')return !valid(m.day)&&!m.pair;
+        if(!valid(m.day))return m.pair&&+v===s.year&&season<0;
+        return m.day[0]===+v&&(season<0||Math.floor((m.day[1]-1)/2)===season);
+      });
+      wrap.querySelector('summary').textContent=select.selectedOptions[0].text+' · 牧場回憶（'+values.length+'）';
       const order=m=>valid(m.day)?m.day[0]*10000+m.day[1]*100+m.day[2]:m.pair?Infinity:0;
-      for(const m of values.sort((a,b)=>order(b)-order(a))){
-        const b=node('button',m.title,()=>show(s,m,paint));b.append(node('small',stamp(m)+(m.key&&s.displayPage===m.key?' · 家中展示':'')));list.append(b);
+      const pages=Math.max(1,Math.ceil(values.length/size));
+      page=Math.min(page,pages-1);
+      if(pages>1){
+        const prev=node('button','上一頁',()=>{page--;paint()});
+        const next=node('button','下一頁',()=>{page++;paint()});
+        prev.disabled=!page;next.disabled=page===pages-1;
+        pager.replaceChildren(prev,node('span',(page+1)+' / '+pages),next);
+        list.before(pager);
       }
+      for(const m of values.sort((a,b)=>order(b)-order(a)).slice(page*size,(page+1)*size)){
+        const b=node('button',(stars.has(m.key)?'★ ':'')+m.title,()=>show(s,m,()=>paint(true)));
+        if(valid(m.day))b.dataset.season=Math.floor((m.day[1]-1)/2);
+        b.append(node('small',stamp(m)+(m.key&&s.displayPage===m.key?' · 家中展示':'')));list.append(b);
+      }
+      list.scrollTop=top;
+      if(v==='stars'&&!values.length){list.append(node('p','打開小狗回憶或故事，按「☆ 收藏」就能在這裡重讀。'));return}
       if(!values.length)list.append(node('p',v==='pair'?'櫻花柴犬、花環貴賓和竹簍邊境牧羊犬中，任兩隻成為熟伴就能閱讀短篇。':'這一頁還空著，等你們一起留下回憶。'));
     }
-    select.onchange=paint;wrap.ontoggle=()=>{if(wrap.open)paint()};
+    select.onchange=()=>{season=-1;page=0;paint()};wrap.ontoggle=()=>{if(wrap.open)paint()};
   }
   function display(panel){
     const s=Game.s;if(!s.displayPage)return;
     const m=entries(s).find(e=>e.key===s.displayPage);
     if(m){const b=node('button','📖 '+m.title,()=>show(s,m,()=>{if(!s.displayPage)b.remove()}));b.className='home-memory';panel.append(b);}
   }
-  return {album,display,entries,restore};
+  return {album,display,entries,restore,record};
 })();

@@ -20,6 +20,7 @@
   // 現在該播哪首背景音樂（曲子在 js/audioManager.js）。標題曲在進遊戲後再播 12 秒（剛好 8 小節），換地圖就提早結束
   let titleEnd = 0, fishEnd = 0, contestOn = false;
   const paintBgm = () => {
+    Sound.refreshAmbience();
     const title = !document.getElementById('start-overlay').classList.contains('hidden') || Date.now() < titleEnd;
     Bgm.play(title ? 'title' : contestOn || World.area === 'village' ? 'village' : Game.isNight() || (World.area === 'forest' && Date.now() < fishEnd) ? 'night' : World.area === 'forest' ? 'forest' : 'farm');
   };
@@ -143,7 +144,9 @@
         }
         World.setHeroPose(null); await goTo('farm', false);          // 走出田地（避免站在田裡被擋住）
         const bugged = list.filter(i => s.farm[i].bug).length;
-        if (list.some(i => !s.farm[i].farmed)) FieldSkill.note(s, skill);
+        const tended=list.filter(i=>!s.farm[i].farmed).length;
+        if(tended){FieldSkill.note(s,skill);Game.record('tended',tended)}
+        if(bugged)Game.record('pests',bugged);
         Farming.tend(s, list); Game.save(); sync(); Sound.play('sparkle');
         if (bugged) await Moments.sad(['react_farm_bug'], { quiet: true, sub: `抓掉 ${bugged} 處蟲害` });
         const left = all.length - list.length;
@@ -537,6 +540,42 @@
     World.dogFace(id, World.actors.hero.root.position.x, World.actors.hero.root.position.z);
     DogUI.pat(id);
   }
+  // 邀請只留在當前畫面。玩家離開、開選單或換檔時撤掉，絕不自動扣時間。
+  function visit(id) {
+    const s=Game.s,d=Dogs.owned(s,id),a=World.dogActors[id];
+    if(!d || !a || document.querySelector('.dog-visit') || document.querySelector('#toast.show'))return false;
+    const expires=performance.now()+11000;
+    const valid=()=>Game.s===s && !document.hidden && World.area==='farm' && !Game.isNight() &&
+      performance.now()<expires && World.canMove() && World.dogActors[id]===a && a.root.visible &&
+      a.root.position.distanceTo(World.actors.hero.root.position)<5.5;
+    if(!valid())return false;
+    const h=DogLife.habit(d);
+    const cost=h.action==='toss' && Dogs.tossCost(s,id);
+    if((cost || h.action==='care') && !Game.canSpend())return false;
+    const box=document.createElement('aside'), reply=document.createElement('button'), close=document.createElement('button');
+    box.className='dog-visit';
+    reply.append(DogUI.thumb(id,46,0,d.shiny));
+    const label=document.createElement('span'), name=document.createElement('b');
+    name.textContent=DOG_BY_ID[id].name+' · '+h.name;
+    label.append(name,document.createTextNode(h.line));
+    const hint=document.createElement('strong');
+    hint.textContent=({toss:'丟球',tug:'拔河',pet:'摸摸',care:'去陪牠'})[h.action]+(cost?'\n−1 小時':h.action==='care'?' ›':'\n免費');
+    reply.append(label,hint);
+    close.textContent='×';close.setAttribute('aria-label','稍後再說');
+    box.append(reply,close);document.body.append(box);
+    const timer=setInterval(()=>{if(!valid() || !box.isConnected)dismiss();},200);
+    function dismiss(){clearInterval(timer);box.remove();}
+    close.onclick=dismiss;
+    reply.onclick=()=>{
+      if(!box.isConnected || !valid()){dismiss();return;}
+      dismiss();
+      if(h.action==='pet')petDog(id);
+      else if(h.action==='care')doAction('dogcare',id);
+      else if(h.action==='toss')tossDog(id);
+      else tugDog(id);
+    };
+    return true;
+  }
   async function dogYard(id) {
     if (Busy.is() || modalOpen()) return;
     Busy.set(true);
@@ -564,9 +603,8 @@
     }
   }
 
-  // 早上的消息一則一則播：日期、值日小狗、許願噴泉、挖掘點。玩家開始做事就不再打擾
-  let newsTimer = null;
-  function morningNews(recap) {
+  // 完整晨報留到當天結束，畫面只顯示最重要的三則。
+  function prepareMorning() {
     const s = Game.s, Q = [], h = s.help, md = s.flags.moodDog, dg = s.wild.dig;
     const f=s.flags,date=Wild.dayKey(s);
     if(f.newsDate===date)return;
@@ -575,8 +613,13 @@
     const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&(TwigStory.status(d).available||PromiseBook.next(d)!==null));
     const storyKey=stories.map(d=>d.id+(d.after?4:TwigStory.status(d).done)).join(',');
     const priority=[];
-    if((s.month%2===0&&s.day>=12)||Surprise.seasonFirst(s))priority.push(Meadow.calendar(s));
-    if(ripe.length && ripe.join(',')!==f.ripeSeen){ const g=s.farm.find((t,i)=>Farming.bigOf(s,i)); priority.push('有 '+ripe.length+' 塊田可以收成了'+(g?'，還長出一顆巨大的'+CROPS[g.crop].name+'！':'')); }
+    if(s.day===CONTEST.DAY&&!s.contest.done)priority.push('今晚 18 點到村莊舞台參加「'+Contest.theme(s).name+'」');
+    if(s.month%2===0&&s.day>=12)priority.push(Meadow.calendar(s).split('\n')[0]);
+    if(ripe.length){ const g=s.farm.find((t,i)=>Farming.bigOf(s,i)); priority.push('有 '+ripe.length+' 塊田可以收成了'+(g?'，還長出一顆巨大的'+CROPS[g.crop].name+'！':'')); }
+    const bugs=s.farm.filter(t=>t.bug).length;
+    if(bugs)priority.push(bugs+' 塊田有蟲害，白天務農就能除蟲');
+    const ready=Requests.readyCount(s);
+    if(ready)priority.push('有 '+ready+' 件委託可以交件，晚上去村莊吧');
     if(stories.length && storyKey!==f.storySeen)priority.push(DOG_BY_ID[stories[0].id].name+'有新故事可以讀');
     f.ripeSeen=ripe.join(',');f.storySeen=storyKey;
     if (h && h.day === Wild.dayKey(s) && h.by.length) {
@@ -590,21 +633,25 @@
     if (Surprise.seasonFirst(s)) { const o = Outfits.current(s), si = Game.seasonIndex(s); Q.push([`${['🌸', '☀️', '🍁', '❄️'][si]} ${SURPRISE.SEASON[si]}${Outfits.ensure(s).sel === 'auto' ? `\n換上了「${o.name}」` : ''}`, 4000]); }
     if (Surprise.seasonFirst(s)) { const L = Object.keys(CROPS).filter(k => CROPS[k].season === Game.seasonIndex(s)); if (L.length) Q.push([`🛒 ${CONFIG.SEASONS[Game.seasonIndex(s)]}天到了！雜貨商開始賣當季種子：${L.map(c => `[[seed_${c}|${CROPS[c].emoji}]]${CROPS[c].name}（${CROPS[c].tip}）`).join('、')}`, 5600]); }
     if (s.flags.newReq && NPCS[s.flags.newReq]) Q.push([`📜 ${NPCS[s.flags.newReq].name}有事想拜託你，晚上到村莊看看（${Meadow.path('req')}可以看內容）`, 3800]);
-    if (s.hunt && s.hunt.spot && s.hunt.day === Wild.dayKey(s)) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
+    const leader=DOG_BY_ID[s.party[0]];
+    if (leader && s.hunt?.spot && s.hunt.day === date) Q.push([`🐾 ${leader.name}聞到寶物的味道了！帶牠到${s.hunt.spot.a === 'forest' ? '山林' : '莊園'}走走，牠越激動就越近`, 4400]);
     if (md && DOG_BY_ID[md]) Q.push([`⛲ 許願噴泉：${DOG_BY_ID[md].name} 今天心情大好！（工作能力 +5%）`, 3200]);
-    if (dg && Game.hasDog()) Q.push([`🐾 ${DOG_BY_ID[s.party[0]].name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
-    if (Home.def(s) && !bedOf(s) && !s.flags.bedTip) { s.flags.bedTip = true; Game.save(); Q.push(['🏡 在家裡擺一張單人床，之後每天早上都會在床邊醒來', 4200]); }
+    if (dg && leader) Q.push([`🐾 ${leader.name}一直往${dg.a === 'forest' ? '山林' : '莊園空地'}的方向聞，好像發現了什麼…`, 4000]);
+    if (Home.def(s) && !bedOf(s) && !s.flags.bedTip) { s.flags.bedTip = true; Q.push(['🏡 在家裡擺一張單人床，之後每天早上都會在床邊醒來', 4200]); }
+    const items=[...priority,...Q.map(([text])=>text),...Meadow.fieldNotes(s)];
+    Meadow.saveBrief(s,items);
     Game.save();
-    const news=[...priority,...Q.map(([text])=>text)].slice(0,3);
-    clearTimeout(newsTimer);
-    const morning=()=>{
-      if(s!==Game.s||f.morningOff||!news.length||Busy.is()&&!HomeUI.isOpen)return;
-      UI.toast('今日小日子 · '+Game.dateText()+'　×\n'+news.join('\n'),6500,()=>{});
-    };
-    if(!recap || f.eveningOff) return morning();
-    const next=()=>{clearTimeout(newsTimer);morning();};
-    UI.toast(recap+'　×',5200,next);
-    newsTimer=setTimeout(morning,5350);
+    return s.meadow.brief;
+  }
+  function showMorning(brief){
+    const s=Game.s;
+    if(!brief || brief!==s.meadow?.brief || brief.date!==Wild.dayKey(s) ||
+       s.flags.morningOff || !brief.items.length || Busy.is()&&!HomeUI.isOpen)return;
+    const news=brief.items.slice(0,3).map(t=>{
+      const line=Array.from(t.split('\n')[0]);
+      return line.length>42?line.slice(0,40).join('')+'…':line.join('');
+    });
+    UI.toast('今日小日子 · '+Game.dateText()+' · '+Meadow.weather(s)+'　×\n'+news.join('\n'),6500,()=>{});
   }
 
   // 樣品屋：免費、不花時間，裡面的東西都是借用的，離開就還原，不寫存檔（homeui.js）
@@ -668,15 +715,16 @@
   // 買了房子、屋裡擺了床：每天早上從床邊開始。沒有房子或還沒擺床，照舊從小屋門口開始
   const bedOf = s => { const d = Home.def(s), b = d && s.home.items.find(i => i.kind === 'bed' && i.on); return b ? b.id : null; };
   async function goToSleep() {
-    Busy.set(true); let left = null;
+    Busy.set(true); let left = null,brief;
     await leaveArea();
     if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
     else if (Game.isNight()) await seasonal('night');
     await Meadow.night(Game.s);
-    const recap=Game.dateText()+' · '+Game.recap();
     await UI.fade(500, 500, 700, () => {
       Game.sleep();
+      // 先保存晨報，避免在換季公告或小狗演出期間離開而遺失。
+      brief=prepareMorning();
       World.teleportHeroHome();
       World.setTime(CONFIG.DAY_START, true);
       sync(); syncWild();
@@ -687,7 +735,7 @@
       else if (g && DOG_BY_ID[g.dog] && (g.key || g.joke === 'sock')) await Moments.show(g.key ? 'react_gift' : 'react_badgift', { quiet: true, sub: `${DOG_BY_ID[g.dog].name}送的` }); }
     if (!left) Busy.set(false);      // 在屋裡醒來：走出門之前都算忙，戶外的按鍵才不會被觸發
     await announceDay();
-    morningNews(recap);
+    showMorning(brief);
     if (left) { await left; Busy.set(false); }
   }
 
@@ -922,19 +970,29 @@
       if (!Busy.is()) goToSleep();
     });
     // 音量開關
-    const mb = document.getElementById('btn-music'), sb = document.getElementById('btn-sfx');
-    const mv = document.getElementById('vol-music'), sv = document.getElementById('vol-sfx');
-    const paintVol = (el, on, v) => { v = on ? v : 0; const say = v ? v + '%' : '關'; el.value = v; el.style.setProperty('--v', v + '%'); el.setAttribute('aria-valuetext', say); el.nextElementSibling.textContent = say; };
-    const paintAudio = () => { Art.fill(mb, Sound.prefs.music ? '🎵' : '🔇'); Art.fill(sb, Sound.prefs.sfx ? '🔊' : '🔈'); mb.style.opacity = Sound.prefs.music || Art.icon('icon_music_off') ? 1 : .5; sb.style.opacity = Sound.prefs.sfx || Art.icon('icon_sfx_off') ? 1 : .5; paintVol(mv, Sound.prefs.music, Sound.prefs.musicVol); paintVol(sv, Sound.prefs.sfx, Sound.prefs.sfxVol); };
-    mb.addEventListener('click', () => { Sound.setMusic(!Sound.prefs.music); paintAudio(); });
-    sb.addEventListener('click', () => { Sound.setSfx(!Sound.prefs.sfx); paintAudio(); });
-    [[mv, 'setMusicVol'], [sv, 'setSfxVol']].forEach(([el, set]) => {
-      el.addEventListener('input', () => { Sound[set](el.value); paintAudio(); });
-      el.addEventListener('keydown', e => { if (e.code === 'Escape') Mobile.close(); e.stopPropagation(); });      // 方向鍵調音量，不要傳去走路
-      el.addEventListener('pointerup', () => el.blur());      // 放開後鍵盤還給遊戲
-    });
-    sv.addEventListener('change', () => setTimeout(() => Sound.play('click'), 150));      // 放開時試聽新的大小
-    paintAudio();
+    for(const [key,icon] of [['music','🎵'],['sfx','🔊'],['dog','🐾'],['ambient','🍃']]){
+      const button=document.getElementById('btn-'+key), slider=document.getElementById('vol-'+key);
+      const setter='set'+key[0].toUpperCase()+key.slice(1);
+      const paint=()=>{
+        const on=Sound.prefs[key],v=on?Sound.prefs[key+'Vol']:0;
+        Art.fill(button,on?icon:'🔇');
+        button.setAttribute('aria-pressed',String(on));
+        button.setAttribute('aria-label',button.dataset.label);
+        slider.value=v;slider.style.setProperty('--v',v+'%');
+        slider.setAttribute('aria-valuetext',v?v+'%':'關');
+        slider.nextElementSibling.textContent=v?v+'%':'關';
+      };
+      button.addEventListener('click',()=>{Sound[setter](!Sound.prefs[key]);paint()});
+      slider.addEventListener('input',()=>{Sound[setter+'Vol'](slider.value);paint()});
+      slider.addEventListener('keydown',e=>{if(e.code==='Escape')Mobile.close();e.stopPropagation()});
+      slider.addEventListener('pointerup',()=>slider.blur());
+      slider.addEventListener('change',()=>{
+        if(key==='sfx')setTimeout(()=>Sound.play('click'),150);
+        if(key==='dog' && Sound.prefs.dog)Sound.previewBark(Game.s.party[0]||Game.s.dogs[0]?.id||'shiba_sakura');
+      });
+      paint();
+    }
+
     // 所有按鈕共用的點擊音
     document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('button:disabled')) Sound.play('click'); }, true);
     document.getElementById('btn-inv').addEventListener('click', () => { if (!Busy.is()) BagUI.open(); });
@@ -944,6 +1002,7 @@
       else if (e.code === 'KeyI' && !Busy.is() && !modalOpen()) { e.preventDefault(); BagUI.open(); }
     });
     document.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => visitNpc(b.dataset.npc)));
+    World.onVisit=visit;
     World.canMove = () => !Busy.is() && !modalOpen();
     World.canSteer = () => (!!route || !Busy.is()) && !modalOpen();
     World.cancelRoute = () => {
@@ -1018,7 +1077,7 @@
     }, 1200);
     // 開始畫面：點一下才開始（取得鍵盤焦點並解鎖音訊）
     const startEl = document.getElementById('start-overlay');
-    const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
+    const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); Sound.refreshAmbience(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
       if (Game.s.flags.soldGame) { UI.toast(`野味不再收購了，背包裡的已經幫你換成 🪙${Game.s.flags.soldGame}`, 6000); delete Game.s.flags.soldGame; Game.save(); }
       if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用' + Meadow.path('save') + ' 複製存檔碼備份', 5000); };
     startEl.addEventListener('click', go);

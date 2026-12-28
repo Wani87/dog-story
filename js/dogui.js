@@ -17,6 +17,7 @@ const DogUI = (() => {
       g.clearRect(0, 0, size, size); g.drawImage(sh.source, frame * fw, 0, fw, sh.source.height, 0, 0, size, size);
     };
     c.paint = () => Art.dogReady(id) ? draw() : Art.needDog(id).then(ok => { if (ok && c.isConnected) draw(); });
+    c.setFrame = f => { if(frame!==f){frame=f;if(Art.dogReady(id))draw()} };
     if (defer) lazy.observe(c); else c.paint();      // 圖還在下載就等到了再畫
     return c;
   }
@@ -212,7 +213,10 @@ const DogUI = (() => {
     const s = Game.s, d = Dogs.owned(s, id), def = DOG_BY_ID[id]; if (!d) return;
     Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
     const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
-    const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);Meadow.relationship(box,d);
+    const who = el('div', 'bk-who'); who.append(thumb(id, 88, 0, d.shiny), (() => { const t = el('div'); t.append(el('b', '', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name), el('div', 'sub', `性格：${Dogs.traitText(d)}　信賴度 ${d.trust}/100`)); return t; })()); box.appendChild(who);
+    const habit=DogLife.habit(d);
+    box.appendChild(el('div','sub life-habit',habit.name+' · '+habit.desc));
+    Meadow.relationship(box,d);
     const tabs=el('div','bk-tabs');
     box.append(tabs);
     const first=box.children.length;
@@ -265,7 +269,7 @@ const DogUI = (() => {
         const o=Dogs.owned(s,p.id), known=p.n>=PALS.NEED, pin=d.pinPal===p.id;
         const cell=el('div','pal-cell'), b=el('button','bk-pal'+(known?' on':''));
         const date=d.teamDays?.[p.id] || (d.fieldPair?.with===p.id && d.fieldPair.day);
-        b.append(thumb(p.id,52,0,o.shiny),el('span','',DOG_BY_ID[p.id].name),el('small','',date ? '首次合作\n'+day(date) : known?'熟伴':'越來越熟'));
+        b.append(thumb(p.id,52,0,o.shiny),el('span','',DOG_BY_ID[p.id].name),el('small','',date ? '首次合作\n'+day(date) : known?'熟伴':'友情 '+p.n+' / '+PALS.NEED));
         b.onclick=()=>book(p.id,back); cell.append(b);
         if(date && Pals.tales[date[3]]){
           const details=el('details','pal-tale');
@@ -290,7 +294,7 @@ const DogUI = (() => {
       }
     }
     renderPals();
-    box.appendChild(pals.length ? row : el('div', 'sub', '常和同一隻狗一起隨行，睡覺後會慢慢變熟。'));
+    box.appendChild(pals.length ? row : el('div', 'sub', '一起隨行或在莊園選「約朋友玩」，就能慢慢變熟。'));
     if (best.length) box.appendChild(el('div','sub','可置頂一位熟伴。一起隨行時優先合作，留在莊園時也會優先找牠玩。'));
     function select(index){
       page=index;
@@ -580,6 +584,60 @@ const DogUI = (() => {
 
 
   // ---------- 莊園裡點小狗：帶出門 / 留在家；摸摸、陪伴；白天可以拔河、丟球 ----------
+  // 只為正在看的兩隻狗載入動作。圖還沒來或離線時留著原來的頭像。
+  function playDate(s,d,back) {
+    const box=el('div','play-date'), title=el('h2','','約朋友玩');
+    const pick=el('select'), stage=el('div','pal-stage'), caption=el('p'), info=el('div','sub');
+    const play=el('button','ok','一起玩'), exit=el('button','meadow-link','回到互動');
+    const peers=s.dogs.filter(o=>o.id!==d.id);
+    const score=o=>Number(o.id===d.pinPal)*100 + Pals.points(s,d.id,o.id);
+    peers.sort((a,b)=>score(b)-score(a));
+    pick.setAttribute('aria-label','挑選玩伴');
+    info.setAttribute('aria-live','polite');
+    for(const o of peers){
+      const n=Pals.points(s,d.id,o.id);
+      pick.add(new Option(DOG_BY_ID[o.id].name+' · '+(n>=PALS.NEED?'熟伴':n+'/'+PALS.NEED),o.id));
+    }
+    function actor(o,pose) {
+      const wrap=el('div','play-dog'), icon=thumb(o.id,90,0,o.shiny);
+      wrap.append(icon,el('b','',DOG_BY_ID[o.id].name));
+      if(pose)Art.needPoses('life',o.id).then(pack=>{
+        if(!pack?.[pose] || !wrap.isConnected)return;
+        const img=new Image();
+        img.onload=()=>{
+          if(!wrap.isConnected)return;
+          const frames=el('span','play-frames');
+          frames.style.backgroundImage='url("'+img.src+'")';icon.replaceWith(frames);
+        };
+        img.src=pack[pose];
+      }).catch(()=>{});
+      return wrap;
+    }
+    function draw(go=false){
+      const o=Dogs.owned(s,pick.value);
+      if(!o)return;
+      const gained=go && Pals.playTogether(s,d.id,o.id);
+      const n=Pals.points(s,d.id,o.id), known=n>=PALS.NEED;
+      const used=Pals.played(s,d)||Pals.played(s,o);
+      if(gained){
+        Game.save();
+        pick.selectedOptions[0].textContent=DOG_BY_ID[o.id].name+' · '+(known?'熟伴':n+'/'+PALS.NEED);
+      }
+      const choice=known?['stretch','tail','一隻趴低身子，另一隻搖著尾巴接招！']:
+        n>=2?['sniff','sniff','兩顆小鼻子湊在一起，找到了同一片葉子。']:['hello','hello','牠們試探地碰了碰鼻子。'];
+      stage.replaceChildren(actor(d,go&&choice[0]),el('span','pal-heart',go?'♥':'·'),actor(o,go&&choice[1]));
+      stage.classList.toggle('playing',go);
+      stage.classList.toggle('greeting',go && n<2);
+      caption.textContent=go?choice[2]:'今天想找誰一起玩？';
+      info.replaceChildren(el('b','',known?(gained?'成為熟伴了！':'已是熟伴'):'友情 '+n+' / '+PALS.NEED+(gained?'（＋1）':'')),
+        el('div','',known?'一起隨行，還能合作幫忙。':used?'今天已加過友情，明天再來！':'每隻狗每天可加一次友情。'));
+      play.textContent=(go?'再玩一次':'一起玩')+'（免費）';
+      if(go)Sound.play(gained&&known?'win':'heart');
+    }
+    pick.onchange=()=>draw();play.onclick=()=>draw(true);
+    exit.onclick=back;
+    box.append(title,pick,stage,caption,info,play,exit);open(box);$('panel-box').scrollTop=0;draw();
+  }
   function yard(id) {
     return new Promise(res => {
       const s = Game.s;
@@ -598,6 +656,13 @@ const DogUI = (() => {
         if (!Game.isNight()) { const tug = el('button', '', '[[brook_toy|🧸]] 拔河（免費）'); tug.onclick = () => finish('tug'); row.appendChild(tug);
           const ball = el('button', '', `🎾 丟球（${Dogs.tossCost(s, id) ? '-1 小時' : '免費'}）`); ball.onclick = () => finish('toss'); row.appendChild(ball); }
         { const pet = el('button', '', '🤚 摸摸（免費）'); pet.onclick = () => pat(id, render); row.appendChild(pet); }
+        const h=DogLife.habit(d);
+        bar.before(el('div','sub life-habit',h.name+' · '+h.desc));
+        if(s.dogs.length>1 && !Game.isNight()){
+          const pair=el('button','pal-invite','🐾 約朋友玩（免費）');
+          pair.onclick=()=>playDate(s,d,render);
+          row.append(pair);
+        }
         const inP = Dogs.inParty(s, id);
         const pb = el('button', inP ? 'on' : '', inP ? '✔ 隨行中・留在家' : '🐾 帶牠出門');
         pb.onclick = () => {

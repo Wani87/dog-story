@@ -192,7 +192,7 @@ const Game = (() => {
     state.grew=Array.isArray(state.grew)?[...new Set(state.grew)].filter(id=>Dogs.owned(state,id)):[];
     const log=state.journal;
     delete state.journal;
-    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest','sales','shopping']) {
+    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest','sales','shopping','planted','tended','pests','parkBall','parkFind']) {
       if(Number.isInteger(log[k]) && log[k]>0 && log[k]<=100000) record(k,log[k]);
     }
     for (const d of state.dogs) if (d.favorite !== true) delete d.favorite;
@@ -203,6 +203,11 @@ const Game = (() => {
     Yearbook.restore(state);
     state.dogs.forEach(d => {TwigStory.restore(d);PromiseBook.restore(d);});
     if (state.helpers && !Array.isArray(state.helpers)) state.helpers = null;
+    // 舊存檔可能缺少值日明細，避免日記或晨間動作讀到無效的小狗。
+    const duty=state.help;
+    if(duty?.day!==Wild.dayKey(state)||!Array.isArray(duty.by))state.help=null;
+    else duty.by=duty.by.filter(row=>Array.isArray(row)&&Dogs.owned(state,row[0])&&
+      Number.isInteger(row[1])&&row[1]>0&&row[1]<=state.farm.length);
     if (!state.trail || typeof state.trail !== 'object') state.trail = {};
     if (!data.found && state.dogs.length) { state.found = {}; for (const k in MATERIALS) state.found[k] = 1; state.metSince = [state.year, state.month, state.day]; }      // 更新前的存檔：材料當作都找過；以前沒有記相遇日期，之後的紀念日從這天算
     if (!state.album || typeof state.album !== 'object') state.album = {};
@@ -392,8 +397,13 @@ const Game = (() => {
   }
   function recap() {
     const date=Wild.dayKey(state), log=state.journal?.date===date?state.journal:{};
-    const dogs=state.dogs.filter(d=>d.togetherLast===date).length;
+    const dogs=state.dogs.filter(d=>d.togetherLast===date||state.dogDaily[d.id]>0).length;
     const lines=[log.harvest && '收成 '+log.harvest+' 份', log.fish && '釣到 '+log.fish+' 尾魚', dogs && '和 '+dogs+' 隻小狗相處'].filter(Boolean);
+    if(log.planted)lines.push('播種 '+log.planted+' 塊');
+    if(log.tended)lines.push('照顧 '+log.tended+' 塊田');
+    if(log.pests)lines.push('除蟲 '+log.pests+' 處');
+    if(log.parkBall)lines.push('公園接球 '+log.parkBall+' 次');
+    if(log.parkFind)lines.push('公園尋寶成功 '+log.parkFind+' 次');
     if(log.sales)lines.push('賣出 +'+log.sales+' 金幣');
     if(log.shopping)lines.push('購物 −'+log.shopping+' 金幣');
     if(state.grew?.length)lines.push(state.grew.length+' 隻小狗有了新成長');

@@ -14,6 +14,7 @@ const Meadow=(()=>{
    const can=Game.canSpend()&&s.dogs.length;
    const care=add(row,'button',can?(Game.isNight()?'🐶 餵食與摸摸':'🐶 餵食、摸摸與丟球'):!s.dogs.length?'首次務農認識小狗':'今晚該休息了',()=>{DogUI.close();action('dogcare')});
    care.disabled=!can;care.id='care-shortcut';
+   add(row,'button','小狗公園',()=>{DogUI.close();DogPark.open()});
    const panel=add(box,'details','',null,'brook');
    add(panel,'summary','夥伴中心 · 隨行 '+s.party.length+' ｜ 待讀 '+stories(s).length);
    const duty=Dogs.helpers(s).map(x=>x.id||x),pending=stories(s).map(d=>d.id);
@@ -61,15 +62,73 @@ const Meadow=(()=>{
    return add(d,'button',label,()=>{d.close();d.remove();fn()},'m-row');
  }
  function stories(s){return s.flags.muteDogStories?[]:s.dogs.filter(x=>!x.twig?.mute&&(TwigStory.status(x).available||PromiseBook.next(x)!==null))}
+ // 從本存檔的作物紀錄與夥伴推算，查閱指南不會寫入任務進度。
+ function firstSteps(s){
+   const rows=Object.values(s.meadow?.crops||{});
+   const picked=rows.some(r=>r[1]>0);
+   const planted=picked||rows.some(r=>r[0]>0)||s.farm.some(t=>t.crop);
+   return [planted,!!s.dogs.length,picked];
+ }
+ function fieldPlan(s){
+   const ripe=Farming.ready(s).length,growing=Farming.sown(s);
+   const left=growing.filter(i=>!s.farm[i].farmed&&!CROPS[s.farm[i].crop]?.hardy).length;
+   const empty=Farming.empty(s).length,seeds=Farming.seeds(s).length;
+   const task=ripe?'harvest':left||(!s.dogs.length&&growing.length)?'farm':empty&&seeds?'sow':null;
+   return {ripe,left,empty,seeds,task};
+ }
+ api.fieldPlan=fieldPlan;
+ function lesson(s){
+   const dog=s.dogs.length;
+   const {ripe,left,empty,seeds,task}=fieldPlan(s);
+   const rest=['明早再出發','休息會結束今天。睡前可以先看清單，確認還有沒有想做的事。','查看今日清單',board];
+   if(!Game.canSpend())return rest;
+   if(Game.isNight(s)){
+     if(empty&&!seeds)return ['補充當季種子','旅行雜貨商在村莊裡。買好當季種子，明早就能播種。',UI.inVillage?'找旅行雜貨商':'前往村莊 · 免費',
+       ()=>UI.inVillage?document.querySelector('[data-npc="merchant"]').click():action('village')];
+     if(!dog)return rest;
+     return ['和小狗說晚安','挑一隻小狗摸摸或餵食。留意時間，22 點就要睡覺了。','選擇小狗',()=>action('dogcare')];
+   }
+   if(task==='harvest')return ['收下成熟的作物','有 '+ripe+' 塊田可以收成。滑過成熟的作物，或按「全部收好」。','收成 · 1 小時',()=>action('harvest')];
+   if(task==='farm')return [dog?'照顧田裡的幼苗':'在田裡認識小狗',
+     (left?'還有 '+left+' 塊田需要照顧。務農能幫作物長得更快。':Farming.sown(s).some(i=>!s.farm[i].farmed)?'冬甘藍不用照顧也能正常生長，仍可以到田裡找小狗。':'今天已經照顧過了，選「找找看有沒有小狗」就能再留一會兒。')+
+     (dog?'睡過夜，明早再看它們長了多少。':'留意田邊的小腳印，務農時可以遇見小狗。'),'務農 · 1 小時',()=>action('farm')];
+   if(task==='sow')return ['播下種子','選一種種子，滑過空田，或按「全部種」一次種好。若畫面還沒關閉，按「種好了」結束。一次播多塊田也只花 1 小時。','播種 · 1 小時',()=>action('sow')];
+   if(empty&&!seeds)return ['準備下一批種子', (Farming.idleSeeds(s).length?'背包裡的種子不適合這一季。':'當季種子用完了。')+'18 點後前往村莊找旅行雜貨商。白天可以先去釣魚。','查看作物圖鑑',()=>guide()];
+   if(dog)return ['田裡忙完了','作物過夜才會生長。趁天還亮，去陪小狗玩，或到森林釣魚、巡山。','選擇小狗',()=>action('dogcare')];
+   return rest;
+ }
+ function handbook(){
+   const s=Game.s,d=sheet('新手指南'),steps=firstSteps(s);
+   const [title,body,label,run]=lesson(s);
+   add(d,'h3',Game.clockText(s)+' · '+title);
+   add(d,'p',body);
+   link(d,label,run).id='learn-next';
+   const progress=add(d,'article');progress.id='learn-progress';
+   add(progress,'strong',steps.every(Boolean)?'牧場入門完成！':'牧場入門 · '+steps.filter(Boolean).length+' / 3');
+   ['播下第一顆種子','認識第一隻小狗','收成第一份作物'].forEach((t,i)=>add(progress,'p',(steps[i]?'✓ 已完成　':'○ 待完成　')+t));
+   const tips=[
+     ['怎麼走動和互動？',Mobile.on?'點地面或拖左下搖桿移動。靠近目標後點選互動，也能從下方「行動」選擇工作。':'用 WASD 或方向鍵移動，靠近目標按 E 或數字鍵 1、2、3。也能點畫面下方的行動按鈕。'],
+     ['怎麼認識更多小狗？','白天務農、釣魚或巡山時留意腳印。遇見小狗後，靠近牠摸摸，或從圖鑑安排隨行，一起工作。'],
+     ['作物怎麼還沒長大？','作物過夜才會生長。有蟲害時先務農除蟲，否則作物會停止生長。晚上 18 點後，點時鐘旁的月亮就能結束今天。睡覺會跳過剩餘的時間。'],
+     ['晚上可以做什麼？','18 點後可以陪小狗、到村莊買種子或找村民接委託。每月 15 日晚上還能到舞台參賽。'],
+     ['怎麼儲存或找回指南？','從'+path('save')+'管理存檔。點「今日牧場」旁的清單也能重看指南。']
+   ];
+   for(const [q,a] of tips){const row=add(d,'details','',null,'learn-tip');add(row,'summary',q);add(row,'p',a)}
+ }
+ api.firstSteps=firstSteps;
+ api.handbook=handbook;
  function board(){
    const s=Game.s,d=sheet((data(s).name||'四季牧場')+' · 今日清單'),day=!Game.isNight(s);
    add(d,'h3',Game.dateText()+' · '+Game.clockText(s));
+   link(d,'今日小日子 · 重看晨報',brief);
+   link(d,'新手指南 · 下一步做什麼？',handbook);
+   link(d,'🐾 小狗公園 · 丟球與尋寶',DogPark.open);
    const task=(key,label,n)=>{if(n)link(d,label+' · '+n+' 塊',()=>action(key))};
    if(day){
      task('harvest','🌾 收成',Farming.ready(s).length);
-     task('farm','💧 照顧',Farming.sown(s).filter(i=>!s.farm[i].farmed).length);
+     task('farm','💧 照顧',fieldPlan(s).left);
      if(Farming.seeds(s).length)task('sow','🌱 播種',Farming.empty(s).length);
-     else link(d,'🎒 種子不足，晚上找雜貨商',()=>$('btn-inv').click());
+     else if(Farming.empty(s).length)link(d,'🎒 種子不足，晚上找雜貨商',()=>$('btn-inv').click());
      if(s.dogs.length)link(d,'🐶 陪伴小狗',()=>action('dogcare'));
      link(d,'🌲 前往森林溪流'+(s.flags.seen_forest?'':' · 尚未探索'),api.forest);
    }else if(Game.canSpend()){
@@ -132,6 +191,8 @@ const Meadow=(()=>{
  const safe=n=>Number.isSafeInteger(n)&&n>=0?n:0;
  function restore(s){
    const old=s.meadow||{},m=s.meadow={crops:{}};
+   if(old.brief?.date===Wild.dayKey(s)&&Array.isArray(old.brief.items))
+     m.brief={date:old.brief.date,items:cleanBrief(old.brief.items)};
    for(const k of Object.keys(CROPS)){
      const row=old.crops?.[k];
      if(row)m.crops[k]=[safe(row[0]),safe(row[1]),safe(row[2])];
@@ -194,6 +255,7 @@ const Meadow=(()=>{
    const b=add($('fn-main'),'button',label,fn,'small');b.id=id;return b;
  }
  entry('btn-crops','🌱 作物',()=>guide());
+ entry('btn-learn','新手指南',handbook);
  Object.assign(api,{guide,profit,source,count,data,restore,entry});
  function ledger(s){
    const m=data(s),date=Wild.dayKey(s);
@@ -235,10 +297,53 @@ const Meadow=(()=>{
    const note=j.fish?'今天釣上 '+j.fish+' 尾魚。回來的路上，水桶還晃個不停。':j.harvest?'今天收了 '+j.harvest+' 份作物，籃底還留著幾片葉子。':({雪:'雪地裡的小腳印一直延伸到家門口。',雨:'把沾了雨水的鞋子晾在門前，聽了一會兒雨。',晴:'夕陽把籬笆的影子拉得好長。',多雲:'雲影慢慢越過田埂，天就暗了。'})[sky];
    return sky+' · '+intro+'\n'+note;
  }
+ function fieldNotes(s){
+   const {empty,seeds,left}=fieldPlan(s),notes=[];
+   const duty=s.help?.day===Wild.dayKey(s)&&s.help.by?.length;
+   if(left&&!duty)notes.push('還有 '+left+' 塊田等你照顧');
+   if(empty)notes.push(seeds?'有 '+empty+' 塊空田可以播種':'當季種子用完了，晚上可以找旅行雜貨商');
+   if(!duty&&!notes.length&&!Farming.ready(s).length)notes.push('田裡沒有待辦，今天可以去森林走走');
+   return notes;
+ }
+ function cleanBrief(items){
+   return items.filter(t=>typeof t==='string').slice(0,24).map(t=>
+     t.slice(0,500).replace(/\[\[[^|\]]+\|([^\]]*)\]\]/g,'$1'));
+ }
+ function saveBrief(s,items){
+   data(s).brief={date:Wild.dayKey(s),items:cleanBrief(items)};
+ }
+ function brief(){
+   const s=Game.s,d=sheet('今日小日子'),saved=data(s).brief;
+   add(d,'h3',Game.dateText()+' · '+weather(s));
+   const items=saved?.date===Wild.dayKey(s)?saved.items:null;
+   if(items?.length){
+     add(d,'strong','早上收到的消息');
+     const list=add(d,'ul','',null,'morning-list');
+     for(const item of items)add(list,'li').textContent=item;
+   }else{
+     const {ripe}=fieldPlan(s);
+     add(d,'strong','目前的牧場');
+     if(ripe)add(d,'p','有 '+ripe+' 塊田可以收成。');
+     for(const note of fieldNotes(s))add(d,'p',note);
+     add(d,'p',lesson(s)[1]);
+   }
+   link(d,'查看今日清單',board);
+   if(data(s).pages.length)link(d,'翻閱牧場日記',archive);
+ }
+ entry('btn-brief','今日小日子',brief);
+ Object.assign(api,{fieldNotes,saveBrief,brief});
+ function companions(s){
+   const pals=s.dogs.filter(d=>d.togetherLast===Wild.dayKey(s)||s.dogDaily[d.id]>0);
+   const lines=[];
+   if(pals.length)lines.push('一起度過今天 · '+pals.slice(0,5).map(d=>DOG_BY_ID[d.id].name).join('、')+(pals.length>5?' 等 '+pals.length+' 隻':''));
+   if(s.help?.day===Wild.dayKey(s)&&s.help.by?.length)
+     lines.push('早晨值日 · '+s.help.by.map(([id,n])=>DOG_BY_ID[id]?.name+' 照顧 '+n+' 塊田').join('、'));
+   return lines;
+ }
  function recapLines(s){
    const a=stamp(s),q=plan(s),today=Wild.dayKey(s);
    const met=s.dogs.filter(d=>d.met?.join('-')===today).map(d=>DOG_BY_ID[d.id].name);
-   return [memory(s),Game.recap(),summary(s),
+   return [memory(s),Game.recap(),summary(s),...companions(s),
      a.done?'完成手札 · '+a.label+(q.first?' · 首次取得印記':' · 已收藏'):'',
      met.length?'初次相遇 · '+met.slice(0,6).join('、')+(met.length>6?' 等 '+met.length+' 隻':''):'',
      q.jobs?'今天替村民辦好了 '+q.jobs+' 件事。':'',
@@ -252,6 +357,7 @@ const Meadow=(()=>{
    const m=data(s),page=[Game.dateText(),...recapLines(s)].join('\n');
    if(m.pages[0]?.startsWith(Game.dateText()+'\n'))m.pages.shift();
    m.pages.unshift(page);m.pages.length=Math.min(m.pages.length,60);
+   Yearbook.record(s,page,ledger(s));
  }
  function archive(){
    const d=sheet('牧場日記 · 最近 60 天'),pages=data(Game.s).pages;
@@ -266,12 +372,24 @@ const Meadow=(()=>{
  function night(s){
    if(s.flags.eveningOff)return;
    const d=sheet('晚安 · '+Game.dateText());
-   add(d,'h3','今天的牧場日記');
-   add(d,'article',recapLines(s).join('\n'),'','day-lines');
+   const [scene,work,money,...events]=recapLines(s);
+   const section=(title,body)=>{
+     add(d,'h3',title);
+     add(d,'article',body,null,'day-lines');
+   };
+   section('今天的牧場日記',scene+'\n'+work.replace(/^晚安 · /,''));
+   if(events.length)section('夥伴與今日足跡',events.join('\n'));
+   section('收支與信賴',money);
+   const tomorrow=['明天天氣 · '+weather(s,1)];
+   const ripe=Farming.ready(s).length,bugs=s.farm.filter(t=>t.bug).length;
+   if(ripe)tomorrow.push('還有 '+ripe+' 塊成熟作物，明早記得收成。');
+   if(bugs)tomorrow.push(bugs+' 塊田有蟲害，明早看看是否還需要除蟲。');
+   if(s.day===CONTEST.DAY-1)tomorrow.push('明晚到村莊舞台參加「'+Contest.theme(s).name+'」。');
+   if(!days(s))tomorrow.push('明天換季，播種前先檢查當季種子。');
+   section('明天的安排',tomorrow.join('\n'));
    const past=add(d,'details');add(past,'summary','翻閱舊日記');
    showPages(past,data(s).pages);
    add(d,'p',calendar(s));
-   api.forecast?.(d,s);
    add(d,'button','迎接明天',()=>d.close(),'m-row');
    return new Promise(resolve=>{
      const t=s.hour>=CONFIG.DAY_END?setTimeout(()=>d.close(),6500):null;

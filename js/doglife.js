@@ -9,6 +9,30 @@ const DogLife = (() => {
   const R = (a, b) => a + Math.random() * (b - a);
   const P = a => a.root.position, dist = (a, b) => Math.hypot(P(a).x - P(b).x, P(a).z - P(b).z);
   const hash = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  // 工作性格不變；同一犬種在同一性格下總有相同的生活習慣。
+  const habits = {
+    greedy: [
+      ['小饞嘴','聞到香味就湊過來','sniff bowl dig','sniff','care','嗅嗅你的口袋，想讓你陪牠吃飯'],
+      ['愛睏鬼','吃飽了愛在身旁打盹','nap lie snooze','lie','pet','趴在你腳邊，想被摸摸']
+    ],
+    diligent: [
+      ['小守衛','喜歡巡田，也會守在你身旁','guard field alert','alert','pet','巡完一圈，抬頭等你摸摸'],
+      ['拔河高手','最愛邀你比比力氣','toy stretch chase','stretch','tug','壓低前腳，想和你拔河']
+    ],
+    keen: [
+      ['探險家','愛聞草叢，也愛追球','look sniff ball','look','toss','豎起耳朵，等你把球丟出去'],
+      ['慢熟派','先歪頭觀察，熟了才靠近','look sunbathe hello','look','pet','歪著頭，想讓你摸摸']
+    ],
+    lucky: [
+      ['開心果','總愛翻滾、追球和逗同伴','roll ball chase','tail','toss','搖著尾巴，想玩丟球'],
+      ['小跟班','喜歡靠在你和熟伴身邊','hello tail snooze','tail','pet','靠到你身邊，想撒個嬌']
+    ]
+  };
+  function habit(d) {
+    const choices=Object.prototype.hasOwnProperty.call(habits,d.trait)?habits[d.trait]:habits.lucky;
+    const [name,desc,likes,pose,action,line]=choices[hash(d.id) % 2];
+    return {name,desc,likes:likes.split(' '),pose,action,line};
+  }
   const pop = (a, ch, y = 1.7, size = 0.5) => { if (W.heroDist(P(a)) < 13) W.pop(ch, P(a).x, P(a).z, y, size, true); };      // 太遠看不到就不畫；true＝不出聲
 
   const emo = (a, code, sec) => { if (W.heroDist(P(a)) < 13) W.emote(a, code, sec); };      // 頭頂的情緒特效（fx_*），太遠看不到就不畫
@@ -227,6 +251,32 @@ const DogLife = (() => {
       }
     };
   }
+  // 熟伴輪流邀玩。兩犬共用主動方的時鐘，不另開計時器。
+  function duetPose(t) {
+    if(t<0)return sitting(0);
+    const turn=t%2.4;
+    if(turn<.85)return {p:'stretch',f:turn<.3?0:1,alt:tilt(t).alt};
+    if(turn<1.25)return {f:LEAP,y:.24*Math.sin(Math.PI*(turn-.85)/.4)};
+    return {p:'tail',f:swap(t,5),alt:{f:SIT,...wagging(t)}};
+  }
+  ACTS.playBow={name:'你跳我也跳',pair:1,onlyPals:true,w:1.2,use:['walk','stretch','tail'],
+    *run(a,b){
+      const gap=big(a,b), p=P(b), side=P(a).x>=p.x?1:-1;
+      if(!(yield* go(a,{x:p.x+side*gap,z:p.z-side*gap},3,8)) || a.with!==b)return;
+      face(a,p);emo(a,'fx_play',1.6);
+      for(let t=0;t<5.9 && a.with===b;t+=yield){
+        a.duet=t;
+        a.act=resolve(a,t<4.8?duetPose(t):sitting(t));
+      }
+      if(a.with===b){emo(a,'fx_friend',2);emo(b,'fx_friend',2);}
+    },
+    *partner(b,a){
+      stop(b);
+      for(let t=0;t<17 && b.with===a;t+=yield){
+        face(b,P(a)); b.act=resolve(b,duetPose((a.duet??0)-1.1));
+      }
+    }
+  };
   const count = k => W.list().filter(a => a.doing === k).length;
   function* bark(a) { pop(a, '❕'); yield* act(a, 0.8, { p: 'alert', f: 0, alt: { f: WALK } }); yield* act(a, 1.1, t => ({ p: 'alert', f: swap(t, 4.5), alt: { f: WALK, y: Math.abs(Math.sin(t * 14)) * 0.06 } })); yield* act(a, 0.5, { p: 'alert', f: 0, alt: { f: WALK } }); }
 
@@ -279,7 +329,18 @@ const DogLife = (() => {
     },
     *home(a) { emo(a, 'fx_excited', 1.4); yield* act(a, 0.5, { p: 'alert', f: 0, alt: { f: WALK } }); const ok = yield* follow(a, 6, 5); face(a, W.hero()); if (!ok) return; emo(a, 'fx_happy', 2.2); a.bounce = 0.8; yield* act(a, 2.6, t => ({ p: 'tail', f: swap(t, 5), alt: { f: SIT, ...wagging(t) } })); yield* act(a, 1.6, tilt); },
     *stay(a) {
-      if (!(yield* follow(a, 2.4, 3))) return; const gone = () => W.heroDist(P(a)) > 4.5; face(a, W.hero()); emo(a, 'fx_curious');
+      const d=Dogs.owned(Game.s,a.dogId);
+      if(!d)return;
+      const h=habit(d);
+      if(h.name==='慢熟派' && d.trust<40){
+        if(!(yield* go(a,beside(a,2.5),2.1,6)))return;
+      }else if (!(yield* follow(a, h.action==='pet'?2.4:4.4, 3))) return;
+      const gone = () => W.heroDist(P(a)) > 4.5;
+      face(a, W.hero());
+      if(gone())return;
+      emo(a,h.action==='care'?'fx_hungry':h.action==='pet'?'fx_heart':'fx_play',2);
+      W.invite?.(a);
+      yield* act(a,2.1,t=>({p:h.pose,f:swap(t,h.pose==='tail'?5:1.5),alt:tilt(t).alt}));
       for (let t = 0; t < 9; t += yield) { if (gone()) { a.act = null; if (t < 4) { emo(a, 'fx_sad', 2); yield* act(a, 2, t => ({ p: 'lie', f: 1, alt: sitting(t) })); } return; } a.act = resolve(a, t < 2 ? tilt(t) : { p: 'lie', f: t % 6 > 4 ? 1 : 0, ...breathe(t, 0.012), alt: sitting(t) }); if (t > 5 && !a.said) { a.said = true; emo(a, a.trait === 'greedy' ? 'fx_hungry' : 'fx_happy', 2); } }      // 主人馬上走掉：有點失落
       a.act = null;
     }
@@ -288,7 +349,7 @@ const DogLife = (() => {
   function event(kind) {
     if (!REACT[kind] || !Game.s || W.hour() >= CONFIG.NIGHT_START || last[kind] !== undefined && clock - last[kind] < COOL[kind]) return null;
     const L = W.list(); if (L.some(a => a.doing === 'react')) return null;
-    const trust = a => (Dogs.owned(Game.s, a.dogId) || {}).trust || 0, free = L.filter(a => a.root.visible && !a.with && a.dogId && !['duty', 'attend', 'sleep', 'greet', 'bowl'].includes(a.doing) && W.heroDist(P(a)) < (kind === 'home' ? 60 : 16)); if (!free.length) return null;
+    const trust = a => (Dogs.owned(Game.s, a.dogId) || {}).trust || 0, free = L.filter(a => a.root.visible && !a.with && a.dogId && !['duty', 'attend', 'sleep', 'greet', 'bowl','toy','visit','door','shelter'].includes(a.doing) && W.heroDist(P(a)) < (kind === 'home' ? 60 : 16)); if (!free.length) return null;
     const a = free.sort((x, y) => kind === 'home' ? trust(y) - trust(x) : W.heroDist(P(x)) - W.heroDist(P(y)))[0];
     last[kind] = clock; a.greeted = true; a.said = false;
     if(kind==='home' && perform(a,'welcome'))return a.dogId;
@@ -302,7 +363,15 @@ const DogLife = (() => {
   function end(a) {
     delete a.duet;
     if (a.job) { const j = a.job; a.job = null; j.return(); }
-    if (a.with) { const b = a.with; a.with = null; if (b.with === a) b.with = null; }      // 同伴下一格會自己發現並結束
+    if (a.with) {
+      const b=a.with;
+      a.with=null;
+      if(b.with===a){
+        b.with=null;
+        // 主動方可能正在等動作圖或走向同伴，不能等到抵達才停止。
+        if(b.doing==='playBow' || b.doing==='playBow*')end(b);
+      }
+    }
     a.doing = null; a.act = null; stop(a);
   }
   // 每隻狗固定有兩件特別愛做的事，加上性格，所以大家的日常不一樣
@@ -319,10 +388,12 @@ const DogLife = (() => {
     const story=owned && TwigStory.status(owned);
     const after=Dogs.owned(Game.s,a.dogId)?.after;
     const favorite=after?.end&&PromiseBook.tales[a.dogId]?.actions[after.route];
+    const likes=habit({id:a.dogId,trait:a.trait}).likes;
     const opts = Object.entries(ACTS).map(([k, A]) => {
       if(A.onlyPals && (!pal || k==='welcome' || (k==='sunset' && H<16)))return null;
       if (near && !A.near || a.last === k || a.last2 === k || A.can && !A.can(a)) return null;
       let w = A.w * (A.trait && A.trait.includes(a.trait) ? 2 : 1) * (L.includes(k) ? 2.2 : 1);
+      if(likes.includes(k))w*=2.6;
       if (k === 'field' && a.dogId === TwigStory.id && Dogs.growth(Dogs.owned(Game.s,a.dogId) || {}).stage >= 4) w *= 4;
       if(k===favorite)w*=6;
       if(story && story.stage>=4){
@@ -452,7 +523,7 @@ const DogLife = (() => {
     return resolve(a, c);
   }
   return {
-    huntPose, divineAct,
+    huntPose, divineAct, habit,
     ACTS, REACT, event, mate, resetEvents() { for (const k in last) delete last[k]; }, update, end, perform, loves, gait, tex, uris, init(w) { W = w; }, frame(dt) { clock += dt; },
     attend(a) { if (a.job || a.dogId) { start(a, 'attend', attend(a)); } },
     names: () => Object.entries(ACTS).map(([k, A]) => [k, A.name])

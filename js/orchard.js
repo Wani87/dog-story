@@ -6,6 +6,9 @@ const Orchard = (() => {
   }
   const card=element('aside','today-card',document.body);
   const fold=element('button','today-fold',card), hint=element('button','today-hint',card);
+  const learn=element('button','today-learn',card);
+  learn.hidden=true;
+  learn.onclick=()=>{if(World.canMove?.())Meadow.handbook()};
   const setting=element('button','btn-hints',$('fn-set'));
   setting.className='small';
   function pref(k){try{return localStorage.getItem('orchard-'+k)==='1'}catch{return false}}
@@ -28,6 +31,7 @@ const Orchard = (() => {
   function paint(){
     card.hidden=off;setting.setAttribute('aria-pressed',String(!off));
     hint.hidden=closed;
+    learn.hidden=closed||!learn.dataset.progress;
     fold.textContent='今日牧場 '+(closed?'＋':'－');
     fold.setAttribute('aria-expanded',String(!closed));
     setting.textContent='牧場提示 · '+(off?'關':'開');
@@ -37,13 +41,18 @@ const Orchard = (() => {
   paint();Meadow.init();
   function refresh(s){
     Meadow.update(s);
-    const n=Farming.ready(s).length, a=Farming.sown(s).filter(i=>!s.farm[i].farmed);
-    const empty=Farming.empty(s).length, seeds=Farming.seeds(s).length;
+    const done=Meadow.firstSteps(s).filter(Boolean).length;
+    const progress=s.year===1&&s.month===1&&s.day<=3&&done<3?String(done):'';
+    if(learn.dataset.progress!==progress){
+      learn.dataset.progress=progress;
+      learn.textContent='新手指南 · '+progress+' / 3 ›';
+      learn.hidden=closed||!progress;
+    }
+    const {ripe,left,empty,task}=Meadow.fieldPlan(s);
     const [key,msg]=Game.isNight(s)||!Game.canSpend()?['menu',!Mobile.on?'🌙 查看下方夜間行動':Game.canSpend()?'🌙 今晚想去哪裡？':'🌙 該休息了']: 
-      !s.dogs.length&&a.length?['farm','🐾 務農，遇見第一隻小狗']:
-      n?['harvest','🌱 收成 '+n+' 塊成熟作物']:
-      a.length?['farm','💧 照顧 '+a.length+' 塊田']:
-      empty&&seeds?['sow',s.dogs.length?'🌱 播種 · 空田 '+empty+' 塊':'🌱 點這裡播種，再務農遇見小狗']:
+      task==='harvest'?['harvest','🌾 收成 '+ripe+' 塊成熟作物']:
+      task==='farm'?['farm',s.dogs.length?'💧 照顧 '+left+' 塊田':'🐾 務農，遇見第一隻小狗']:
+      task==='sow'?['sow',s.dogs.length?'🌱 播種 · 空田 '+empty+' 塊':'🌱 點這裡播種，再務農遇見小狗']:
       Requests.readyCount(s)?['req','📜 委託可以交件了']:
       empty?['inv','🎒 查看種子 · 晚上逛雜貨商']:['fish','🎣 田裡忙完了，去釣魚'];
     if(last!==msg){Art.fill(hint,msg+' ›');last=msg}
@@ -82,11 +91,14 @@ const Orchard = (() => {
   }
   function field(box,marks){
     if(off)return;
-    const s=Game.s, text=element('div','field-note',box);
+    const s=Game.s, showGuide=!!learn.dataset.progress&&!closed;
+    const text=element(showGuide?'button':'div','field-note',box);
+    if(showGuide)text.onclick=learn.onclick;
     const bugs=s.farm.filter(t=>t.bug).length;
-    const next=!s.dogs.length&&Farming.sown(s).length?'🐾 點「務農」遇見第一隻小狗':
-      '空田 '+Farming.empty(s).length+' · 可收 '+Farming.ready(s).length+' · 蟲害 '+bugs;
-    Art.fill(text,next);
+    const {task,empty,ripe}=Meadow.fieldPlan(s);
+    const next=!s.dogs.length&&task==='farm'?'務農遇見小狗':
+      '空田 '+empty+' · 可收 '+ripe+' · 蟲害 '+bugs;
+    Art.fill(text,(showGuide?'新手指南 › ':'')+next);
     if(marks.length)return;
     const visited=new Set();
     for(const [i,t] of s.farm.entries()){

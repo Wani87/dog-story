@@ -80,6 +80,7 @@ const FieldUI = (() => {
     return new Promise(res => {
       const put = (i, p) => {
         if (!Farming.plant(s, i, cur, bonus)) return; n++; s.flags.lastSeed = cur; got[cur] = (got[cur] || 0) + 1;
+        Game.record('planted',1);
         World.syncFarm(s.farm, i); const q = World.tilePos(i); World.pop('🌱', q.x, q.z, 0.8, 0.5); Sound.play('plant'); saveSoon(); paint();
         if (!Farming.empty(s).length || !Farming.seeds(s).length) finish(650);
       };

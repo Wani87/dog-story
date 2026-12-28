@@ -1,11 +1,19 @@
-// 犬聲內嵌於檔尾，其餘音效用 Web Audio API 合成。背景音樂在 audioManager.js。
+// 犬聲內嵌於檔尾，環境音進入遊戲後才載入，其餘音效用 Web Audio API 合成。背景音樂在 audioManager.js。
 // 之後想換成真正的音檔：改 Sound.play 內對應名稱的實作，或呼叫 Sound.loadFile(name, url)。
 const Sound = (() => {
   const KEY = 'seasonal_dog_story_audio_v1';
-  let ctx = null, master = null, sfxGain = null, bgmGain = null;
+  let ctx = null, master = null, sfxGain = null, bgmGain = null, dogGain = null, ambientGain = null;
   let prefs = { music: true, sfx: true, musicVol: 100, sfxVol: 100 };      // 音量 1～100，100 是原本的大小；關閉時保留上次的音量
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
   ['musicVol', 'sfxVol'].forEach(k => { const v = Math.round(+prefs[k]); prefs[k] = v >= 1 && v <= 100 ? v : 100; });      // 舊設定沒有音量，壞掉的值也用預設
+  // 從兩軌設定升級。靜音玩家不會突然聽到犬聲或環境音。
+  for(const key of ['dog','ambient']){
+    if(typeof prefs[key]!=='boolean')prefs[key]=!!prefs.sfx;
+    const v=Math.round(+prefs[key+'Vol']);
+    prefs[key+'Vol']=v>=1 && v<=100?v:key==='dog'?prefs.sfxVol:Math.min(65,prefs.sfxVol);
+  }
+  const dogLevel=()=>prefs.dog ? .55*loud(prefs.dogVol) : 0;
+  const ambientLevel=()=>prefs.ambient ? .34*loud(prefs.ambientVol) : 0;
   const loud = v => (v / 100) ** 2;      // 耳朵對小聲比較敏感，用平方拉桿才會均勻
   const bgmLevel = () => (prefs.music ? 0.16 * loud(prefs.musicVol) : 0), sfxLevel = () => (prefs.sfx ? 0.55 * loud(prefs.sfxVol) : 0);
   const last = {};               // 每種音效的節流
@@ -27,6 +35,8 @@ const Sound = (() => {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -6; comp.knee.value = 0; comp.ratio.value = 12; comp.attack.value = 0.003; comp.release.value = 0.2; comp.connect(master);
     sfxGain = ctx.createGain(); sfxGain.gain.value = sfxLevel(); sfxGain.connect(comp);
+    dogGain=ctx.createGain(); dogGain.gain.value=dogLevel(); dogGain.connect(comp);
+    ambientGain=ctx.createGain(); ambientGain.gain.value=ambientLevel(); ambientGain.connect(comp);
     bgmGain = ctx.createGain(); bgmGain.gain.value = bgmLevel(); bgmGain.connect(comp);
     voices = []; voice = null; clockAt = -1; frozen = 0; downSince = 0;
     ctx.onstatechange = () => { if (document.hidden) rest(); else if (ctx.state !== 'running') wake(); };
@@ -63,6 +73,7 @@ const Sound = (() => {
   function watch() {
     if (!ctx || document.hidden) { clockAt = -1; frozen = 0; return; }
     if (ctx.state !== 'running') { wake(); clockAt = -1; frozen = 0; return; }
+    refreshAmbience();
     downSince = 0;
     frozen = ctx.currentTime === clockAt ? frozen + 1 : 0; clockAt = ctx.currentTime;
     if (frozen >= 3) build();                     // 顯示播放中，時鐘卻停了 3 秒：重建
@@ -81,7 +92,7 @@ const Sound = (() => {
     const old = same.length >= MAX_SAME ? same[0] : voices.length >= MAX_ALL ? voices[0] : null;
     if (old) { old.out.gain.setTargetAtTime(0, now, 0.01); voices.splice(voices.indexOf(old), 1); }
     const w = WOBBLE[name] || 0;
-    voice = { name, out: ctx.createGain(), end: now, pitch: 1 + (Math.random() * 2 - 1) * w }; voice.out.connect(sfxGain); voices.push(voice);
+    voice = { name, out: ctx.createGain(), end: now, pitch: 1 + (Math.random() * 2 - 1) * w }; voice.out.connect(name==='bark'?dogGain:sfxGain); voices.push(voice);
   }
   const sfxOut = end => { if (!voice) return sfxGain; voice.end = Math.max(voice.end, end); return voice.out; };
 
@@ -221,7 +232,7 @@ const Sound = (() => {
   const THROTTLE = { cedarBell:1200, lotusDrop:1200, click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
 
   function play(name, arg, action) {
-    if (!prefs.sfx) return;
+    if (!(name==='bark'?prefs.dog:prefs.sfx)) return;
     const c = ensure(); if (!c || c.state !== 'running' || !SFX[name]) return;
     const now = performance.now();
     if (last[name] && now - last[name] < (THROTTLE[name] || 60)) return;
@@ -232,7 +243,7 @@ const Sound = (() => {
   let request = 0;
   async function previewBark(id,onStart) {
     const token = ++request;
-    if (!prefs.sfx) return '音效已關閉，請到設定開啟音效';
+    if (!prefs.dog) return '犬聲已關閉，請到設定開啟犬聲';
     try {
       const c = ensure(true);
       if (c && c.state !== 'running') {
@@ -262,6 +273,135 @@ const Sound = (() => {
   function setMusicVol(v) { v = toVol(v); if (v) prefs.musicVol = v; setMusic(v > 0); }
   function setSfxVol(v) { v = toVol(v); if (v) prefs.sfxVol = v; setSfx(v > 0); }
 
+  function setDog(on){
+    prefs.dog=on;savePrefs();
+    if(ctx)dogGain.gain.setTargetAtTime(dogLevel(),ctx.currentTime,.04);
+  }
+  function setAmbient(on){
+    if(on && !prefs.ambient)retryAfter=0;
+    prefs.ambient=on;savePrefs();
+    if(ctx)ambientGain.gain.setTargetAtTime(ambientLevel(),ctx.currentTime,.08);
+    refreshAmbience();
+  }
+  function setDogVol(v){v=toVol(v);if(v)prefs.dogVol=v;setDog(v>0);}
+  function setAmbientVol(v){v=toVol(v);if(v)prefs.ambientVol=v;setAmbient(v>0);}
+  // 環境音與短音效分開管理。音訊包按需載入，也能由單檔版預先內嵌。
+  const sceneNames={spring:'春風',summer:'夏蟬',autumn:'秋葉',winter:'冬風',rain:'細雨',night:'夜蟲',
+    stream:'溪流',village:'村莊',fire:'柴火',birds:'鳥鳴'};
+  let pack=null, sceneKey='', sceneVersion=0, retryAfter=0;
+  const loops=new Map(), decoded=new Map();
+  function ambientPack(){
+    if(window.FarmAmbience)return Promise.resolve(window.FarmAmbience);
+    if(!pack)pack=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='js/ambience.js';
+      const timer=setTimeout(()=>finish('環境音包載入逾時'),15000);
+      function finish(error){
+        clearTimeout(timer);
+        script.onload=script.onerror=null;
+        script.remove();
+        if(error)reject(Error(error));else resolve(window.FarmAmbience);
+      }
+      script.onload=()=>finish(window.FarmAmbience?null:'環境音包不完整');
+      script.onerror=()=>finish('環境音包無法載入');
+      document.head.append(script);
+    }).catch(e=>{pack=null;throw e});
+    return pack;
+  }
+  function ambientBuffer(c,key){
+    if(decoded.has(key)){
+      const saved=decoded.get(key);decoded.delete(key);decoded.set(key,saved);
+      return saved;
+    }
+    const task=ambientPack().then(bank=>{
+      const bytes=Uint8Array.from(atob(bank[key]),x=>x.charCodeAt(0));
+      return new Promise((ok,no)=>c.decodeAudioData(bytes.buffer,ok,no));
+    }).then(raw=>{
+      // 略過 MP3 首尾填充，讓結尾與開頭重疊，跨越循環點時保持連續。
+      const hz=raw.sampleRate, trim=Math.round(hz*.12), fade=Math.round(hz*.85);
+      const input=raw.getChannelData(0).subarray(trim,raw.length-trim);
+      const result=c.createBuffer(1,input.length-fade,hz), out=result.getChannelData(0);
+      out.set(input.subarray(fade));
+      for(let i=0;i<fade;i++){
+        const a=i/(fade-1)*Math.PI/2,j=out.length-fade+i;
+        out[j]=out[j]*Math.cos(a)+input[i]*Math.sin(a);
+      }
+      return result;
+    }).catch(e=>{if(decoded.get(key)===task)decoded.delete(key);throw e});
+    decoded.set(key,task);
+    if(decoded.size>4)decoded.delete(decoded.keys().next().value);
+    return task;
+  }
+  function sceneMix(season,sky,night,area,inside,fire){
+    const base=['spring','summer','autumn','winter'][season];
+    const wet=sky==='雨', snow=sky==='雪';
+    const mix={};
+    if(wet)mix.rain=inside ? .38 : .68;
+    const outside=season===3 ? (snow ? .85 : .57) : night ? .14 : [.31,.42,.54][season];
+    if(!wet)mix[base]=inside ? .14 : outside*(area==='village' ? .46 : area==='forest' ? .66 : 1);
+    if(inside){
+      if(fire)mix.fire=.73;
+      return mix;
+    }
+    if(night && season<3)mix.night=wet ? .13 : .34;
+    if(!night && !wet && (season===0 || (area==='forest' && season!==3)))mix.birds=season===0 ? .32 : .19;
+    if(area==='forest')mix.stream=wet ? .33 : .56;
+    if(area==='village' && !night)mix.village=wet ? .18 : .48;
+    return mix;
+  }
+  function ambientStatus(text){
+    const label=document.getElementById('ambient-now');
+    if(label)label.textContent=text;
+  }
+  function refreshAmbience(){
+    if(!ctx || typeof Game==='undefined' || !Game.s || typeof World==='undefined' ||
+       typeof Meadow==='undefined' || typeof HomeUI==='undefined' || !document.getElementById('start-overlay')?.classList.contains('hidden'))return;
+    const c=ctx, inside=HomeUI.isOpen;
+    const mix=prefs.ambient?sceneMix(Game.seasonIndex(),Meadow.weather(Game.s),Game.isNight(),World.area,inside,inside && HomeUI.fireLit):{};
+    const key=JSON.stringify(mix);
+    // 重試等待只適用於原場景，換季或換地圖時立即更新。
+    if(sceneKey===key && (!retryAfter || performance.now()<retryAfter))return;
+    retryAfter=0;
+    sceneKey=key;
+    const ticket=++sceneVersion, keys=Object.keys(mix);
+    for(const [name,layer] of loops){
+      if(name in mix || layer.retire)continue;
+      layer.gain.gain.setTargetAtTime(0,c.currentTime,.16);
+      // 淡出期間若又開啟同一軌，沿用原本的播放位置。
+      layer.retire=setTimeout(()=>{
+        if(loops.get(name)!==layer)return;
+        loops.delete(name);
+        layer.src.stop();
+      },850);
+    }
+    if(!keys.length){ambientStatus('環境音已關閉');return;}
+    if(keys.some(k=>!loops.has(k)))ambientStatus('正在載入環境音…');
+    Promise.all(keys.map(async name=>{
+      let layer=loops.get(name);
+      if(!layer){
+        const buffer=await ambientBuffer(c,name);
+        if(ticket!==sceneVersion || ctx!==c)return;
+        const src=c.createBufferSource(),gain=c.createGain();
+        gain.gain.value=0;src.buffer=buffer;src.loop=true;
+        src.connect(gain);gain.connect(ambientGain);
+        src.onended=()=>{src.disconnect();gain.disconnect()};
+        src.start(0,Math.random()*buffer.duration);
+        layer={src,gain};loops.set(name,layer);
+      }
+      clearTimeout(layer.retire);
+      layer.retire=null;
+      layer.gain.gain.setTargetAtTime(mix[name],c.currentTime,.23);
+    })).then(()=>{
+      if(ticket===sceneVersion)ambientStatus((inside?'屋內 · ':'此刻 · ')+keys.map(k=>sceneNames[k]).join('、'));
+    }).catch(e=>{
+      if(ticket!==sceneVersion)return;
+      console.warn('環境音暫時無法播放',e);
+      ambientStatus('環境音暫時無法播放，稍後自動重試');
+      retryAfter=performance.now()+20000;
+    });
+  }
+  builtFns.push(()=>{loops.clear();sceneKey='';sceneVersion++;refreshAmbience()});
+
   // 第一次使用者操作後啟動音訊
   ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => ensure(true), { passive: true, capture: true }));      // iPhone 只認放開手指的那一下
 
@@ -272,7 +412,7 @@ const Sound = (() => {
     return new Promise((ok, no) => { const p = new OC(1, 1, 44100).decodeAudioData(data, ok, no); if (p) p.catch(no); });
   }
 
-  return { play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, ensure,
+  return { play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, setDog, setDogVol, setAmbient, setAmbientVol, refreshAmbience, ensure,
     get prefs() { return prefs; },
     get ctx() { return ctx; }, get bgmOut() { return bgmGain; },
     // 選用：載入外部音檔取代合成音效。成功回傳 true；檔案不存在、格式不對時回傳 false 並沿用合成音，不會丟出錯誤
