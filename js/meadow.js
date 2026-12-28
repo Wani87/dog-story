@@ -382,7 +382,16 @@ const Meadow=(()=>{
    const kind=World.dogActors?.[d.id]?.doing;
    add(r,'small',({toy:'想玩拔河',door:'在門口等你',shelter:'正在屋簷下歇腳',visit:'想靠近你'})[kind]||(d.trust>=40?'信任地望著你':'好奇地打量你'));
    add(r,'button','聽聽叫聲',async()=>{
-     const message=await Sound.previewBark(d.id);
+     const message=await Sound.previewBark(d.id,()=>{
+       const dog=box.querySelector('.bk-who canvas');
+       if(!dog?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+       dog.barkHop?.cancel();
+       dog.barkHop=dog.animate([
+         {transform:'translateY(0)'},{transform:'translateY(-9px) rotate(-4deg)',offset:.4},
+         {transform:'translateY(0)',offset:.8},{transform:'translateY(-2px)',offset:.9},
+         {transform:'translateY(0)'}
+       ],{duration:390,easing:'ease-out'});
+     });
      if(message)UI.toast(message);
    },'meadow-link');
  }

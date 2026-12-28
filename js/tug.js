@@ -114,14 +114,14 @@ const Tug = (() => {
       function finish() {
         over = true; ended = performance.now(); release(); played = st.result; const win = st.result === 'win', msg = Dogs.tug(s, id); Game.save(); UI.refresh(s);
         say.dataset.k = 'over'; Art.fill(say, `${win ? '你贏了！' + def.name + '還想再來一次' : def.name + '贏了！叼著繩子好得意'}\n${msg}`);
-        Sound.play(win ? 'win' : 'bark', id); if (win) setTimeout(() => Sound.play('bark', id), 650); World.dogEmote(id, 'fx_happy');
+        Sound.play(win ? 'win' : 'bark', id); if (win) setTimeout(() => Sound.play('bark', id, 'play'), 650); World.dogEmote(id, 'fx_happy');
         btn.classList.add('gone'); again.classList.remove('hidden'); Art.fill(leave, '結束');
       }
       function frame(now) {
         if (done) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
         if (!over) {
           step(st, dt); const n = st.note; st.note = '';
-          if (n === 'warn') Sound.play('bark', id); else if (n === 'hard') Sound.play('rustle'); else if (n === 'tired') Sound.play('pick', 6); else if (n === 'slip') Sound.play('bug');
+          if (n === 'warn') Sound.play('bark', id, 'play'); else if (n === 'hard') Sound.play('rustle'); else if (n === 'tired') Sound.play('pick', 6); else if (n === 'slip') Sound.play('bug');
           if (st.result) finish();
         }
         mood(); draw(now); raf = requestAnimationFrame(frame);

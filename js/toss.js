@@ -151,10 +151,10 @@ const Toss = (() => {
       function finish() {
         over = true; ended = performance.now(); played = true; const cost = Dogs.tossCost(s, id), msg = Dogs.toss(s, id); if (!cost || !Game.spendHours()) { Game.save(); UI.refresh(s); }      // 一場 1 小時；信賴度加不了的時候不花時間
         say.dataset.k = 'over'; Art.fill(say, `${st.caught ? `空中接住 ${st.caught} 球，` : ''}最遠丟了 ${Math.round(st.best)} 公尺！\n${msg}`);
-        Sound.play('win'); setTimeout(() => Sound.play('bark', id), 650); World.dogEmote(id, 'fx_happy');
+        Sound.play('win'); setTimeout(() => Sound.play('bark', id, 'play'), 650); World.dogEmote(id, 'fx_happy');
         btn.classList.add('gone'); Art.fill(leave, '結束'); if (!Game.isNight()) { Art.fill(again, Dogs.tossCost(s, id) ? '再玩一次（-1 小時）' : '再玩一次（免費）'); again.classList.remove('hidden'); }
       }
-      const NOTE = { throw: () => Sound.play('rustle'), bounce: () => Sound.play('plant'), grass: () => Sound.play('rustle'), catch: () => { Sound.play('heart'); }, found: () => Sound.play('bark', id), pick: () => Sound.play('pick', 3), give: () => { Sound.play('pick', 6); Sound.play('bark', id); } };
+      const NOTE = { throw: () => Sound.play('rustle'), bounce: () => Sound.play('plant'), grass: () => Sound.play('rustle'), catch: () => { Sound.play('heart'); }, found: () => Sound.play('bark', id, 'play'), pick: () => Sound.play('pick', 3), give: () => { Sound.play('pick', 6); Sound.play('bark', id, 'play'); } };
       function frame(now) {
         if (shut) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
         step(st, dt); const n = st.note; st.note = ''; if (NOTE[n]) NOTE[n](); if (st.done && !over) finish();

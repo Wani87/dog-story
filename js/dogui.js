@@ -308,12 +308,12 @@ const DogUI = (() => {
   }
 
   // 摸摸或玩完之後：信賴滿的演出優先，沒有的話偶爾被舔臉、被追著跑（用的就是這一隻狗）
-  async function playful(id, code, p) { if (await Moments.trust(id)) return; const d = Dogs.owned(Game.s, id); if (d && d.trust >= 40 && Fun.take(Game.s, code, p, 2)) { Sound.play('bark',id); await Moments.show(code, { dog: id, quiet: true, sub: DOG_BY_ID[id].name }); } }
+  async function playful(id, code, p) { if (await Moments.trust(id)) return; const d = Dogs.owned(Game.s, id); if (d && d.trust >= 40 && Fun.take(Game.s, code, p, 2)) { Sound.play('bark',id,'pet'); await Moments.show(code, { dog: id, quiet: true, sub: DOG_BY_ID[id].name }); } }
 
   // 摸摸（免費）：規則在 Dogs.pet
   function pat(id, then) {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
-    World.dogJump(id, 1.2); Sound.play('bark',id); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
+    World.dogJump(id, 1.2); Sound.play('bark',id,'pet'); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
     if (!inCare) setTimeout(() => playful(id, 'react_licked', 0.3), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }
@@ -443,7 +443,7 @@ const DogUI = (() => {
           if (own) { img.setPose('belly', 0); wrap._bt = setInterval(() => img.setPose('belly', ++f % 2), 350); }
         };
         if (img.hasPose('belly')) roll(); else img.ready.then(roll);      // 圖還在下載就先坐著，好了再翻
-        hearts(4); Sound.play('bark',sel); UI.toast('🤚 翻肚子了！好開心～');
+        hearts(4); Sound.play('bark',sel,'pet'); UI.toast('🤚 翻肚子了！好開心～');
         wrap._bellyEnd = () => { clearInterval(wrap._bt); wrap.classList.remove('belly', 'belly-art'); img.setPose(null, 0); bellyOn = false; };
       }
       function bellyDown() {
@@ -465,7 +465,7 @@ const DogUI = (() => {
         Dogs.together(s, sel);
         Game.save();
         const p = World.dogPos(sel);
-        World.dogJump(sel, 1.6); Sound.play('bark',sel);
+        World.dogJump(sel, 1.6); Sound.play('bark',sel,'pet');
         World.pop('💖', p.x, p.z, 1.6, 0.8);
         const up = Math.floor(d.trust / 10) > before;
         UI.toast(`${msg} 信賴度 +${g}` + (up ? '　✨ 能力提升了！' : ''));
