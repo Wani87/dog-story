@@ -5,7 +5,7 @@ const Bgm = (() => {
   const fallback={forest:'forest',fishing:'night',village:'village',home:'night',park:'farm',album:'night',contest:'village',sleep:'night'};
   const FILES=Object.keys(names);
   const seasons=['spring','summer','autumn','winter'];
-  const FADE=2.4, AHEAD=.6;
+  const FADE=.85, AHEAD=.6;
   const LEVEL = 0.65;                 // 合成曲的整體大小，不要蓋過音效
 
   // melody：一格是一個八分音符，- 是延長，. 是休止，| 分小節。chords 一小節一個。
@@ -88,7 +88,7 @@ const Bgm = (() => {
     let echo=0;
     if(inside){high-=2;cutoff*=.84}
     if(id==='forest'||id==='fishing')gain*=.88;
-    if(weather==='雨'){gain*=.83;cutoff*=.65;high-=3}
+    if(weather==='雨'){gain*=.96;cutoff*=.85;high-=1}
     if(weather==='多雲'){gain*=.95;high-=1}
     if(weather==='雪'){gain*=.91;high+=1;echo=.085}
     const {tone,cut,volume,wet}=mixer;
@@ -139,8 +139,8 @@ const Bgm = (() => {
     out.connect(mixer.tone);
     phrase={event,name,end,out};
     const level=mixer.bed.gain;
-    level.cancelScheduledValues(now);level.setTargetAtTime(pet ? .61:.39,now,.07);
-    level.setTargetAtTime(1,end-.3,.24);
+    level.cancelScheduledValues(now);level.setTargetAtTime(pet ? .13:.08,now,.045);
+    level.setTargetAtTime(1,end-.08,.22);
     notes.forEach((pitch,i)=>{
       if(!pitch)return;
       const last=i===notes.length-1;
@@ -214,35 +214,40 @@ const Bgm = (() => {
       .finally(()=>pending.delete(key));
     pending.set(key,task);return task;
   }
-  function fade(d,to,seconds){
+  function fade(d,to,seconds,delay=0){
     const p=d.bus.gain,now=Sound.ctx.currentTime,v=p.value;
-    p.cancelScheduledValues(now);p.setValueAtTime(v,now);p.linearRampToValueAtTime(to,now+seconds);
+    p.cancelScheduledValues(now);p.setValueAtTime(v,now);
+    if(delay)p.setValueAtTime(v,now+delay);
+    p.linearRampToValueAtTime(to,now+delay+seconds);
     d.until=to?Infinity:now+seconds;
   }
   function open(key,buf){
     const c=Sound.ctx,old=current(),now=c.currentTime;
     const fadeTime=old?Math.min(FADE,Math.max(.1,old.end-now)):.35;
+    // 未對齊調性與拍點的兩首曲子分開淡出、淡入。快速連切也要等更早的尾音。
     if(old)fade(old,0,fadeTime);
+    const waitForTail=except=>decks.reduce((wait,d)=>d===except?wait:Math.max(wait,d.until-now),0);
     // 場景在淡出結束前又切回來時，從原來的拍子接續。
     const previous=decks.find(d=>d!==old&&d.until>now&&d.group===zone&&
       (!buf?!d.src:d.src&&d.key===key&&d.end-now>FADE));
     if(previous){
-      fade(previous,1,fadeTime);
+      fade(previous,1,.42,waitForTail(previous));
       showTrack(previous);
       return;
     }
-    const d={id:want,key,group:zone,t:TRACKS[fallback[want]||want],bus:c.createGain(),step:0,first:0,next:0,end:Infinity};
+    const delay=waitForTail(null),start=now+delay;
+    const d={id:want,key,group:zone,t:TRACKS[fallback[want]||want],bus:c.createGain(),step:0,first:0,next:start,end:Infinity};
     d.bus.gain.value=0;d.bus.connect(mixer.bed);
     if(buf){
-      d.src=c.createBufferSource();d.src.buffer=buf;d.src.connect(d.bus);d.src.start();
-      d.end=now+buf.duration;
+      d.src=c.createBufferSource();d.src.buffer=buf;d.src.connect(d.bus);d.src.start(start);
+      d.end=start+buf.duration;
       if(!selected&&want==='farm')recent.set(zone,[key,...(recent.get(zone)||[]).filter(k=>k!==key)].slice(0,2));
     }else{
       d.out=lowpass(c,d.t,d.bus);
-      if(want==='title')d.end=now+12;
-      if(want==='farm'||fallback[want])d.end=now+24;
+      if(want==='title')d.end=start+12;
+      if(want==='farm'||fallback[want])d.end=start+24;
     }
-    decks.push(d);fade(d,1,fadeTime);
+    decks.push(d);fade(d,1,.42,delay);
     showTrack(d);
   }
   function showTrack(d){

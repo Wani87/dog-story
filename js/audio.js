@@ -334,11 +334,27 @@ const Sound = (() => {
     if(decoded.size>4)decoded.delete(decoded.keys().next().value);
     return task;
   }
+  // 原始風聲帶有持續的固定音高。窄帶消除，保留周圍的風聲與鳥鳴。
+  function ambientPath(c,name,src,gain){
+    let tail=src;
+    function filter(type,hz,q){
+      const f=c.createBiquadFilter();f.type=type;f.frequency.value=hz;f.Q.value=q;
+      tail.connect(f);tail=f;
+    }
+    if(name==='night'){
+      // 蟲鳴底下有 114 和 118 Hz 的拍頻，兩級高通移除低鳴。
+      filter('highpass',260,-3);filter('highpass',260,-3);
+    }else if(['spring','summer','autumn','winter','rain'].includes(name)){
+      filter('highpass',65,-3);
+      for(const hz of [320,480,640,960])filter('notch',hz,32);
+    }
+    tail.connect(gain);
+  }
   function sceneMix(season,sky,night,area,inside,fire){
     const base=['spring','summer','autumn','winter'][season];
     const wet=sky==='雨', snow=sky==='雪';
     const mix={};
-    if(wet)mix.rain=inside ? .38 : .68;
+    if(wet)mix.rain=inside ? .10 : night ? .14 : .19;
     const outside=season===3 ? (snow ? .85 : .57) : night ? .14 : [.31,.42,.54][season];
     if(!wet)mix[base]=inside ? .14 : outside*(area==='village' ? .46 : area==='forest' ? .66 : 1);
     if(inside){
@@ -385,7 +401,7 @@ const Sound = (() => {
         if(ticket!==sceneVersion || ctx!==c)return;
         const src=c.createBufferSource(),gain=c.createGain();
         gain.gain.value=0;src.buffer=buffer;src.loop=true;
-        src.connect(gain);gain.connect(ambientGain);
+        ambientPath(c,name,src,gain);gain.connect(ambientGain);
         src.onended=()=>{src.disconnect();gain.disconnect()};
         src.start(0,Math.random()*buffer.duration);
         layer={src,gain};loops.set(name,layer);
