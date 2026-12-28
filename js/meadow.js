@@ -381,7 +381,10 @@ const Meadow=(()=>{
    const r=add(box,'article','',null,'m-bond');add(r,'div',bond(d));
    const kind=World.dogActors?.[d.id]?.doing;
    add(r,'small',({toy:'想玩拔河',door:'在門口等你',shelter:'正在屋簷下歇腳',visit:'想靠近你'})[kind]||(d.trust>=40?'信任地望著你':'好奇地打量你'));
-   add(r,'button','聽聽叫聲',()=>Sound.play('bark',d.id),'meadow-link');
+   add(r,'button','聽聽叫聲',async()=>{
+     const message=await Sound.previewBark(d.id);
+     if(message)UI.toast(message);
+   },'meadow-link');
  }
  Object.assign(api,{voice,bond,routine,relationship});
  const homes=['farmer','kid','lumberjack','mayor'];
