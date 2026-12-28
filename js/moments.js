@@ -130,7 +130,11 @@ const Moments = (() => {
     const D = compose(stage, code, art, dog, o.item, false);
     Art.fill($('mm-title'), S.t); Art.fill($('mm-sub'), o.sub || ''); $('mm-ask').textContent = S.big ? (o.replay ? '點一下關閉' : S.ask || '點一下繼續') : '';
     ov.classList.remove('hidden');
-    if (!o.quiet) Sound.play(S.sad ? 'lose' : S.big ? (S.ask ? 'bite' : 'fanfare') : 'win');
+    const melody=LEGEND_FISH.includes(code)?'fish':({
+      react_contest_win:'champion',react_trust_full:'trust',react_dog_legend_hug:'legend'
+    })[code];
+    const played=melody&&Bgm.cue(melody,dog);
+    if (!played&&!o.quiet) Sound.play(S.sad ? 'lose' : S.big ? (S.ask ? 'bite' : 'fanfare') : 'win');
     return new Promise(r => {
       const born = performance.now(); let timer = null;
       const end = () => { clearTimeout(timer); close = null; ov.classList.add('hidden'); if (D) D.stop(); stage.innerHTML = ''; r(); };

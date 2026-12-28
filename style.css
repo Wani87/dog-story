@@ -1277,7 +1277,20 @@ body:has(#toast.show) .dog-visit{visibility:hidden}
  .greeting .play-dog:last-child{--approach:-24%}
 }
 @keyframes pal-hello{0%,100%{transform:none}35%,65%{transform:translateX(var(--approach))}}
-#ambient-now{grid-column:1/-1;display:block;text-align:center;font-size:13px;color:#71502d;line-height:1.5;min-height:1.5em}
+#ambient-now,#music-now{grid-column:1/-1;display:block;text-align:center;font-size:13px;color:#71502d;line-height:1.5;min-height:1.5em}
 #fn-vol .vol-row button[aria-pressed=false]{background:#e7dfd1;color:#63594c}
 #fn-vol .vol-row button{white-space:nowrap}
 @media (max-width:370px){#fn-vol .vol-row{grid-template-columns:82px minmax(0,1fr) 38px;gap:6px}}
+#record-room{grid-column:1/-1;min-width:0;background:#fff7e5;border:1px solid #e4c398;border-radius:14px;color:#654020;text-align:left;padding:0 10px}
+#record-room summary{cursor:pointer;font-weight:bold;padding:12px 0;font-size:16px}
+#record-count{float:right;color:#994a37;font-size:14px}
+#record-room .record-tools,#record-list>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+#record-room :is(button,select){min-height:44px;min-width:0;font:inherit;font-size:15px;color:inherit;border-radius:10px;border:1px solid #dfbd8d;background-color:#fffdf5;padding:6px 10px;cursor:pointer}
+#record-room select{padding-right:28px}
+#record-mode{font-size:14px;line-height:1.5;margin:8px 0;text-align:center}
+#record-list{overflow:auto;max-height:min(35vh,245px);padding-bottom:8px;font-size:15px}
+#record-list>div{margin-bottom:4px}
+#record-list button:first-child{text-align:left}
+#record-list button:last-child{width:44px;font-size:20px;color:#a33e29}
+#record-room button[aria-pressed=true]{background:#ffdd95;border-color:#af6929;font-weight:bold}
+#record-list [data-track][aria-pressed=true]::before{content:'♫ '}

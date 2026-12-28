@@ -361,6 +361,7 @@ const Meadow=(()=>{
  }
  function archive(){
    const d=sheet('牧場日記 · 最近 60 天'),pages=data(Game.s).pages;
+   d.classList.add('diary');
    showPages(d,pages);
  }
  function showPages(d,pages){

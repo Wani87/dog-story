@@ -1,9 +1,11 @@
-// 背景音樂：五首曲子都用 Web Audio API 即時合成。聲音的總開關、音量、解鎖與切出分頁暫停在 js/audio.js，這裡只管播哪一首。
-// 換成真正的音檔：把 mp3 放進 assets/audio/bgm/，再把曲目代號加進下面的 FILES，例如 ['farm', 'night']。讀不到就自動播合成版。
-// 直接雙擊開啟的 html 讀不到音檔（瀏覽器的限制），一定是合成版。每首建議 90 秒以內，解碼後很占記憶體。
+// 原創樂曲按需載入。載入失敗時依場景選用合成配樂。
 const Bgm = (() => {
-  const DIR = 'assets/audio/bgm/', FILES = [];
-  const FADE = 0.8, AHEAD = 0.6;      // 換曲淡出淡入的秒數；提前排好幾秒的音符
+  const names={"title":"故事從這裡開始","spring1":"花籬初晴","spring2":"小徑上的露珠","spring3":"蒲公英的約定","summer1":"追風的草帽","summer2":"樹蔭下的午睡","summer3":"汽水與浪花","autumn1":"金色收穫","autumn2":"落葉郵差","autumn3":"晚霞裡的麥田","winter1":"初雪的腳印","winter2":"窗邊的燈","winter3":"雪夜星光"};
+  Object.assign(names,{"forest":"樹葉間的小秘密","fishing":"溪水慢慢流","village":"街角的小市集","home":"回家的燈光","park":"追著風跑","album":"我們一起走過的日子","contest":"向著冠軍前進","sleep":"晚安，我的小夥伴"});
+  const fallback={forest:'forest',fishing:'night',village:'village',home:'night',park:'farm',album:'night',contest:'village',sleep:'night'};
+  const FILES=Object.keys(names);
+  const seasons=['spring','summer','autumn','winter'];
+  const FADE=2.4, AHEAD=.6;
   const LEVEL = 0.65;                 // 合成曲的整體大小，不要蓋過音效
 
   // melody：一格是一個八分音符，- 是延長，. 是休止，| 分小節。chords 一小節一個。
@@ -56,21 +58,197 @@ const Bgm = (() => {
   }
   function lowpass(c, t, to) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = t.cut; f.Q.value = 0.3; f.connect(to); return f; }
 
-  // ---------- 播放與換曲 ----------
-  // 一個 deck 是一首正在響的曲子；換曲時舊的還會繼續彈 0.8 秒，和新的交疊
-  let decks = [], want = 'title';
-  const current = () => decks.find(d => d.until === Infinity);
-  function fade(d, to) { const p = d.bus.gain, now = Sound.ctx.currentTime, v = p.value; p.cancelScheduledValues(now); p.setValueAtTime(v, now); p.linearRampToValueAtTime(to, now + FADE); d.until = to ? Infinity : now + FADE; }
-  function open(id, buf, step = 0) {
-    const c = Sound.ctx, cur = current(); if (cur && cur.id === id) return;      // 同一首不重播
-    if (cur) fade(cur, 0);
-    let d = decks.find(x => x.id === id);      // 剛淡出又換回來：直接接回去
-    if (!d) {
-      d = { id, t: TRACKS[id], bus: c.createGain(), step, first: step, next: 0 }; d.bus.gain.value = 0; d.bus.connect(Sound.bgmOut);
-      if (buf) { d.src = c.createBufferSource(); d.src.buffer = buf; d.src.loop = true; d.src.connect(d.bus); d.src.start(); } else d.out = lowpass(c, d.t, d.bus);
-      decks.push(d);
+  // 每季獨立洗牌。換場景再回來也避開本季最近兩首。
+  const recent=new Map(), cache=new Map(),pending=new Map();
+  let decks=[],want='title',zone='title',request=null,introDone=null,enabled=false;
+  const current=()=>decks.find(d=>d.until===Infinity);
+  // 全部曲目共用一條音樂匯流排，環境音和犬聲不經過這些濾波器。
+  let mixer,mood;
+  function buildMixer(c){
+    const tone=c.createBiquadFilter(),cut=c.createBiquadFilter(),volume=c.createGain();
+    tone.type='highshelf';tone.frequency.value=2800;
+    cut.type='lowpass';cut.Q.value=-3;
+    tone.connect(cut);cut.connect(volume);volume.connect(Sound.bgmOut);
+    const delay=c.createDelay(.3),wet=c.createGain();
+    delay.delayTime.value=.19;wet.gain.value=0;
+    cut.connect(delay);delay.connect(wet);wet.connect(volume);
+    const bed=c.createGain();bed.connect(tone);
+    mixer={tone,cut,volume,wet,bed};mood=null;phrase=null;nextPet=0;
+  }
+  function updateMix(id){
+    if(!Game.s||!mixer)return;
+    const h=Game.s.hour,neutral=['title','album','contest'].includes(id);
+    const phase=neutral?'':id==='sleep'||Game.isNight()?'夜晚':h<9?'清晨':h<16?'白天':'黃昏';
+    const inside=id==='home'||id==='sleep';
+    const weather=neutral||inside?'':Meadow.weather(Game.s);
+    if(mood?.id===id&&mood.phase===phase&&mood.weather===weather)return;
+    let [gain,cutoff,high]=({
+      清晨:[.86,11500,-1.5],白天:[1,18000,0],黃昏:[.88,9500,-2.5],夜晚:[.76,7500,-3]
+    })[phase]||[1,20000,0];
+    let echo=0;
+    if(inside){high-=2;cutoff*=.84}
+    if(id==='forest'||id==='fishing')gain*=.88;
+    if(weather==='雨'){gain*=.83;cutoff*=.65;high-=3}
+    if(weather==='多雲'){gain*=.95;high-=1}
+    if(weather==='雪'){gain*=.91;high+=1;echo=.085}
+    const {tone,cut,volume,wet}=mixer;
+    for(const [param,value] of [[tone.gain,high],[cut.frequency,cutoff],[volume.gain,gain],[wet.gain,echo]]){
+      if(!mood)param.value=value;
+      else param.setTargetAtTime(value,Sound.ctx.currentTime,.72);
     }
-    fade(d, 1); tick();
+    mood={id,phase,weather,gain,cutoff,high,echo};
+    if(current())showTrack(current());
+  }
+  // 八種生活個性。休止符用 0，速度與音程一起描述動作。
+  const signatures={
+    小饞嘴:[.15,64,64,0,67,62],愛睏鬼:[.32,69,67,0,62],
+    小守衛:[.21,60,67,0,67,64],拔河高手:[.16,62,69,62,0,69],
+    探險家:[.17,64,67,69,0,74],慢熟派:[.28,62,0,64,67],
+    開心果:[.14,67,72,76,72,79],小跟班:[.24,69,67,64,67]
+  };
+  const endings={
+    welcome:[67,72,76],trust:[72,76,79,0,76,72],champion:[67,72,0,76,79,84],
+    legend:[69,72,76,0,81,79,76],fish:[62,69,74,76,0,81,74]
+  };
+  let phrase=null,nextPet=0;
+  function stopPhrase(){
+    if(!phrase)return;
+    phrase.out.disconnect();phrase=null;
+    const p=mixer.bed.gain,t=Sound.ctx.currentTime;
+    p.cancelScheduledValues(t);p.setTargetAtTime(1,t,.08);
+  }
+  function cue(event,id){
+    const c=Sound.ctx,pet=event==='pet';
+    if(!mixer||!Sound.prefs.music||c?.state!=='running'||!Game.s)return false;
+    const now=c.currentTime,d=id&&Dogs.owned(Game.s,id);
+    if(pet&&(!d||now<nextPet||phrase&&phrase.end>now))return false;
+    if(!pet&&!Object.hasOwn(endings,event))return false;
+    const name=d?DogLife.habit(d).name:'';
+    const [pace,...theme]=signatures[name]||[.2];
+    const beat=pet?pace:event==='champion' ? .16:.22;
+    const notes=pet?theme.concat(d.trust>=80?[0,72]:[]):
+      theme.length?[...theme.slice(0,3),0,...endings[event]]:endings[event];
+    if(pet)nextPet=now+8;
+    // 重要事件可接替摸摸小節。短旋律也通過天氣濾波與音樂音量。
+    if(phrase){
+      const old=phrase.out;
+      old.gain.setTargetAtTime(0,now,.025);
+      setTimeout(()=>old.disconnect(),180);
+    }
+    const out=c.createGain(),start=now+(pet ? .26:.1),end=start+beat*notes.length+.45;
+    out.connect(mixer.tone);
+    phrase={event,name,end,out};
+    const level=mixer.bed.gain;
+    level.cancelScheduledValues(now);level.setTargetAtTime(pet ? .61:.39,now,.07);
+    level.setTargetAtTime(1,end-.3,.24);
+    notes.forEach((pitch,i)=>{
+      if(!pitch)return;
+      const last=i===notes.length-1;
+      note(out,hz(pitch),start+i*beat,last ? .55:beat*.94,pet ? .29:.35,
+        {shine:pet ? .08:.16,ring:last ? .32:.15,attack:.022});
+      if(last&&!pet)note(out,hz(pitch-12),start+i*beat,.68,.17);
+    });
+    return true;
+  }
+  Sound.onMusicOff(stopPhrase);
+  // 手選只在本次遊戲有效。保留目前場景，隨時可恢復自動配樂。
+  let selected='';
+  function selectTrack(key){
+    if(key&&!FILES.includes(key))return;
+    selected=key;
+    if(want==='title'&&introDone)finishTitle();
+    else play(want);
+    document.dispatchEvent(new Event('music-selection'));
+  }
+  function choices(group){
+    if(selected)return [selected];
+    if(names[group])return [group];
+    const last=recent.get(group)||[];
+    const options=FILES.filter(k=>k.startsWith(group)&&!last.includes(k));
+    for(let i=options.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [options[i],options[j]]=[options[j],options[i]];
+    }
+    // 僅在其餘曲目都失敗時，才回頭播放最近聽過的曲子。
+    return options.concat([...last].reverse());
+  }
+  async function prepare(token){
+    for(const key of choices(zone)){
+      const buf=await load(key);
+      if(request!==token)return;
+      if(buf){token.key=key;token.buf=buf;break}
+    }
+    if(selected&&!token.buf){
+      const failed=selected;
+      selectTrack('');
+      UI.toast('無法播放「'+names[failed]+'」，已恢復自動配樂');
+      return;
+    }
+    token.done=true;tick();
+  }
+  function load(key){
+    if(cache.has(key))return Promise.resolve(cache.get(key));
+    if(pending.has(key))return pending.get(key);
+    const bank=window.FarmMusic??={};
+    const task=new Promise((ok,no)=>{
+      if(bank[key])return ok(bank[key]);
+      const tag=document.createElement('script');
+      const timer=setTimeout(()=>finish(false),12000);
+      function finish(success){
+        clearTimeout(timer);tag.onload=tag.onerror=null;tag.remove();
+        if(success&&bank[key])ok(bank[key]);else no(Error('音樂載入失敗'));
+      }
+      tag.src='js/music/'+key+'.js';
+      tag.onload=()=>finish(true);tag.onerror=()=>finish(false);document.head.append(tag);
+    }).then(raw=>{
+      const bytes=Uint8Array.from(atob(raw),ch=>ch.charCodeAt(0));
+      const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+      const decoder=new OC(2,1,32000);
+      return new Promise((ok,no)=>decoder.decodeAudioData(bytes.buffer,ok,no));
+    }).then(buf=>{
+      if(buf.duration<5)throw Error('音樂長度異常');
+      cache.set(key,buf);
+      if(cache.size>2)cache.delete(cache.keys().next().value);
+      return buf;
+    }).catch(e=>{delete bank[key];console.warn('配樂載入失敗',key,e.message);return null})
+      .finally(()=>pending.delete(key));
+    pending.set(key,task);return task;
+  }
+  function fade(d,to,seconds){
+    const p=d.bus.gain,now=Sound.ctx.currentTime,v=p.value;
+    p.cancelScheduledValues(now);p.setValueAtTime(v,now);p.linearRampToValueAtTime(to,now+seconds);
+    d.until=to?Infinity:now+seconds;
+  }
+  function open(key,buf){
+    const c=Sound.ctx,old=current(),now=c.currentTime;
+    const fadeTime=old?Math.min(FADE,Math.max(.1,old.end-now)):.35;
+    if(old)fade(old,0,fadeTime);
+    // 場景在淡出結束前又切回來時，從原來的拍子接續。
+    const previous=decks.find(d=>d!==old&&d.until>now&&d.group===zone&&
+      (!buf?!d.src:d.src&&d.key===key&&d.end-now>FADE));
+    if(previous){
+      fade(previous,1,fadeTime);
+      showTrack(previous);
+      return;
+    }
+    const d={id:want,key,group:zone,t:TRACKS[fallback[want]||want],bus:c.createGain(),step:0,first:0,next:0,end:Infinity};
+    d.bus.gain.value=0;d.bus.connect(mixer.bed);
+    if(buf){
+      d.src=c.createBufferSource();d.src.buffer=buf;d.src.connect(d.bus);d.src.start();
+      d.end=now+buf.duration;
+      if(!selected&&want==='farm')recent.set(zone,[key,...(recent.get(zone)||[]).filter(k=>k!==key)].slice(0,2));
+    }else{
+      d.out=lowpass(c,d.t,d.bus);
+      if(want==='title')d.end=now+12;
+      if(want==='farm'||fallback[want])d.end=now+24;
+    }
+    decks.push(d);fade(d,1,fadeTime);
+    showTrack(d);
+  }
+  function showTrack(d){
+    const label=document.getElementById('music-now');
+    const detail=[mood?.phase,mood?.weather].filter(Boolean).join(" · ");
+    if(label)label.textContent='正在播放 · '+(d.src?names[d.key]:({farm:'莊園',forest:'森林',village:'村莊',night:'夜晚',title:'序曲'})[fallback[d.id]||d.id])+(detail?' ｜ '+detail:'');
   }
   function fill(d, now) {
     const e = 30 / d.t.bpm;
@@ -79,33 +257,80 @@ const Bgm = (() => {
     while (d.next < now) { d.next += e; d.step++; }      // 遊戲卡住太久：跳過漏掉的音，拍子不亂
     while (d.next < Math.min(now + AHEAD, d.until)) { playStep(d.t, d.out, d.step, d.next); d.step++; d.next += e; }
   }
-  function tick() {
-    const c = Sound.ctx; if (!c || c.state !== 'running') return; const now = c.currentTime;
-    decks = decks.filter(d => { if (d.until > now) return true; if (d.src) d.src.stop(); d.bus.disconnect(); return false; });
-    decks.forEach(d => { if (!d.src) fill(d, now); });
+  function tick(){
+    const c=Sound.ctx;if(!c||c.state!=='running')return;
+    const now=c.currentTime;
+    if(phrase&&now>phrase.end+.85)stopPhrase();
+    decks=decks.filter(d=>{
+      if(d.until>now)return true;
+      if(d.src){d.src.stop();d.src.disconnect()}
+      d.bus.disconnect();return false;
+    });
+    if(!Sound.prefs.music){
+      const label=document.getElementById('music-now');
+      if(label&&label.textContent!=='音樂已關閉')label.textContent='音樂已關閉';
+      if(enabled){
+        enabled=false;request=null;mood=null;
+        decks.forEach(d=>fade(d,0,.15));
+        if(want==='title')finishTitle();
+      }
+      return;
+    }
+    if(document.getElementById('start-overlay')?.classList.contains('hidden')===false)return;
+    enabled=true;
+    const cur=current();
+    if(!selected&&cur?.group===zone&&want==='title'&&now>=cur.end-FADE){finishTitle();return}
+    const change=!cur||cur.group!==zone;
+    if(change||request||now>=cur.end-6){
+      if(!selected&&want==='night'){if(change)open(want,null)}
+      else{
+        if(!request){
+          request={key:want,at:now};
+          prepare(request);
+        }
+        if(change||request.backup||now>=cur.end-FADE){
+          if(request.done){
+            const {buf,key,backup}=request;request=null;
+            if(buf||!backup)open(key,buf);
+          }else if(!request.backup&&((change&&now-request.at>1.5)||(cur&&now>=cur.end-.2))){
+            request.backup=true;
+            open(want,null);
+          }
+        }
+      }
+    }
+    updateMix(selected?want:current()?.id||want);
+    decks.forEach(d=>{if(!d.src)fill(d,now)});
   }
-
-  // ---------- 外部音檔（選用） ----------
-  const bad = new Set(), cache = new Map();      // 讀不到的不再重試；解碼後的音檔只留最近兩首
-  async function load(id) {
-    if (cache.has(id)) return cache.get(id);
-    try { const buf = await Sound.decode(DIR + id + '.mp3'); cache.set(id, buf); if (cache.size > 2) cache.delete(cache.keys().next().value); return buf; }
-    catch (e) { bad.add(id); console.warn('背景音樂讀不到，改用合成版：', id, e && e.message); return null; }
+  function finishTitle(){
+    const cb=introDone;introDone=null;
+    if(cb)cb();else play('farm');
   }
-  async function go(step = 0) {
-    const id = want, c = Sound.ctx; if (!c) return;      // 還沒解鎖：等 Sound 建好再播
-    const cur = current(); if (cur && cur.id === id) return;
-    if (!FILES.includes(id) || bad.has(id)) { open(id, null, step); return; }
-    const buf = await Promise.race([load(id), new Promise(r => setTimeout(r, 1500, null))]);      // 舊曲繼續播，最多等 1.5 秒；下載太慢這次先播合成版
-    if (want === id && Sound.ctx === c) open(id, buf, step);
+  function startTitle(done){
+    introDone=done;
+    if(!Sound.prefs.music){finishTitle();return}
+    play('title');
   }
-  function play(id) { if (!TRACKS[id]) id = 'farm'; if (id === want) return; want = id; go(); }
-
-  setInterval(tick, 150);
-  Sound.onBuild(() => { const d = current(); decks = []; go(d && d.id === want ? d.step : 0); });      // 聲音被系統中斷而重建時，接著原來的地方彈
-
-  return { play, TRACKS, FILES,
-    get now() { const d = current(); return d ? { id: d.id, file: !!d.src, step: d.step } : null; },
+  function play(id){
+    if(!TRACKS[id]&&!fallback[id])id='farm';
+    const group=selected?'pick:'+selected:id==='farm'?seasons[Game.seasonIndex()]:id;
+    if(group===zone){want=id;return}
+    if(id!=='title')introDone=null;
+    const returning=id==='farm'&&['park','album','home'].includes(want);
+    want=id;zone=group;request=null;
+    if(returning&&Sound.prefs.music&&Sound.ctx?.state==='running'&&current()?.group!==zone){
+      const now=Sound.ctx.currentTime;
+      const back=decks.find(d=>d.group===zone&&d.src&&d.until>now&&d.end-now>FADE);
+      if(back)open(back.key,back.src.buffer);
+    }
+    tick();
+  }
+  setInterval(tick,150);
+  Sound.onBuild(()=>{buildMixer(Sound.ctx);decks=[];request=null;tick()});
+  return {play,startTitle,TRACKS,FILES,cue,selectTrack,names,get selected(){return selected},
+    get melody(){return phrase&&{event:phrase.event,name:phrase.name,level:mixer.bed.gain.value}},
+    get mix(){return mood&&{...mood,actual:mixer.volume.gain.value}},
+    get now(){const d=current();return d?{id:d.id,key:d.key,file:!!d.src,step:d.step}:null},
     get want() { return want; }, get levels() { return decks.map(d => [d.id, d.bus.gain.value]); },
     // 測試用：不出聲，直接算出一段音樂
     render(id, sec) { const c = new OfflineAudioContext(1, 44100 * sec, 44100), t = TRACKS[id], out = lowpass(c, t, c.destination), e = 30 / t.bpm; for (let i = 0; i * e < sec; i++) playStep(t, out, i, i * e); return c.startRendering(); } };

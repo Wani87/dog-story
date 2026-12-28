@@ -317,7 +317,7 @@ const DogUI = (() => {
   // 摸摸（免費）：規則在 Dogs.pet
   function pat(id, then) {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
-    World.dogJump(id, 1.2); Sound.play('bark',id,'pet'); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
+    World.dogJump(id, 1.2); Sound.play('bark',id,'pet'); Bgm.cue('pet',id); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
     Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
     if (!inCare) setTimeout(() => playful(id, 'react_licked', 0.3), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }

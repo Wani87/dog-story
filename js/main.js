@@ -17,14 +17,85 @@
   const goTo = (spot, allow) => navigate(World.heroGoTo,spot,allow);
   const goToPos = (pos, allow) => navigate(World.heroGoToPos,pos,allow);
   const syncWild = () => { if (World.syncWild(Game.s.wild, Game.s.hunt && Game.s.hunt.spot)) Game.save(); };      // 挖掘點、山產
-  // 現在該播哪首背景音樂（曲子在 js/audioManager.js）。標題曲在進遊戲後再播 12 秒（剛好 8 小節），換地圖就提早結束
-  let titleEnd = 0, fishEnd = 0, contestOn = false;
+  // 標題曲跟隨音訊時鐘，切到背景會暫停，離開莊園則提早結束。
+  function setupRecordRoom(){
+    const el=id=>document.getElementById('record-'+id);
+    const filter=el('filter'),list=el('list'),auto=el('auto'),store='farm_music_stars_v1';
+    const stars=new Set();
+    try{
+      const saved=JSON.parse(localStorage.getItem(store));
+      if(Array.isArray(saved))for(const key of saved)if(Bgm.FILES.includes(key))stars.add(key);
+    }catch{}
+    const groups={title:'序曲',spring:'春',summer:'夏',autumn:'秋',winter:'冬',scene:'場景'};
+    function status(){
+      const key=Bgm.selected;
+      el('count').textContent='♥ '+stars.size+' / '+Bgm.FILES.length;
+      auto.setAttribute('aria-pressed',String(!key));
+      const mode=key?'單曲循環 · '+Bgm.names[key]:'隨季節和場景自動換曲';
+      el('mode').textContent=Sound.prefs.music?mode:'音樂已關閉，開啟後播放 · '+mode;
+      for(const b of list.querySelectorAll('[data-track]'))b.setAttribute('aria-pressed',String(b.dataset.track===key));
+    }
+    function render(){
+      list.replaceChildren();
+      for(const key of Bgm.FILES){
+        const group=Object.keys(groups).find(g=>key.startsWith(g))||'scene';
+        if(filter.value==='star'?!stars.has(key):filter.value&&filter.value!==group)continue;
+        const row=document.createElement('div'),play=document.createElement('button'),star=document.createElement('button');
+        play.dataset.track=key;
+        play.textContent=groups[group]+' · '+Bgm.names[key];
+        play.onclick=()=>Bgm.selectTrack(key);
+        const mark=()=>{
+          star.textContent=stars.has(key)?'♥':'♡';
+          star.setAttribute('aria-label','收藏 '+Bgm.names[key]);
+          star.setAttribute('aria-pressed',String(stars.has(key)));
+        };
+        mark();
+        star.onclick=()=>{
+          if(stars.has(key))stars.delete(key);else stars.add(key);
+          try{localStorage.setItem(store,JSON.stringify([...stars]))}catch{UI.toast('目前無法儲存收藏，下次開啟會重設')}
+          if(filter.value==='star'){
+            const next=(row.nextElementSibling||row.previousElementSibling)?.lastElementChild;
+            row.remove();(next||filter).focus();
+            if(!list.childElementCount)render();
+          }else mark();
+          status();
+        };
+        row.append(play,star);list.append(row);
+      }
+      if(!list.childElementCount)list.textContent='在曲名旁點 ♡，把喜歡的歌收進來。';
+      status();
+    }
+    filter.onchange=()=>{render();list.scrollTop=0};
+    auto.onclick=()=>Bgm.selectTrack('');
+    document.addEventListener('music-selection',status);
+    document.getElementById('btn-music').addEventListener('click',status);
+    document.getElementById('vol-music').addEventListener('input',status);
+    el('room').addEventListener('toggle',()=>{if(el('room').open)render()});
+    status();
+  }
+  let intro = false, fishEnd = 0, contestOn = false, sleeping=false, overlayMusic='';
+  function visibleMusic(){
+    const dialog=document.getElementById('meadow');
+    if(dialog?.open&&dialog.classList.contains('park'))return 'park';
+    if(dialog?.open&&dialog.classList.contains('diary'))return 'album';
+    const panel=document.getElementById('panel');
+    if(!panel.classList.contains('hidden')&&panel.querySelector('.yearbook'))return 'album';
+    return HomeUI.isOpen?'home':'';
+  }
   const paintBgm = () => {
     Sound.refreshAmbience();
-    const title = !document.getElementById('start-overlay').classList.contains('hidden') || Date.now() < titleEnd;
-    Bgm.play(title ? 'title' : contestOn || World.area === 'village' ? 'village' : Game.isNight() || (World.area === 'forest' && Date.now() < fishEnd) ? 'night' : World.area === 'forest' ? 'forest' : 'farm');
+    overlayMusic=visibleMusic();
+    if(!document.getElementById('start-overlay').classList.contains('hidden'))return;
+    const special=sleeping?'sleep':contestOn?'contest':overlayMusic;
+    if(special)intro=false;
+    if(special||intro)return Bgm.play(special||'title');
+    if(World.area==='village')return Bgm.play('village');
+    if(World.area==='forest'&&Date.now()<fishEnd)return Bgm.play('fishing');
+    Bgm.play(World.area==='forest'?'forest':Game.isNight()?'night':'farm');
   };
-  const setArea = a => { if(a==='forest'||a==='village')Game.s.flags['seen_'+a]=true; UI.setArea(a); syncWild(); titleEnd = 0; paintBgm(); UI.refresh(Game.s); };
+  // 小屋及各種選單有多個入口，關閉後以當前地圖與時間恢復音樂。
+  setInterval(()=>{if(Game.s&&visibleMusic()!==overlayMusic)paintBgm()},150);
+  const setArea = a => { if(a!=='forest')fishEnd=0; if(a==='forest'||a==='village')Game.s.flags['seen_'+a]=true; UI.setArea(a); syncWild(); intro = false; paintBgm(); UI.refresh(Game.s); };
   // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
   // 四季演出：這個時機抽到就播。since＝行動開始前播過幾段，中間已經有別的演出就讓位
   const SEASON_SUB = { react_spring_flower: '花瓣飄到手心裡了', react_spring_sneeze: '春天什麼都好，就是花粉太多', react_summer_melon: '休息一下，吃片西瓜', react_summer_splash: '溪水好涼！', react_autumn_harvest: '抱起來剛剛好', react_autumn_leaves: '落葉堆比想像中還深', react_winter_warm: '外面好冷，喝完再睡', react_winter_snow: '有沒有人可以拉我一把…' };
@@ -63,6 +134,15 @@
 
   // 每個行動：precheck() 回傳錯誤訊息字串（或 null）表示能不能做；run() 是演出＋結果，回傳 true 表示消耗 1 小時
   async function cast(secret = false) {
+    fishEnd=Infinity;paintBgm();
+    try{return await fishRound(secret)}
+    finally{
+      // 普通釣魚和秘境釣魚都從拋竿開始計算，留六秒方便連續拋竿。
+      fishEnd=Date.now()+6000;
+      setTimeout(paintBgm,6050);
+    }
+  }
+  async function fishRound(secret){
     const skill = secret ? null : WorkSkill.pick(Game.s,'fish');
     const bonus = Game.bonuses();
     const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
@@ -175,7 +255,6 @@
       async run() {
         if (await travelTo('forest') === false) return false;
         if (!await goTo('stream')) return false;
-        fishEnd = Infinity; paintBgm();
         await cast();
         return true;
       }
@@ -211,7 +290,6 @@
     Busy.set(true);
     let spent = false, met = false, since = Moments.shown; encounterMult = 1;
     try { spent = await a.run(arg); } catch (e) { console.error(e); }
-    if (key === 'fish') { fishEnd = Date.now() + 6000; setTimeout(paintBgm, 6050); }      // 晚一點才換回森林的音樂，連續釣魚時不會一直切換
     World.setHeroPose(null);
     sync();
     if (spent) {
@@ -251,8 +329,9 @@
     Game.s.flags.pendingDog = { id: def.id, extras }; Game.save();      // 登場畫面中途關掉也不會弄丟
     if (def.legend) await Moments.show('react_dog_legend_meet', { dog: def.id }); else Sound.play('bark',def.id);
     await DogUI.encounter(def, extras);
-    if (!def.legend) Sound.play('fanfare');
+
     Dogs.addDog(Game.s, def.id, extras); delete Game.s.flags.pendingDog;
+    if (!def.legend && !Bgm.cue('welcome',def.id)) Sound.play('fanfare');
     Game.save();
     if (def.legend) await Moments.show('react_dog_legend_hug', { dog: def.id, sub: def.name });
     World.syncDogs(Game.s);
@@ -298,7 +377,8 @@
   async function stageAction() {
     if (Busy.is()) return;
     Busy.set(true);
-    try { await ContestUI.stage(); } finally { Busy.set(false); }      // 舞台：參賽或免費練習
+    contestOn=true;paintBgm();
+    try { await ContestUI.stage(); } finally { contestOn=false;paintBgm();Busy.set(false); }
     if (Game.s.hour >= CONFIG.DAY_END) { await goToSleep(); }
   }
   async function backAction() {
@@ -720,9 +800,10 @@
     if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
     else if (Game.isNight()) await seasonal('night');
+    sleeping=!Game.s.flags.eveningOff;paintBgm();
     await Meadow.night(Game.s);
     await UI.fade(500, 500, 700, () => {
-      Game.sleep();
+      sleeping=false;Game.sleep();
       // 先保存晨報，避免在換季公告或小狗演出期間離開而遺失。
       brief=prepareMorning();
       World.teleportHeroHome();
@@ -993,6 +1074,7 @@
       paint();
     }
 
+    setupRecordRoom();
     // 所有按鈕共用的點擊音
     document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('button:disabled')) Sound.play('click'); }, true);
     document.getElementById('btn-inv').addEventListener('click', () => { if (!Busy.is()) BagUI.open(); });
@@ -1077,7 +1159,8 @@
     }, 1200);
     // 開始畫面：點一下才開始（取得鍵盤焦點並解鎖音訊）
     const startEl = document.getElementById('start-overlay');
-    const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); Sound.refreshAmbience(); titleEnd = Date.now() + 12000; setTimeout(paintBgm, 12050); window.focus();
+    const go = () => { if (startEl.classList.contains('hidden')) return; startEl.classList.add('hidden'); Sound.ensure(); Sound.refreshAmbience();
+      intro=true;Bgm.startTitle(()=>{intro=false;paintBgm()});window.focus();
       if (Game.s.flags.soldGame) { UI.toast(`野味不再收購了，背包裡的已經幫你換成 🪙${Game.s.flags.soldGame}`, 6000); delete Game.s.flags.soldGame; Game.save(); }
       if (!Game.storageOK) UI.toast('這個環境無法自動存檔，請用' + Meadow.path('save') + ' 複製存檔碼備份', 5000); };
     startEl.addEventListener('click', go);
@@ -1123,8 +1206,9 @@
         try {
           const extras = Dogs.rollExtras();
           if (def.legend) await Moments.show('react_dog_legend_meet', { dog: id }); else Sound.play('bark',id);
-          await DogUI.encounter(def, extras); Sound.play('fanfare');
+          await DogUI.encounter(def, extras);
           Dogs.addDog(Game.s, id, extras); Game.save(); World.syncDogs(Game.s); UI.refresh(Game.s);
+          if (!def.legend && !Bgm.cue('welcome',id)) Sound.play('fanfare');
           if (def.legend) await Moments.show('react_dog_legend_hug', { dog: id, sub: def.name });
         } finally { Busy.set(false); }
       },

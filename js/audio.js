@@ -259,8 +259,10 @@ const Sound = (() => {
   }
 
   // ---------- 開關與音量 ----------
+  const musicOff=[];
   function setMusic(on) {
     prefs.music = on; savePrefs();
+    if(!on)musicOff.forEach(fn=>fn());
     if (ctx) bgmGain.gain.setTargetAtTime(bgmLevel(), ctx.currentTime, 0.1);
   }
   function setSfx(on) {
@@ -343,8 +345,8 @@ const Sound = (() => {
       if(fire)mix.fire=.73;
       return mix;
     }
-    if(night && season<3)mix.night=wet ? .13 : .34;
-    if(!night && !wet && (season===0 || (area==='forest' && season!==3)))mix.birds=season===0 ? .32 : .19;
+    if(season<3 && (night||Game.s.hour>=16))mix.night=(wet ? .13 : .34)*(night ? 1 : .35);
+    if(!night && !wet && (season===0 || (area==='forest' && season!==3)))mix.birds=(season===0 ? .32 : .19)*(Game.s.hour<9 ? 1.22 : Game.s.hour>=16 ? .48 : 1);
     if(area==='forest')mix.stream=wet ? .33 : .56;
     if(area==='village' && !night)mix.village=wet ? .18 : .48;
     return mix;
@@ -412,7 +414,7 @@ const Sound = (() => {
     return new Promise((ok, no) => { const p = new OC(1, 1, 44100).decodeAudioData(data, ok, no); if (p) p.catch(no); });
   }
 
-  return { play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, setDog, setDogVol, setAmbient, setAmbientVol, refreshAmbience, ensure,
+  return { onMusicOff(fn){musicOff.push(fn)}, play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, setDog, setDogVol, setAmbient, setAmbientVol, refreshAmbience, ensure,
     get prefs() { return prefs; },
     get ctx() { return ctx; }, get bgmOut() { return bgmGain; },
     // 選用：載入外部音檔取代合成音效。成功回傳 true；檔案不存在、格式不對時回傳 false 並沿用合成音，不會丟出錯誤

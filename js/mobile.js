@@ -26,7 +26,7 @@ const Mobile = (() => {
     let from = null; $('fn-sheet').addEventListener('pointerdown', e => { from = e.target; }, true);      // 從音量拉桿拖到外面放開，不算點外面
     $('fn-sheet').addEventListener('click', e => {      // 先收起選單再執行按鈕；點選單外面也會收起
       const b = e.target.closest('button');
-      if ((e.target === $('fn-sheet') && from === e.target) || (b && !b.disabled && !KEEP.includes(b.id))) close();
+      if ((e.target === $('fn-sheet') && from === e.target) || (b && !b.disabled && !KEEP.includes(b.id) && !b.closest('#record-room'))) close();
     }, true);
     window.addEventListener('keydown', e => {
       if (document.querySelector('#meadow[open]') || e.repeat || e.defaultPrevented || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;

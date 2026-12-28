@@ -115,7 +115,7 @@ const DogPark=(()=>{
         dog.parkDay??=[s.year,s.month,s.day];
       }
       Game.record(kind,1);Game.save();
-      Sound.play('bark',runner.id,'play');
+      Sound.play('bark',runner.id,'play'); Bgm.cue('pet',runner.id);
       note.textContent=name(runner.id)+(hunt?'找到藏起來的球了！':'把球帶回來了！')+
         (Sound.prefs.dog?'':'（犬聲已關閉）');
       if(gained&&Pals.isPal(s,a,b))peer.selectedOptions[0].textContent=name(b)+' · 熟伴';
