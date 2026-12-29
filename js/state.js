@@ -91,8 +91,8 @@ const Game = (() => {
     try {
       const target = state;
       const oldLog=typeof Meadow!=='undefined'?{...Meadow.ledger(state)}:null;
-      const revert=apply(state);if(!revert)return 'fail';
       const oldBoard=target.dogBoard;
+      const revert=apply(state);if(!revert)return 'fail';
       undo=()=>{revert();if(oldLog)target.meadow.log=oldLog;if(oldBoard)target.dogBoard=oldBoard;else delete target.dogBoard};
       if(oldLog)Meadow.settle(state);
       if(typeof DogBoard!=='undefined')DogBoard.sync(state);

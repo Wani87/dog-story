@@ -82,6 +82,40 @@ const DogBoard = (() => {
     });
     s.dogBoard=b;
   }
+  // 玩家留言獨立保存，不占小狗的兩個每日發文位置。
+  const limit=120;
+  function clean(text){
+    return typeof text==='string'?text.replace(/[\u0000-\u001f\u007f]/g,' ').trim():'';
+  }
+  function answer(text,id){
+    const choices=[
+      [/難過|傷心|好累|辛苦|想哭|不開心|孤單|不舒服/,['我的肩膀有點矮，靠在我身上也可以喔。','我把球放下了。今天就靜靜陪著你。']],
+      [/晚安|睡覺|好夢/,['晚安！夢裡見，記得帶上我的球。','我幫你暖好被子了，快來。']],
+      [/早安|早上好/,['早安！我的尾巴比我還早醒。','早呀，今天第一個抱抱可以給我嗎？']],
+      [/散步|出門|玩球|一起玩/,['我已經在門口了！這次換我帶路好嗎？','我把最喜歡的球也帶上！']],
+      [/吃|餓|點心|零食|餅乾/,['你剛剛是不是說到吃的？我的耳朵自己豎起來了！','我已經坐好了，還會握手喔。']],
+      [/愛|喜歡|想你|可愛|抱抱|摸摸/,['我也最喜歡你了！搖尾巴搖到屁股都在晃。','讓我靠近一點，這樣你就摸得到我的頭了。']],
+      [/謝謝|好棒|真棒|乖/,['我把這句話記在心裡了。明天還想再聽一次！','被你誇獎的時候，尾巴怎麼都停不下來。']]
+    ];
+    const lines=choices.find(([re])=>re.test(text))?.[1]||['我有看到喔！還把鼻印留在紙上了。','我在狗屋旁等你，還想聽你多說一點。','我認得你的字！讀完忍不住搖了搖尾巴。','收到！我把這張紙貼在每天都看得到的地方。'];
+    return lines[Math.floor(roll(id+'answer')*lines.length)];
+  }
+  function write(s,value,parent=null){
+    const text=clean(value);
+    if(!text||Array.from(text).length>limit)return false;
+    const prev=s.dogBoard;
+    sync(s);
+    const b=s.dogBoard, thread=parent&&b.posts.find(p=>p.id===parent);
+    if(parent!==null&&!thread){s.dogBoard=prev;return false}
+    const notes=b.notes||[],id=b.monthKey+'-me-'+(b.revision+1);
+    const note={id,day:s.day,hour:Math.floor(s.hour),text,parent};
+    if(s.dogs.length){
+      const dog=thread?.authorId||s.dogs[notes.length%s.dogs.length].id;
+      note.response={authorId:dog,text:answer(text,id),hour:note.hour};
+    }
+    b.notes=[note,...notes];b.revision++;
+    return ()=>{s.dogBoard=prev};
+  }
   function restore(s) {
     const b=s.dogBoard, owned=new Set(s.dogs.map(d=>d.id)), ids=new Set();
     const valid=p=>{
@@ -101,14 +135,41 @@ const DogBoard = (() => {
     if(b?.version!==1||b.monthKey!==month(s)||!Number.isSafeInteger(b.revision)||b.revision<0||
       !Number.isSafeInteger(b.seenRevision)||b.seenRevision<0||b.seenRevision>b.revision||
       !Array.isArray(b.posts)||b.posts.length>CONFIG.DAYS_PER_MONTH*2||!b.posts.every(valid))delete s.dogBoard;
-    else b.count=s.dogs.length;
+    else {
+      b.count=s.dogs.length;
+      if(b.notes!==undefined){
+        const validNote=n=>{
+          if(!n||typeof n.id!=='string'||!n.id.startsWith(month(s)+'-me-')||ids.has(n.id)||
+            !Number.isInteger(n.day)||n.day<1||n.day>s.day||!Number.isInteger(n.hour)||n.hour<6||n.hour>22||
+            !clean(n.text)||Array.from(n.text).length>limit||
+            (n.parent!==null&&!b.posts.some(p=>p.id===n.parent)))return false;
+          ids.add(n.id);
+          return !n.response||(owned.has(n.response.authorId)&&n.response.hour===n.hour&&
+            typeof n.response.text==='string'&&n.response.text.length<=200);
+        };
+        b.notes=Array.isArray(b.notes)?b.notes.filter(validNote):[];
+      }
+    }
     sync(s);
   }
   function view(s) {
     const b=s.dogBoard?.monthKey===month(s)?s.dogBoard:null;
+    const posts=(b?.posts||[]).map(({through,newcomers,...p})=>({...p,replies:p.replies.map(r=>({...r})),likeIds:p.likeIds.slice()}));
+    const threads=new Map(posts.map(p=>[p.id,p])),mine=[];
+    for(const n of (b?.notes||[]).slice().reverse()){
+      const item={id:n.id,player:true,text:n.text,day:n.day,hour:n.hour};
+      if(n.parent){
+        const replies=threads.get(n.parent)?.replies;
+        if(replies){
+          replies.push(item);
+          if(n.response)replies.push({...n.response,day:n.day});
+        }
+      }else mine.unshift({...item,likeIds:[],replies:n.response?[{...n.response}]:[]});
+    }
+    for(const p of posts)p.replies.sort((a,b)=>(a.day||p.day)-(b.day||p.day)||a.hour-b.hour);
     return {monthKey:month(s),day:s.day,isMonthEnd:s.day===CONFIG.DAYS_PER_MONTH,hasDogs:!!s.dogs.length,
       revision:b?.revision||0,unread:!!b&&b.revision>b.seenRevision,
-      posts:(b?.posts||[]).map(({through,newcomers,...p})=>({...p,replies:p.replies.map(r=>({...r})),likeIds:p.likeIds.slice()}))};
+      posts:mine.concat(posts).sort((a,b)=>b.day-a.day||b.hour-a.hour)};
   }
   function markRead(s,revision) {
     const b=s.dogBoard;
@@ -116,5 +177,5 @@ const DogBoard = (() => {
     b.seenRevision=revision;
     return true;
   }
-  return {sync,restore,view,markRead};
+  return {sync,restore,view,markRead,write,limit};
 })();

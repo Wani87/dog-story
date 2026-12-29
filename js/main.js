@@ -387,7 +387,7 @@
 
   // ---------- WASD 走動 + 靠近提示 ----------
   const MODALS = ['moment', 'start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'field-overlay', 'fn-sheet'];
-  const modalOpen = () => !!document.querySelector('#meadow[open]') || Walk.paused || !!document.getElementById('twig-story') || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const modalOpen = () => !!document.querySelector('#meadow[open],.db-window[open]') || Walk.paused || !!document.getElementById('twig-story') || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
   const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山冒險', patrolquick: '⛰️ 快速巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
   const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
   // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
@@ -413,6 +413,8 @@
       }
       zones.push({ id: 'fexit', d: dist2(p, S.fexit.x, S.fexit.z) / 2.6, title: '🏡 回莊園', items: [{ label: '🏡 回莊園', run: backAction }] });
     } else {
+      const spot=World.SPOTS.dogBoard;
+      zones.push({id:'dogBoard',d:dist2(p,spot.x,spot.z)/2.5,title:'小狗留言板',items:[{label:'看留言、寫留言',run:()=>DogBoardView.open(Game.s)}]});
       const S = World.SPOTS;
       if (!night) {
         zones.push({ id: 'field', d: World.fieldDist(p.x, p.z) / 3.2, title: `🌾 農田（${Game.s.farm.length} 塊）${trail('farm')}`, items: ['sow', 'farm', 'harvest'].map(act) });
@@ -1095,7 +1097,7 @@
     World.onHunt = (k, id) => { if (HUNT_SAY[k] && DOG_BY_ID[id]) UI.toast(HUNT_SAY[k](DOG_BY_ID[id].name), 3000); };
     Meadow.forest=enterForest;
     watchUpdates();
-    setInterval(()=>{updatePrompt();Meadow.scene(Busy.is()||modalOpen())},120);
+    setInterval(()=>{updatePrompt();const blocked=Busy.is()||modalOpen();Meadow.scene(blocked);DogBoardView.scene(blocked)},120);
     window.addEventListener('keydown', onInteractKey);
     document.getElementById('btn-stage').addEventListener('click', () => stageAction());
     document.getElementById('btn-back').addEventListener('click', () => backAction());
@@ -1107,6 +1109,7 @@
     document.querySelector('#game').addEventListener('click', e => {
       if (World.area === 'village' || Busy.is() || modalOpen()) return;
       const id = World.pickDog(e.clientX, e.clientY);
+      if(World.pickDogBoard(e.clientX,e.clientY,!!id)){DogBoardView.open(Game.s);return}
       if (id) { if (!Game.isNight() && ropeDog(id)) tugDog(id); else dogYard(id); }
     });
     // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置

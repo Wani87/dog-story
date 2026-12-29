@@ -60,6 +60,7 @@ const Mobile = (() => {
     g.addEventListener('click', e => {
       if (moved) { e.stopImmediatePropagation(); return; }
       if (!World.canMove || !World.canMove() || World.pickDog(e.clientX, e.clientY) || (World.area === 'village' && World.pickNpc(e.clientX, e.clientY))) return;
+      if (World.pickDogBoard(e.clientX,e.clientY)) return;
       if (World.walkToScreen(e.clientX, e.clientY)) { const r = document.createElement('i'); r.className = 'tap-ring'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; document.body.appendChild(r); setTimeout(() => r.remove(), 500); }
     }, true);
     ['gesturestart', 'contextmenu'].forEach(k => document.addEventListener(k, e => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.preventDefault(); }));

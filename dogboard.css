@@ -22,3 +22,17 @@ dialog.dog-board::backdrop{background:#302a226b}
 .dog-board .db-reply p{margin-top:4px}
 .dog-board .db-note,.dog-board .db-empty{padding:10px 13px;background:#ffe8b1;border-radius:12px;margin:0 0 12px;font-size:14px}
 .dog-board .db-empty{background:#fffef7;font-size:16px;padding:22px}
+.m-pin.db-pin{display:flex;align-items:center;justify-content:center;gap:5px;min-height:34px;padding:4px 10px;border:2px solid #694429;border-radius:15px;background:#fff1c9;color:#52371d;white-space:nowrap;font-size:14px;box-shadow:0 2px 0 #815835;cursor:pointer}
+.m-pin.db-pin.db-new:before{content:"";background:#d95032;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 2px white}
+.dog-board .db-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:center;flex:none;padding:9px 12px 6px;background:#fff9e9;border-top:1px solid #d5bc94}
+.dog-board .db-compose textarea{box-sizing:border-box;width:100%;height:48px;resize:none;border:1px solid #b49873;border-radius:13px;background:#fffef9;padding:10px;color:#503826;font:16px/1.5 "Microsoft JhengHei",sans-serif;touch-action:pan-y;user-select:text}
+.dog-board .db-compose textarea:focus{outline:2px solid #50846e}
+.dog-board .db-compose small{font-size:12px;color:#75583f}
+.dog-board .db-compose small:last-child{text-align:center}
+.dog-board .db-send,.dog-board .db-respond,.dog-board .db-target{cursor:pointer;font-size:15px;border:0;border-radius:13px;font-weight:bold;color:#305740;background:#e3eed8;min-height:36px;padding:5px 14px}
+.dog-board .db-send{min-height:46px;background:#345e4b;color:white}
+.dog-board .db-send:disabled{opacity:.52;cursor:default}
+.dog-board .db-target{grid-column:1/-1;justify-self:start;background:#fae6bc;color:#684724}
+.dog-board .db-respond{display:block;margin:8px 0 0 auto}
+.dog-board .db-me{display:grid;place-items:center;border-radius:50%;background:#ffe1a2;color:#754826;width:42px;height:42px}
+@media(max-height:480px){.dog-board header{padding:5px 12px}.dog-board h2{font-size:18px}.dog-board .db-compose{padding:4px 10px}.dog-board .db-target{min-height:28px;font-size:13px}}

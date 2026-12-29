@@ -39,6 +39,7 @@ const World = (() => {
     home:     V3(L.home.x, 0, L.home.z),
     farm:     V3(F.x + fieldHalf.x + 0.6, 0, F.z + 0.5),
     gate:     V3(L.gate.x, 0, L.gate.z + 2.0),
+    dogBoard: V3(L.doghouse.x - 2.7, 0, L.doghouse.z + 1.1),
     doghouse: V3(L.doghouse.x + 1.8, 0, L.doghouse.z + 0.8),
     sign:     V3(L.sign.x - 1.8, 0, L.sign.z),
     stream:   V3(FO.x + LP.dock.x, 0, FO.z + LP.dock.z - 0.4),     // 瀑布潭碼頭
@@ -976,6 +977,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     A.occ.push({ x: dh.x, z: dh.z, hx: 1.1, hz: 1.0, art: !!Assets.get('farm_doghouse') });
     addCol(A, 'farm', 'doghouse', { kind: 'rect', x: dh.x, z: dh.z, hx: 1.45, hz: 1.3 });
     addLabel('🏠 狗屋', dh.x, 2.9, dh.z);
+    // 與狗屋使用同一份佈局座標，保留狗碗、球與夜間休息的位置。
+    const spot=SPOTS.dogBoard, stand=new THREE.Group();
+    scene.add(stand);
+    A.circles.push({x:spot.x,z:spot.z,r:.58});
+    const installBoard=()=>{
+      if(!Assets.get('town_notice_board'))return;
+      boardSprite=artSprite('town_notice_board',spot.x,spot.z,2.35,stand);
+      shadowDirty=true;
+    };
+    if(Assets.get('town_notice_board'))installBoard();
+    else Art.need('village').then(installBoard);
     // 狗碗、球
     const BOWL = Layout.pos('farm', 'dog_bowl', dh.x + 2.6, dh.z + 2.0), BALL = Layout.pos('farm', 'dog_ball', dh.x - 2.4, dh.z + 2.4);
     const bowl = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.18, 14), mat(0xd05a4a))); bowl.position.set(BOWL.x, 0.09, BOWL.z); scene.add(bowl);
@@ -1687,6 +1699,14 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     heroGoToPos(hit); return true;
   }
   function pickNpc(cx, cy) { const h = ray(cx, cy, Object.values(npcActors).map(a => a.sprite)); return h ? h.object.userData.npc : null; }
+  let boardSprite=null;
+  function pickDogBoard(cx,cy,overDog=false){
+    if(area!=='farm'||!boardSprite)return false;
+    const hit=ray(cx,cy,[boardSprite]);
+    // 隨行犬的透明邊緣也能被射線選中，保留木牌正中央可點擊。
+    if(overDog)return !!hit && hit.uv.x>.2 && hit.uv.x<.8 && hit.uv.y>.32 && hit.uv.y<.83;
+    return !!hit && hit.uv.x>.06 && hit.uv.x<.94 && hit.uv.y>.13 && hit.uv.y<.95;
+  }
   function pickDog(cx, cy) {
     const list = Object.values(dogActors).filter(a => a.root.visible && (a.area || 'farm') === area).map(a => a.sprite);
     const h = ray(cx, cy, list); return h ? h.object.userData.dogId : null;
@@ -2805,7 +2825,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
   return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
-    canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
+    canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, pickDogBoard, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
     get farmTiles() { return farmTiles; }, fieldDist, syncTwigs,
     setHouse,
