@@ -64,6 +64,7 @@ const Game = (() => {
   function save() {
     if (recovery || trial) return;
     if(typeof Meadow!=='undefined')Meadow.settle(state);
+    if(typeof DogBoard!=='undefined')DogBoard.sync(state);
     const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`;
     const ts = Date.now();
     try {
@@ -91,8 +92,10 @@ const Game = (() => {
       const target = state;
       const oldLog=typeof Meadow!=='undefined'?{...Meadow.ledger(state)}:null;
       const revert=apply(state);if(!revert)return 'fail';
-      undo=()=>{revert();if(oldLog)target.meadow.log=oldLog};
+      const oldBoard=target.dogBoard;
+      undo=()=>{revert();if(oldLog)target.meadow.log=oldLog;if(oldBoard)target.dogBoard=oldBoard;else delete target.dogBoard};
       if(oldLog)Meadow.settle(state);
+      if(typeof DogBoard!=='undefined')DogBoard.sync(state);
       const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`, ts = Date.now(), K = C.SAVE_KEY; let ok = false;
       try { if (bakDay && bakDay !== day && last) rotateBackups(last); localStorage.setItem(K, raw); ok = localStorage.getItem(K) === raw; if (ok) localStorage.setItem(K + '_ts', String(ts)); } catch (e) { /* 改看 IndexedDB */ }
       if (ok) mirror(raw, ts); else ok = await mirrorSure(raw, ts);
@@ -216,6 +219,7 @@ const Game = (() => {
     { const old = !state.req; Requests.ensure(state); if (old && state.dogs.length) Requests.add(state); }      // 更新前的存檔：馬上有第一件委託
     Outfits.ensure(state);
     if (typeof Home !== 'undefined') Home.ensure(state);      // 住宅：不認識的家具留著，位置不對的收回倉庫
+    if(typeof DogBoard!=='undefined')DogBoard.restore(state);
   }
   // 回傳 'ok'（讀到了）、'none'（本來就沒有存檔，開新遊戲）、'failed'（有存檔但讀不出來，進入還原流程）
   function candidates() {
@@ -410,6 +414,7 @@ const Game = (() => {
     return '晚安 · '+(lines.join('、')||'今天悠閒地過了一天');
   }
   function sleep() {
+    if(typeof DogBoard!=='undefined')DogBoard.sync(state,true);
     if(typeof Meadow!=='undefined')Meadow.record(state);
     delete state.grew;
     delete state.journal;

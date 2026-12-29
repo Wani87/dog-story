@@ -69,6 +69,7 @@ const DogUI = (() => {
     if (dexTab === 'album') { Moments.album(box); show(); return; }
     if (dexTab === 'fish') { FishDexUI.render(box); show(); return; }
     const head = el('h2', 'dex-head'); head.append(el('span', '', `🐾 小狗圖鑑　${s.dogs.length} / ${DOGS.length}`), el('span', '', `隨行隊伍 ${s.party.length} / ${PARTY.MAX}`)); box.appendChild(head);      // 兩段各自不斷行，手機放不下時整段換行
+    if(typeof DogBoardView!=='undefined')box.append(DogBoardView.button(s));
     Meadow.hub(box,s,()=>dex(onChange,'dog'));
     const duty = Dogs.helpers(s), dr = el('div', 'dex-duty', `🌾 早上值日 ${duty.length} / ${HELP.SLOTS}${s.helpers ? '' : '（自動挑選）'}`);
     if (s.helpers) { const a = el('button', '', '改回自動挑選'); a.onclick = () => { s.helpers = null; Game.save(); dex(onChange); }; dr.appendChild(a); }

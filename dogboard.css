@@ -1,0 +1,24 @@
+.dog-board.db-entry{display:flex;align-items:center;gap:8px;justify-content:flex-start;width:100%;margin:8px 0;padding:11px 15px;border-radius:14px;border:1px solid #b6c9a6;background:#ecf4da;color:#34543e;font:bold 16px/1.4 inherit;font-size:16px;font-weight:700;box-shadow:0 2px #c1cdaa;cursor:pointer}
+.dog-board.db-entry span{margin-left:auto;font-size:13px;font-weight:500}
+.dog-board.db-new:before{content:"";width:10px;height:10px;border-radius:50%;background:#d9583c;box-shadow:0 0 0 3px #fff}
+dialog.dog-board{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:min(94vw,510px);height:min(88vh,740px);height:min(88dvh,740px);max-width:96vw;max-height:94dvh;border:2px solid #604831;border-radius:22px;background:#f6efdb;color:#503826;font:16px/1.6 "Microsoft JhengHei",sans-serif;text-align:left;overflow:hidden;box-shadow:0 12px 36px #35281055;user-select:text}
+dialog.dog-board[open]{display:flex;flex-direction:column}
+dialog.dog-board::backdrop{background:#302a226b}
+.dog-board header,.dog-board .db-author{display:flex;align-items:center;gap:10px}
+.dog-board header{background:#345e4b;color:#fffbea;flex:none;justify-content:space-between;padding:12px 16px}
+.dog-board h2{font-size:22px;line-height:1.4;margin:0;color:inherit}
+.dog-board .db-meta{font-size:13px;color:#ffe5ac}
+.dog-board header button{background:#fff2ce;color:#60442c;font-size:18px;border:none;border-radius:50%;width:44px;height:44px;cursor:pointer}
+.dog-board .db-feed{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;flex:1;padding:12px;overflow-wrap:anywhere;background:radial-gradient(#dfd7b690 1px,transparent 1.4px) 0 0/15px 15px}
+.dog-board article{background:#fffef7;padding:14px;border-radius:18px;border:1px solid #e6d6b9;box-shadow:0 2px #e5d6b6;margin:0 0 13px}
+.dog-board .db-author canvas{position:static;display:block;background:#ffedcc;border-radius:50%;width:54px;height:54px;flex:none}
+.dog-board .db-author span{margin-left:auto;background:#fae6bc;border-radius:9px;padding:3px 8px;font-size:12px;flex:none}
+.dog-board time{display:block;font-size:13px;color:#795d43}
+.dog-board p{margin:9px 0 2px;line-height:1.7}
+.dog-board .db-likes{color:#a2453c;font-size:14px;margin-top:9px}
+.dog-board .db-reply{background:#eef3e4;border-radius:13px;margin:10px 0 0 10px;font-size:15px;padding:10px}
+.dog-board .db-reply canvas{width:38px;height:38px;background:#fffdf6}
+.dog-board .db-reply b{color:#345e4b}
+.dog-board .db-reply p{margin-top:4px}
+.dog-board .db-note,.dog-board .db-empty{padding:10px 13px;background:#ffe8b1;border-radius:12px;margin:0 0 12px;font-size:14px}
+.dog-board .db-empty{background:#fffef7;font-size:16px;padding:22px}
