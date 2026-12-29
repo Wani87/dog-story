@@ -142,10 +142,58 @@ const HomeUI = (() => {
   // 碗的原圖座標換成畫面座標
   function bowlAt(it, [bx, by]) { const k = S.hw * 2 / ART.CELL / 2, q = pt(it.x + 1, it.y + 1); return [pt(it.x + 0.5, it.y + 0.5)[0] + (bx - BOWL.n / 2) * k, q[1] + (by - BOWL.n * (1 - ART.PAD)) * k]; }
   function bowlFront(it) { const g = S.g; if (!artOf(it)) return; g.save(); g.beginPath(); BOWL.front.forEach((c, i) => { const q = bowlAt(it, c); i ? g.lineTo(...q) : g.moveTo(...q); }); g.closePath(); g.clip(); drawItem(it, 1, true); g.restore(); }
+  // 以 160×90 格量出的左向素材。x、y 是前角相對於舊圖底錨點的位置，
+  // lift 是前角離佔格尖端的高度。正、側面各記錄原圖斜率，直立邊保持垂直。
+  // 桌椅與床用整張仿射變換，避免切線穿過桌面、軟墊和床單。
+  const FIT = {
+    bed:        { x:-29, y:-50, lift:33, slope:.37, sx:1.04, sy:1.14 },
+    chair:      { x:-2, y:-15, lift:17, slope:.46, sy:1.02 },
+    toybox:     { x:4, y:-11, lift:9, slope:.49 },
+    lowtable:   { x:45, y:-20, lift:23, slope:.48 },
+    nightstand: { x:8, y:-15, lift:14, slope:.49 },
+    runner:     { x:-39, y:-7, lift:7, slope:.54, sy:1.04 },
+    desk:       { x:40, y:-22, lift:22, slope:.47 },
+    bookcase:   { x:65, y:-27, lift:10, slope:.405, side:.55, sx:.9, depth:1.43 },
+    armchair:   { x:12, y:-18, lift:16, slope:.35, sy:1.08 },
+    wardrobe:   { x:44, y:-32, lift:10, slope:.38, side:.63, sx:1, depth:1.12 },
+    sofa:       { x:41, y:-33, lift:21, slope:.35, sy:1.1 },
+    bench:      { x:61, y:-10, lift:16, slope:.41, side:.68, sx:.88, depth:1.26 },
+    screen:     { x:33, y:-9, lift:10, slope:.41, side:.25, sx:.94, depth:.84 },
+    showcase:   { x:75, y:-10, lift:10, slope:.12, side:.57, sx:.81, depth:1.52 }
+  };
+  // 櫃角兩側在整數像素交接，預先合成一次，縮放及半透明拖曳時不會露縫。
+  const fitted = new WeakMap();
+  function fittedArt(im, kind, dir) {
+    if (fitted.has(im)) return fitted.get(im);
+    const {x, y, lift, slope, side, sx = 1, sy = 1, depth} = FIT[kind];
+    const f = HOME_ITEMS[kind], sign = dir % 2 ? -1 : 1;
+    const cv = document.createElement('canvas');
+    cv.width = im.naturalWidth; cv.height = im.naturalHeight + 96;
+    const g = cv.getContext('2d'), tip = cv.width / 2 + sign * (f.w - f.d) * ART.CELL / 4;
+    function face(scale, shear, half) {
+      g.save();
+      if (half) {
+        g.beginPath(); g.rect(tip, 0, cv.width * sign * half, cv.height); g.clip();
+      }
+      g.translate(tip, cv.height - 24 - lift);
+      g.transform(scale, sign * shear, 0, sy, 0, 0);
+      g.drawImage(im, -im.naturalWidth / 2 - sign * x, -im.naturalHeight * (1 - ART.PAD) - y);
+      g.restore();
+    }
+    face(sx, TILT * sx - slope * sy, side ? -1 : 0);
+    if (side) face(depth, side * sy - TILT * depth, 1);
+    fitted.set(im, cv);
+    return cv;
+  }
   function drawItem(it, alpha = 1, bare = false) {
     const g = S.g, f = HOME_ITEMS[it.kind], [w, d] = HomeGrid.size(it.kind, it.dir), { x, y } = it, im = artOf(it); g.save(); g.globalAlpha = alpha;
-    if (im) {      // 占地範圍左右置中，最低點離圖底 3%
-      const k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k, H = im.naturalHeight * k, cx = (pt(x, y + d)[0] + pt(x + w, y)[0]) / 2, by = pt(x + w, y + d)[1]; if (bare) { /* 只要圖，不要影子 */ } else if (f.round) { const [ex, ey] = pt(x + w / 2, y + d / 2), er = f.round * S.hw * Math.SQRT2; g.fillStyle = 'rgba(60,40,20,.2)'; g.beginPath(); g.ellipse(ex, ey + er * 0.12, er, er * TILT, 0, 0, 7); g.fill(); } else if (f.layer !== 'rug') { const m = f.inset || 0.06; poly(quad(x + m, y + m, w - m * 2, d - m * 2), 'rgba(60,40,20,.18)'); } g.drawImage(im, cx - W / 2, by - H * (1 - ART.PAD), W, H); g.restore(); return;
+    if (im) {
+      const k = S.hw * 2 / ART.CELL, W = im.naturalWidth * k, H = im.naturalHeight * k, cx = (pt(x, y + d)[0] + pt(x + w, y)[0]) / 2, by = pt(x + w, y + d)[1]; if (bare) { /* 只要圖，不要影子 */ } else if (f.round) { const [ex, ey] = pt(x + w / 2, y + d / 2), er = f.round * S.hw * Math.SQRT2; g.fillStyle = 'rgba(60,40,20,.2)'; g.beginPath(); g.ellipse(ex, ey + er * 0.12, er, er * TILT, 0, 0, 7); g.fill(); } else if (f.layer !== 'rug') { const m = f.inset || 0.06; poly(quad(x + m, y + m, w - m * 2, d - m * 2), 'rgba(60,40,20,.18)'); }
+      if (FIT[it.kind]) {
+        const art = fittedArt(im, it.kind, it.dir);
+        g.drawImage(art, cx - W / 2, by - (art.height - 24) * k, W, art.height * k);
+      } else g.drawImage(im, cx - W / 2, by - H * (1 - ART.PAD), W, H);
+      g.restore(); return;
     }
     const c = COLOR[it.kind], m = f.layer === 'rug' ? 0.06 : f.flat ? 0.05 : 0.08, X = x + m, Y = y + m, w2 = w - m * 2, d2 = d - m * 2, h = f.h, ln = 'rgba(70,45,25,.75)';
     if (h) { poly([pt(X, Y + d2, 0), pt(X + w2, Y + d2, 0), pt(X + w2, Y + d2, h), pt(X, Y + d2, h)], shade(c, 0.86), ln); poly([pt(X + w2, Y + d2, 0), pt(X + w2, Y, 0), pt(X + w2, Y, h), pt(X + w2, Y + d2, h)], shade(c, 0.7), ln); }
@@ -244,7 +292,7 @@ const HomeUI = (() => {
     if (!t) return pt(i.x+.5,i.y+.5);
     const [w,d] = HomeGrid.size(t.kind,t.dir);
     // 依桌板中心校正，與碰撞高度分開。
-    const height = {table:1.16,desk:1.02,nightstand:.67,lowtable:.56};
+    const height = {table:1.16,desk:1.09,nightstand:.65,lowtable:.62};
     return pt(t.x+w/2,t.y+d/2,height[t.kind]);
   }
   function wallFrame(i) {
