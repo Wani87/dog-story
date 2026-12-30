@@ -66,9 +66,22 @@ const CloudSave = (() => {
 
   // ---------- 比對進度 ----------
   const rawNow = () => JSON.stringify(Game.s);
-  // 進度＝玩家看得到的變化。讀檔時整理欄位、收藏記號這類小差異不算，才不會一直跳出選擇
-  const progress = s => JSON.stringify([s.year, s.month, s.day, s.hour, s.gold, s.dogs.map(d => [d.id, d.trust]), Object.keys(s.inventory).filter(k => s.inventory[k]).sort().map(k => [k, s.inventory[k]]), s.farm.map(t => [t.state, t.crop || '', t.growth || 0]), s.tools, s.deco, s.home ? [s.home.type, (s.home.items || []).length] : 0, s.req ? s.req.done || 0 : 0]);
-  const fresh = s => !s.dogs.length && s.year === 1 && s.month === 1 && s.day === 1 && s.hour <= 7;      // 剛開的新遊戲，被換掉也沒關係
+  // 留言、重排隊伍、旋轉家具、挖礦等操作不一定會花時間或改變背包。
+  // 只比對玩家寫的留言，不把讀過標記、自動對話或空圖鑑當成新進度。
+  const lifeKeys = ['ranch','kitchen','regulars','garden','hive','butterflies','mine','depths','stall','coast','pierReply','dogWear'];
+  const hasData = value => value && (typeof value !== 'object' || Object.keys(value).length > 0);
+  const progress = s => JSON.stringify([
+    s.year, s.month, s.day, s.hour, s.gold, s.dogs.map(d => [d.id, d.trust]),
+    Object.keys(s.inventory).filter(k => s.inventory[k]).sort().map(k => [k, s.inventory[k]]),
+    s.farm.map(t => [t.state, t.crop || '', t.growth || 0]), s.tools, s.deco,
+    s.home ? [s.home.type, s.home.items || []] : 0, s.req?.done || 0,
+    s.party || [], s.helpers, s.dogBoard?.notes || [],
+    lifeKeys.map(k => hasData(s[k]) ? s[k] : null)
+  ]);
+  // 第一天七點可能已種花、耕作。只有真正的初始狀態才可以略過選擇與備份。
+  const fresh = s => !s.dogs.length && s.year === 1 && s.month === 1 && s.day === 1 &&
+    s.hour === CONFIG.DAY_START && s.gold === CONFIG.START_GOLD && !s.home &&
+    !s.dogBoard?.notes?.length && !lifeKeys.some(k => hasData(s[k])) && s.farm.every(t => t.state === 'empty');
   const code64 = raw => btoa(unescape(encodeURIComponent(raw)));
   const step = async s => (await digest(progress(s))).slice(0, 16), chain = async (log, s) => { const f = await step(s); return [...(log || []).filter(x => x !== f), f].slice(-40); };
   async function mark(m, rev, ut, raw, s, log) {      // 記下「這台和雲端第 rev 版一樣」
@@ -93,7 +106,7 @@ const CloudSave = (() => {
     label(r.raw);
     if (!fresh(Game.s)) Game.keepCopy('_cloud');
     if (!Game.importCode(code64(r.raw))) throw fail(Game.importError === 'newer' ? 'newer' : 'broken');
-    World.teleportHeroHome(); const s = Game.s, raw = rawNow(); await mark(m, r.rev, r.ut, raw, s, await chain(r.log, s));
+    World.teleportHeroHome(); const raw = rawNow(), s = JSON.parse(raw); await mark(m, r.rev, r.ut, raw, s, await chain(r.log, s));
     const p = document.querySelector('#start-overlay:not(.hidden) #start-box p'); if (p) p.textContent = '已接上另一台裝置的進度：' + Game.dateText();
   }
 
@@ -103,7 +116,11 @@ const CloudSave = (() => {
   function sync(ask) { return running || (running = run(ask).finally(() => { running = null; })); }
   async function run(ask) {
     const m = meta(); if (!m || !Game.s || Game.recovery) return 'same';      // 存檔讀不出來時不碰雲端
-    let r = await pull(m.code); const s = Game.s, raw = rawNow(), hash = await digest(raw), at = await step(s), log = await chain(m.log, s), moved = hash !== m.raw && at !== m.fp && !(r && r.log.includes(at));
+    // 送出後到收到回覆前，玩家可能繼續操作。比對、上傳和記錄都用同一份快照。
+    const r = await pull(m.code), raw = rawNow(), s = JSON.parse(raw);
+    const hash = await digest(raw), at = await step(s), log = await chain(m.log, s);
+    const continued = r && r.log.includes(at) && !m.log?.includes(at);
+    const moved = hash !== m.raw && at !== m.fp && !continued;
     if (!r) { if (m.rev && !ask) throw fail('none'); const ut = await push(m.code, m.dev, raw, log, 1); await mark(m, 1, ut, raw, s, log); return 'up'; }
     if (r.dev === m.dev && r.rev > (m.rev || 0) && m.rev) { m.rev = r.rev; m.ut = r.ut; }      // 上次離開頁面時傳成功了，只是沒等到回覆
     const back = m.rev && Requests.day(s) < m.day;      // 這台的日期倒退（還原備份、重新開始）：不能悄悄蓋掉雲端
@@ -114,13 +131,16 @@ const CloudSave = (() => {
     if (r.raw === raw) { await mark(m, r.rev, r.ut, raw, s, await chain(r.log, s)); return 'same'; }
     if (!back && (m.rev ? !moved : fresh(s) || r.log.includes(at))) { if (!ask && !idle()) return 'wait'; if (rawNow() !== raw) return 'wait'; await adopt(m, r); return 'down'; }
     if (!ask && (later || !idle())) return later ? 'later' : 'wait';
-    const cloud = label(r.raw), v = await pick('兩邊的進度不一樣，要用哪一份？', [
-      { name: '這台裝置', text: Game.summary(), act: '用這一份', value: 'here' }, { name: '雲端（另一台裝置）', text: cloud, act: '用這一份', value: 'cloud' }], '先不決定');
+    const cloud = label(r.raw), remote = JSON.parse(r.raw);
+    const info = data => ' · ' + data.hour + ' 時' + (s.dogBoard?.notes?.length || remote.dogBoard?.notes?.length ? ' · 我的留言 ' + (data.dogBoard?.notes?.length || 0) + ' 則' : '');
+    const v = await pick('兩邊的進度不一樣，要用哪一份？', [
+      { name: '這台裝置', text: Game.summary() + info(s), act: '用這一份', value: 'here' },
+      { name: '雲端（另一台裝置）', text: cloud + info(remote), act: '用這一份', value: 'cloud' }], '先不決定');
     if (!v) { later = true; return 'later'; }
     later = false; const now = meta(); if (!now || now.code !== m.code) return 'later';
     if (v === 'cloud') { await adopt(m, r); return 'down'; }
     try { localStorage.setItem(CONFIG.SAVE_KEY + '_cloud', r.raw); } catch (e) { /* 留不下來就算了，玩家已經選了 */ }      // 沒選的雲端那份也留一份
-    const mine = Game.s, text = rawNow(), own = await chain(m.log, mine), ut = await push(m.code, m.dev, text, own, r.rev + 1, r.ut); lastPush = Date.now(); await mark(m, r.rev + 1, ut, text, mine, own); return 'up';
+    const text = rawNow(), mine = JSON.parse(text), own = await chain(m.log, mine), ut = await push(m.code, m.dev, text, own, r.rev + 1, r.ut); lastPush = Date.now(); await mark(m, r.rev + 1, ut, text, mine, own); return 'up';
   }
   const DONE = { same: '已經是最新的進度', up: '這台的進度已上傳', down: '已換成雲端的進度', wait: '等你忙完會再同步', later: '還沒決定要用哪一份，先不同步' };
   async function auto() {
@@ -143,7 +163,7 @@ const CloudSave = (() => {
   // 離開頁面：直接以上次同步的那一份為基礎上傳，不先讀。別台已經改過就會被擋下，下次開遊戲再處理
   async function leave() {
     const m = meta(); if (!m || !m.rev || !m.ut || !Game.s || running || leaving || Game.recovery || later || Requests.day(Game.s) < m.day) return;
-    const s = Game.s, raw = rawNow(); if (await digest(raw) === m.raw || Date.now() < retryAt && status) return;
+    const raw = rawNow(), s = JSON.parse(raw); if (await digest(raw) === m.raw || Date.now() < retryAt && status) return;
     leaving = (async () => { const log = await chain(m.log, s), ut = await push(m.code, m.dev, raw, log, m.rev + 1, m.ut, true); lastPush = Date.now(); await mark(m, m.rev + 1, ut, raw, s, log); })().catch(() => { pending = true; }).finally(() => { leaving = null; });
   }
   let pending = true;      // 還要跟雲端對一次（剛開遊戲、從別的 App 回來）
