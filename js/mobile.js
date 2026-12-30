@@ -47,6 +47,7 @@ const Mobile = (() => {
     base.addEventListener('pointerdown', e => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { base.setPointerCapture(id); } catch (x) { /* 沒有也能用 */ } base.classList.add('on'); move(e); });
     base.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(k => base.addEventListener(k, end));
+    window.addEventListener('resize', () => { if (World.area==='ranch' && id!==null) end(); });
     window.addEventListener('blur', () => end()); document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
   }
 
@@ -57,9 +58,29 @@ const Mobile = (() => {
     g.addEventListener('pointerdown', e => { if (!P.size) { moved = false; sx = e.clientX; sy = e.clientY; } P.set(e.pointerId, [e.clientX, e.clientY]); if (P.size === 2) { d0 = dist(); z0 = World.zoom; moved = true; } });
     window.addEventListener('pointermove', e => { if (!P.has(e.pointerId)) return; P.set(e.pointerId, [e.clientX, e.clientY]); if (Math.hypot(e.clientX - sx, e.clientY - sy) > 14) moved = true; if (P.size === 2 && d0 > 10) { World.setZoom(z0 * d0 / Math.max(dist(), 1)); pinched = true; } });
     ['pointerup', 'pointercancel'].forEach(k => window.addEventListener(k, e => { P.delete(e.pointerId); if (pinched && P.size < 2) { pinched = false; saveScale(); } }));
+    // 轉向之後指尖座標與縮放基準都已改變。這一輪放手不點選，也不沿用轉向前的指距。
+    const interrupt=()=>{
+      if(World.area!=='ranch'||!P.size)return;
+      if(pinched)saveScale();
+      P.clear();pinched=false;moved=true;
+    };
+    window.addEventListener('resize',interrupt);
+    window.addEventListener('blur',interrupt);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});
+    // 畜牧區的拖曳由遊戲處理，避免瀏覽器把下一次點動物當成停止滑動。
+    g.addEventListener('touchmove', e => {
+      if (World.area === 'ranch' && moved && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    // 放牧草場是手帳內動態建立的。只接管從草場開始的拖曳，
+    // 讓放手後的第一下吠叫仍能點到，手帳其他地方照常捲動。
+    const dragPasture = e => { if (e.cancelable) e.preventDefault(); };
+    document.addEventListener('touchstart', e => {
+      e.target.closest?.('.rn-field')?.addEventListener('touchmove', dragPasture, { passive: false });
+    }, { passive: true });
     g.addEventListener('click', e => {
       if (moved) { e.stopImmediatePropagation(); return; }
       if (!World.canMove || !World.canMove() || World.pickDog(e.clientX, e.clientY) || (World.area === 'village' && World.pickNpc(e.clientX, e.clientY))) return;
+      if (World.area === 'ranch' && World.pickStock(e.clientX, e.clientY)) return;
       if (World.pickDogBoard(e.clientX,e.clientY)) return;
       if (World.walkToScreen(e.clientX, e.clientY)) { const r = document.createElement('i'); r.className = 'tap-ring'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; document.body.appendChild(r); setTimeout(() => r.remove(), 500); }
     }, true);

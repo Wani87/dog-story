@@ -133,10 +133,10 @@ const VillageUI = (() => {
       box.appendChild(el('h4', '', '出售'));
       const sell = el('div', 'v-list');
       const sk = Village.sellables(s, npcId);
-      if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚）'));
+      if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚、畜產品）'));
       sk.forEach(k => {
         const have = s.inventory[k], price = Village.sellPrice(k, npcId);
-        let name = k.startsWith('crop_') ? `${I(k, CROPS[k.slice(5)].emoji)} ${CROPS[k.slice(5)].name}` : (f => `${I('fish_' + f.id, f.emoji)} ${f.name}`)(FISH.find(f => f.id === k.slice(5)));
+        const item=Village.itemInfo(k), name=I(item.code,item.emoji)+' '+item.name;
         const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　🪙${price}`));
         const b1 = el('button', '', '賣 1'); b1.onclick = () => { Village.sell(s, k, 1); trade(before); box.dispatchEvent(new Event('redo')); };
         const b2 = el('button', '', `全賣 +${have * price}`); b2.onclick = () => { Village.sell(s, k, have); trade(before); box.dispatchEvent(new Event('redo')); };

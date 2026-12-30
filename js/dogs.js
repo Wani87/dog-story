@@ -279,7 +279,7 @@ const Dogs = {
   // 圖鑑和聊天用的線索文字：傳奇犬有自己的句子，一般犬由季節和工作組成
   clueText(d) { return d.clue || `${CONFIG.SEASONS[d.season]}天${{ farm: '務農', fish: '釣魚', patrol: '巡山' }[d.trigger]}的時候，有人在${{ farm: '田邊', fish: '溪邊', patrol: '山路上' }[d.trigger]}看過「${d.name}」。`; },
   // 這一季、這種工作還沒遇過的一般犬
-  wildPool(s, action, seasonIdx) { return DOGS.filter(d => !d.legend && !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx); },
+  wildPool(s, action, seasonIdx) { return DOGS.filter(d => !d.legend && !d.storyOnly && !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx); },
   // 線索到哪一階：-1 沒有、0 腳印、1 叫聲
   trailStep(s, action, seasonIdx) {
     const n = (s.trail || {})[action] || 0; if (n < TRAIL.STEPS[0] || !this.wildPool(s, action, seasonIdx).length) return -1;
@@ -299,7 +299,7 @@ const Dogs = {
       s.flags.starterDone = true;
       return DOG_BY_ID[DOG_RULES.STARTER];
     }
-    const pool = DOGS.filter(d => !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx);
+    const pool = DOGS.filter(d => !d.storyOnly && !this.owned(s, d.id) && d.trigger === action && d.season === seasonIdx);
     const wild = pool.filter(d => !d.legend), known = wild.filter(d => s.hints[d.id]);      // 有情報的一般犬會先遇到
     for (const d of pool) {
       let p = d.legend ? (s.hints[d.id] ? DOG_RULES.HINT_CHANCE : DOG_RULES.LEGEND_BASE) : !known.length ? DOG_RULES.WILD_CHANCE / wild.length : s.hints[d.id] ? DOG_RULES.WILD_HINT / known.length : 0;

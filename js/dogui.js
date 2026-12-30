@@ -15,6 +15,7 @@ const DogUI = (() => {
     const draw = () => {
       const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames, g = c.getContext('2d');
       g.clearRect(0, 0, size, size); g.drawImage(sh.source, frame * fw, 0, fw, sh.source.height, 0, 0, size, size);
+      if(typeof FineryUI!=='undefined')FineryUI.draw(g,size,id);
     };
     c.paint = () => Art.dogReady(id) ? draw() : Art.needDog(id).then(ok => { if (ok && c.isConnected) draw(); });
     c.setFrame = f => { if(frame!==f){frame=f;if(Art.dogReady(id))draw()} };
@@ -70,6 +71,8 @@ const DogUI = (() => {
     if (dexTab === 'fish') { FishDexUI.render(box); show(); return; }
     const head = el('h2', 'dex-head'); head.append(el('span', '', `🐾 小狗圖鑑　${s.dogs.length} / ${DOGS.length}`), el('span', '', `隨行隊伍 ${s.party.length} / ${PARTY.MAX}`)); box.appendChild(head);      // 兩段各自不斷行，手機放不下時整段換行
     if(typeof DogBoardView!=='undefined')box.append(DogBoardView.button(s));
+    if(typeof ButterflyUI!=='undefined')box.append(ButterflyUI.bookButton());
+    if(typeof FineryUI!=='undefined')box.append(FineryUI.entry());
     Meadow.hub(box,s,()=>dex(onChange,'dog'));
     const duty = Dogs.helpers(s), dr = el('div', 'dex-duty', `🌾 早上值日 ${duty.length} / ${HELP.SLOTS}${s.helpers ? '' : '（自動挑選）'}`);
     if (s.helpers) { const a = el('button', '', '改回自動挑選'); a.onclick = () => { s.helpers = null; Game.save(); dex(onChange); }; dr.appendChild(a); }
@@ -154,7 +157,7 @@ const DogUI = (() => {
       card.appendChild(t);
       const info = el('div', 'dex-info');
       info.appendChild(el('b', '', mine ? Dogs.prefix(mine) + (def.legend ? '⭐ ' : '') + def.name : '？？？'));
-      info.appendChild(el('div', 'sub', `${SEASON_ICON[def.season]}　${mine || s.hints[def.id] ? TRIGGER_NAMES[def.trigger] : '？？'}${def.legend ? '　傳奇' : ''}`));
+      info.appendChild(el('div', 'sub', def.storyOnly?'海豚灣 · 領航鈴':`${SEASON_ICON[def.season]}　${mine || s.hints[def.id] ? TRIGGER_NAMES[def.trigger] : '？？'}${def.legend ? '　傳奇' : ''}`));
       if (mine) {
         info.appendChild(el('div', 'sub', statText(Dogs.workStats(s, def.id))));
         info.appendChild(el('div', 'sub', `性格：${Dogs.traitText(mine)}　${TRAITS[mine.trait] ? TRAITS[mine.trait].desc : ''}`));
@@ -176,10 +179,12 @@ const DogUI = (() => {
         fav.onclick=()=>{mine.favorite=!mine.favorite;Game.save();filter();};
         info.append(fav);
         const mb = el('button', 'mem', '[[icon_memory|📖]] 回憶簿'); mb.onclick = () => book(def.id, () => dex(onChange)); info.appendChild(mb);
+      } else if (def.storyOnly) {
+        info.appendChild(el('div','clue',def.clue));
       } else if (def.legend || s.hints[def.id]) {
         info.appendChild(el('div', 'clue', s.hints[def.id] ? '線索：' + Dogs.clueText(def) : '線索：尚未聽說（用山產或完成委託，向村民打聽）'));
       }
-      if(!mine&&!def.legend&&!s.hints[def.id])info.append(el('div','clue','探索方向 · '+TRIGGER_NAMES[def.trigger]));
+      if(!mine&&!def.legend&&!def.storyOnly&&!s.hints[def.id])info.append(el('div','clue','探索方向 · '+TRIGGER_NAMES[def.trigger]));
       card.appendChild(info);
       grid.appendChild(card);
     }

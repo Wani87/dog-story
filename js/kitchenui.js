@@ -1,0 +1,213 @@
+// 村莊餐館。手作只回傳三步結果，時間、品質和收款在此統一結算。
+const KitchenUI = (() => {
+  const {sheet,add}=Meadow;
+  const sources={
+    crop_tomato:'在農田種植番茄', crop_corn:'在農田種植玉米，也能磨成飼糧',
+    crop_pumpkin:'在農田種植南瓜', fish_carp_s:'到溪邊釣小鯽魚',
+    ranch_hen:'照顧母雞後從收成籃領取', ranch_cow:'照顧乳牛後從收成籃領取',
+    ranch_duck:'照顧鴨子後從收成籃領取'
+  };
+  let session=null,serial=0;
+  const hasPlay=()=>typeof KitchenPlay!=='undefined' && typeof KitchenPlay.mount==='function';
+  // 更新途中若仍載入舊版六道菜規則，保留原菜單和收據操作。
+  const hasBistro=()=>typeof Bistro!=='undefined' && typeof Kitchen.recipe==='function';
+  function cancel(){session?.abort()}
+
+  function open(onBedtime){
+    if(session||Busy.is()||!UI.inVillage||World.area!=='village'||!Kitchen.hours(Game.s)||document.querySelector('#meadow[open]'))return;
+    const s=Game.s,day=Wild.dayKey(s),d=sheet('村莊餐館');
+    d.classList.add('life-kitchen');
+    const body=add(d,'div','',null,'lk-body'),x=d.querySelector('header button');
+    let order=null,dispose=null,saving=false,bedtime=false;
+    const here=()=>Game.s===s && Wild.dayKey(s)===day && UI.inVillage && World.area==='village';
+    const active=()=>session===current && d.open && d.isConnected && here();
+    const current=session={abort:()=>{
+      bedtime=false;
+      stopPlay();
+      if(d.open)d.close();
+    }};
+    function stopPlay(){
+      order=null;
+      const clean=dispose;
+      dispose=null;
+      clean?.();
+    }
+    function close(){
+      if(saving)return;
+      stopPlay();
+      d.close();
+    }
+    x.onclick=close;
+    d.addEventListener('cancel',e=>{e.preventDefault();close()});
+    d.addEventListener('close',()=>{
+      stopPlay();
+      if(session!==current)return;
+      session=null;
+      if(bedtime && here() && s.hour===CONFIG.DAY_END)onBedtime();
+    },{once:true});
+    function page(title){
+      stopPlay();
+      d.setAttribute('aria-label',title);
+      d.querySelector('header strong').textContent=title;
+      body.replaceChildren();
+      d.scrollTop=body.scrollTop=0;
+    }
+    function button(box,id,label,run,cls=''){
+      const b=add(box,'button',label,()=>{
+        if(active() && !saving && b.isConnected && !b.disabled)run();
+      },cls);
+      b.id='lk-'+id;
+      return b;
+    }
+    function remaining(){
+      return Game.clockText()+' · 距就寢 '+(CONFIG.DAY_END-s.hour)+' 小時 · 還可出餐 '+
+        Math.min(CONFIG.DAY_END-s.hour,Kitchen.limit-Kitchen.today(s).length)+' 份';
+    }
+    function ingredients(box,r){
+      const list=add(box,'ul','',null,'lk-ingredients');
+      for(const [key,n] of Object.entries(r.items)){
+        const it=Village.itemInfo(key),have=s.inventory[key]||0;
+        const row=add(list,'li','',null,have<n?'lk-short':'');
+        add(row,'span','[['+it.code+'|'+it.emoji+']] '+it.name+' '+have+'／'+n);
+        if(have<n||key==='crop_corn')add(row,'small',' · '+(sources[key]||it.from||'從背包取用'));
+      }
+    }
+    function card(box,r){
+      const q=Kitchen.quote(s,r.id);
+      const row=add(box,'article','',null,'lk-recipe');
+      add(row,'h3',r.title);
+      if(q.bonus)add(row,'strong','今日招牌 ＋5',null,'lk-special');
+      ingredients(row,r);
+      add(row,'p','直接賣 '+q.base+' · 普通 '+q.normal+' · 拿手 '+q.perfect,null,'lk-prices');
+      return row;
+    }
+    function menu(msg=''){
+      page('村莊餐館');
+      if(msg)add(body,'p',msg,null,'lk-message').setAttribute('role','status');
+      add(body,'strong',remaining(),null,'lk-time');
+      button(body,'book','食譜簿',book);
+      if(hasBistro() && typeof BistroUI!=='undefined')BistroUI.entry({s,add,button,body,page,menu,choose});
+      add(body,'p','每份 1 小時，每晚最多 2 份，同一道限做一次。只用背包裡的一般品。');
+      add(body,'small','食材為持有／需要。收款以金幣計，已含招牌加價。');
+      const list=add(body,'div','',null,'lk-menu');
+      for(const r of Kitchen.recipes){
+        const row=card(list,r),reason=Kitchen.check(s,r.id);
+        const b=button(row,r.id,'選這道',()=>choose(r),'lk-primary');
+        b.dataset.recipe=r.id;b.disabled=!!reason;
+        b.setAttribute('aria-label','選擇'+r.title);
+        if(reason){
+          const why=add(row,'p',reason,null,'lk-reason');
+          why.id=b.id+'-why';
+          b.before(why);
+          b.setAttribute('aria-describedby',why.id);
+        }
+      }
+    }
+    function book(){
+      page('食譜簿');
+      const list=add(body,'div','',null,'lk-book');
+      const done=Kitchen.recipes.filter(r=>s.kitchen?.book[r.id]).length;
+      add(list,'h3',Kitchen.stamp(s)?'已點亮紀念章 · 六味小館':'六味小館 · 已做過 '+done+'／6 道');
+      for(const r of Kitchen.recipes){
+        const row=add(list,'article','',null,'lk-recipe'),entry=s.kitchen?.book[r.id];
+        add(row,'h3',r.title);
+        add(row,'p',Kitchen.unlocked(s,r.id)?'累計 '+(entry?.count||0)+' 份 · 拿手 '+(entry?.perfect||0)+' 次':'完成一道家常菜後解鎖');
+      }
+      button(body,'back','回菜單',()=>menu());
+    }
+    function choose(r){
+      page('確認餐點');
+      const row=card(body,r),q=Kitchen.quote(s,r.id);
+      add(row,'p',remaining()+'。出餐花 1 小時。');
+      add(row,'p','親手做共三步，命中兩步就是拿手菜。輕鬆做固定為普通。');
+      if(s.hour===CONFIG.DAY_END-1){
+        add(row,'p','這是今晚最後一餐，收款後就要回家睡覺。');
+        if(Contest.canEnter(s))add(row,'p','今晚的小狗大賽還沒參加。想參賽，請先去比賽舞台。',null,'lk-reason');
+      }
+      if(!hasPlay())add(row,'p','親手料理暫未開放，今晚可以輕鬆做。',null,'lk-reason');
+      const actions=add(row,'div','',null,'lk-actions');
+      button(actions,'manual','親手做',()=>start(r,true),'lk-primary').disabled=!hasPlay();
+      button(actions,'easy','輕鬆做 · '+q.normal+' 金幣',()=>start(r,false));
+      button(actions,'back','回菜單',()=>menu());
+    }
+    function start(r,manual){
+      const reason=Kitchen.check(s,r.id);
+      if(reason)return menu(reason);
+      const ticket={token:'meal-'+(++serial),hour:s.hour,r,manual};
+      if(!manual){
+        order=ticket;
+        return finish(ticket,{token:ticket.token,status:'done',hits:[false,false,false]});
+      }
+      if(!hasPlay())return choose(r);
+      page(r.title);
+      order=ticket;
+      const root=add(body,'div','',null,'lk-play');
+      const model={token:ticket.token,recipeId:r.id,title:r.title,steps:['cut','heat',r.last],dogId:s.party[0]||null};
+      try{
+        const clean=KitchenPlay.mount(root,model,result=>finish(ticket,result));
+        // mount 也可能在回傳清理函式前同步取消。
+        if(order===ticket)dispose=clean;
+        else clean?.();
+      }catch(e){
+        if(order===ticket)menu('料理檯暫時無法使用，尚未扣除食材。');
+      }
+    }
+    async function finish(ticket,result){
+      if(order!==ticket || saving || result?.token!==ticket.token)return;
+      stopPlay();
+      if(!active())return current.abort();
+      if(result.status==='cancel')return menu('已取消，食材和時間都保留了。');
+      const hits=result.hits;
+      if(result.status!=='done'||!Array.isArray(hits)||hits.length!==3||
+         ![0,1,2].every(i=>typeof hits[i]==='boolean'))return menu('料理結果不完整，請重新開火。');
+      const perfect=ticket.manual && hits.filter(Boolean).length>=2;
+      const {r,hour}=ticket;
+      if(s.hour!==hour)return menu('時間已變動，請重新選菜。');
+      const reason=Kitchen.check(s,r.id);
+      if(reason)return menu(reason);
+      const first=!s.kitchen || !Object.keys(s.kitchen.book).length;
+      const q=Kitchen.quote(s,r.id),paid=perfect?q.perfect:q.normal;
+      saving=true;body.inert=true;x.disabled=true;
+      const status=await Game.commit(state=>{
+        if(state!==s||!active()||s.hour!==hour)return null;
+        const next=Kitchen.plan(s,r.id,perfect);
+        if(!next||next.gold-s.gold!==paid)return null;
+        const {gold,inventory,kitchen,journal,regulars}=s;
+        const undo=()=>{
+          Object.assign(s,{gold,hour,inventory});
+          if(kitchen)s.kitchen=kitchen;else delete s.kitchen;
+          if(journal)s.journal=journal;else delete s.journal;
+          if(regulars)s.regulars=regulars;else delete s.regulars;
+        };
+        try{
+          Object.assign(s,next);
+          if(journal)s.journal={...journal};
+          Game.record('sales',paid);
+          return undo;
+        }catch(e){undo();throw e}
+      });
+      saving=false;body.inert=false;x.disabled=false;
+      if(!active())return;
+      if(status!=='ok')return menu(status==='busy'?'上一筆還在寫入，請稍後再試。':'沒能存檔，食材、金幣和時間都已還原。');
+      bedtime=s.hour===CONFIG.DAY_END;
+      page('出餐收據');
+      const receipt=add(body,'section','',null,'lk-receipt');
+      receipt.setAttribute('role','status');
+      add(receipt,'h3',r.title+' · '+(perfect?'拿手菜':'普通'));
+      add(receipt,'strong','收款 '+paid+' 金幣',null,'lk-total');
+      add(receipt,'p','原料可賣 '+q.base+' 金幣，這份多賺 '+(paid-q.base)+' 金幣。'+(q.bonus?'含今日招牌加價 5 金幣。':''));
+      add(receipt,'p','「'+r.comments[Number(perfect)]+'」');
+      if(hasBistro() && s.regulars){
+        const g=Bistro.guest(s),n=s.regulars[Bistro.guests.indexOf(g)];
+        if(Bistro.likes(g,r))add(receipt,'p',g.name+' · '+(n>=3?'熟客 「'+g.line+'」':'來訪 '+n+' / 3'));
+      }
+      if(first)add(receipt,'p','已解鎖三道畜產菜，現在可以用蛋奶做菜了。');
+      add(receipt,'p',remaining());
+      const actions=add(receipt,'div','',null,'lk-actions');
+      if(!bedtime)button(actions,'menu','回菜單',()=>menu(),'lk-primary');
+      button(actions,'close',bedtime?'回家睡覺':'離開餐館',close);
+    }
+    menu();
+  }
+  return {open,cancel};
+})();

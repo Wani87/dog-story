@@ -186,6 +186,8 @@ const Game = (() => {
     state.dogs.forEach(d => { if (!d.trait) Object.assign(d, Dogs.rollExtras()); });   // 舊存檔補上性格/異色
     { const p = state.flags.pendingDog; delete state.flags.pendingDog; if (p && p.id && !Dogs.owned(state, p.id)) Dogs.addDog(state, p.id, p.extras); }      // 登場畫面還沒看完就關掉遊戲的小狗
     sortStrays();
+    if(typeof Ranch!=='undefined')Ranch.restore(state);
+    if(typeof Kitchen!=='undefined')Kitchen.restore(state);
     if (!Array.isArray(data.party)) state.party = null;
     Dogs.fixParty(state);
     Dogs.presets(state);
@@ -195,7 +197,7 @@ const Game = (() => {
     state.grew=Array.isArray(state.grew)?[...new Set(state.grew)].filter(id=>Dogs.owned(state,id)):[];
     const log=state.journal;
     delete state.journal;
-    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest','sales','shopping','planted','tended','pests','parkBall','parkFind']) {
+    if(log?.date===Wild.dayKey(state)) for(const k of ['fish','harvest','sales','shopping','planted','tended','pests','parkBall','parkFind','butterflies']) {
       if(Number.isInteger(log[k]) && log[k]>0 && log[k]<=100000) record(k,log[k]);
     }
     for (const d of state.dogs) if (d.favorite !== true) delete d.favorite;
@@ -220,6 +222,8 @@ const Game = (() => {
     Outfits.ensure(state);
     if (typeof Home !== 'undefined') Home.ensure(state);      // 住宅：不認識的家具留著，位置不對的收回倉庫
     if(typeof DogBoard!=='undefined')DogBoard.restore(state);
+    if(typeof Butterfly!=='undefined')Butterfly.restore(state);
+    if(typeof Life!=='undefined')Life.restore(state);
   }
   // 回傳 'ok'（讀到了）、'none'（本來就沒有存檔，開新遊戲）、'failed'（有存檔但讀不出來，進入還原流程）
   function candidates() {
@@ -406,8 +410,11 @@ const Game = (() => {
     if(log.planted)lines.push('播種 '+log.planted+' 塊');
     if(log.tended)lines.push('照顧 '+log.tended+' 塊田');
     if(log.pests)lines.push('除蟲 '+log.pests+' 處');
+    if(log.butterflies)lines.push('捕獲蝴蝶 '+log.butterflies+' 隻');
     if(log.parkBall)lines.push('公園接球 '+log.parkBall+' 次');
     if(log.parkFind)lines.push('公園尋寶成功 '+log.parkFind+' 次');
+    if(state.ranch?.care?.day===date)lines.push((state.ranch.care.kind==='graze'?'放牧':'餵養')+' '+state.ranch.care.count+' 隻');
+    if(state.kitchen?.day===date && state.kitchen.served.length)lines.push('餐館出餐 '+state.kitchen.served.length+' 份');
     if(log.sales)lines.push('賣出 +'+log.sales+' 金幣');
     if(log.shopping)lines.push('購物 −'+log.shopping+' 金幣');
     if(state.grew?.length)lines.push(state.grew.length+' 隻小狗有了新成長');
@@ -415,16 +422,19 @@ const Game = (() => {
   }
   function sleep() {
     if(typeof DogBoard!=='undefined')DogBoard.sync(state,true);
+    if(typeof Life!=='undefined')Life.nightly(state);
     if(typeof Meadow!=='undefined')Meadow.record(state);
     delete state.grew;
     delete state.journal;
     Farming.nightly(state);
+    if(typeof Ranch!=='undefined')Ranch.nightly(state);
     state.dogDaily = {};
     state.flags.moodDog = null;                       // 許願噴泉：每天早上讓一隻隨機小狗心情大好
     if (state.deco.fountain && state.dogs.length) state.flags.moodDog = state.dogs[Math.floor(Math.random() * state.dogs.length)].id;
     { const L = Pals.night(state); if (L.length) state.flags.newPals = L; else delete state.flags.newPals; }      // 常一起隨行的小狗變成熟伴
     Contest.endOfDay(state);
     advanceDay();
+    if(typeof Kitchen!=='undefined')Kitchen.newDay(state);
     if(typeof Meadow!=='undefined')Meadow.deliver(state);
     if (Contest.ensure(state)) state.flags.newTheme = true;
     Wild.ensure(state); Wild.hunt(state);            // 新的挖掘點與山產、小狗尋寶

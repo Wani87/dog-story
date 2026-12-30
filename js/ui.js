@@ -101,8 +101,13 @@ const UI = (() => {
     const sum = kind => Object.keys(MATERIALS).filter(k => MATERIALS[k].kind === kind).reduce((a, k) => a + (s.inventory[k] || 0), 0);
     $('res-wood').textContent = sum('wood');
     $('res-ore').textContent = sum('ore');
-    $('day-actions').classList.toggle('hidden', night);
-    $('night-actions').classList.toggle('hidden', !night || inVillage);
+    const ranch=area==='ranch';
+    $('day-actions').classList.toggle('hidden', night||ranch);
+    $('night-actions').classList.toggle('hidden', !night || inVillage || ranch);
+    $('ranch-actions').classList.toggle('hidden',!ranch);
+    $('btn-ranch-map').textContent=ranch?'回莊園':'前往畜牧區';
+    $('btn-ranch').textContent='畜牧手帳'+(s.ranch&&Ranch.total(s.ranch.basket)?' · 可收取':'');
+    document.body.classList.toggle('at-ranch',ranch);
     $('village-actions').classList.toggle('hidden', !night || !inVillage);
     // 時間不足 1 小時的行動 disabled
     const can = Game.canSpend();

@@ -95,7 +95,7 @@
   };
   // 小屋及各種選單有多個入口，關閉後以當前地圖與時間恢復音樂。
   setInterval(()=>{if(Game.s&&visibleMusic()!==overlayMusic)paintBgm()},150);
-  const setArea = a => { if(a!=='forest')fishEnd=0; if(a==='forest'||a==='village')Game.s.flags['seen_'+a]=true; UI.setArea(a); syncWild(); intro = false; paintBgm(); UI.refresh(Game.s); };
+  const setArea = a => { if(a!=='village')KitchenUI.cancel(); if(a!=='forest')fishEnd=0; if(a==='forest'||a==='village')Game.s.flags['seen_'+a]=true; UI.setArea(a); syncWild(); intro = false; paintBgm(); UI.refresh(Game.s); };
   // 換地圖：先回到莊園，再從莊園的出入口淡出淡入進去（森林走拱門、村莊走告示牌）
   // 四季演出：這個時機抽到就播。since＝行動開始前播過幾段，中間已經有別的演出就讓位
   const SEASON_SUB = { react_spring_flower: '花瓣飄到手心裡了', react_spring_sneeze: '春天什麼都好，就是花粉太多', react_summer_melon: '休息一下，吃片西瓜', react_summer_splash: '溪水好涼！', react_autumn_harvest: '抱起來剛剛好', react_autumn_leaves: '落葉堆比想像中還深', react_winter_warm: '外面好冷，喝完再睡', react_winter_snow: '有沒有人可以拉我一把…' };
@@ -115,7 +115,10 @@
     if (World.area !== 'farm') await leaveArea();
     if (name === 'farm') return;
     await readyArea(name);
-    if (!await goTo(name === 'forest' ? 'gate' : 'sign')) return false;
+    if (name==='ranch'){
+      const h=World.actors.hero.root.position,g=RanchMap.farmGate;
+      if(Math.hypot(h.x-g.x,h.z-g.z)>3&&!await goToPos(new THREE.Vector3(g.x,0,g.z)))return false;
+    }else if (!await goTo(name === 'forest' ? 'gate' : 'sign')) return false;
     await UI.fade(400, 200, 500, () => { World.enterArea(name); setArea(name); });
     if (name === 'forest' && !Game.isNight()) await seasonal('forest');
     const collie=Dogs.owned(Game.s,'collie_basket');
@@ -124,6 +127,7 @@
   }
   // 森林與村莊的美術在背景下載；如果玩家走得比下載快，就在這裡等
   async function readyArea(name) {
+    if(name==='ranch'){World.ensureArea(name);return;}
     let done = false;
     setTimeout(() => { if (!done) UI.toast(name === 'forest' ? '🌲 森林載入中…' : '🏘️ 村莊載入中…', 4000); }, 150);
     const ok = await Art.need(name); done = true;
@@ -381,6 +385,19 @@
     try { await ContestUI.stage(); } finally { contestOn=false;paintBgm();Busy.set(false); }
     if (Game.s.hour >= CONFIG.DAY_END) { await goToSleep(); }
   }
+  async function ranchTravel(stop){
+    if(Busy.is()||modalOpen())return;
+    if(stop?.tab==='exit'||(!stop&&World.area==='ranch'))return backAction();
+    Busy.set(true);
+    let ok=false;
+    try{
+      if(!stop)ok=await travelTo('ranch')!==false;
+      else if(World.area==='ranch')ok=await goToPos(new THREE.Vector3(stop.x,0,stop.z));
+    }finally{Busy.set(false)}
+    if(!ok||World.area!=='ranch')return;
+    if(stop)RanchUI.open(stop.tab);
+    else UI.toast(Game.s.ranch?'畜牧區 · 靠近圍欄放牧，點動物看近況。':'畜牧區 · 到紅色畜舍領養第一隻小羊。',3200);
+  }
   async function backAction() {
     if (Busy.is()) return; Busy.set(true); await leaveArea(); Busy.set(false);
   }
@@ -397,7 +414,14 @@
     const zones = [];
     const area = World.area;
     const trail = k => { const n = Dogs.trailStep(Game.s, k, Game.seasonIndex()); return n < 0 ? '' : '　' + TRAIL.SHORT[n]; };      // 遇狗線索，一直顯示到遇見為止
-    if (area === 'village') {
+    if (area === 'ranch') {
+      for(const stop of RanchMap.stops){
+        const label=stop.tab==='exit'?'回莊園':!Game.s.ranch?'認識畜舍':stop.tab==='graze'&&!Ranch.check(Game.s,'graze')?'一起放牧 −1 小時':stop.tab==='team'?'安排牧犬':stop.tab==='store'?'補給與擴建':'查看畜舍';
+        zones.push({id:'ranch_'+stop.id,d:dist2(p,stop.x,stop.z)/stop.r,title:stop.title,items:[
+          {label,run:()=>stop.tab==='exit'?backAction():RanchUI.open(stop.tab)}
+        ]});
+      }
+    } else if (area === 'village') {
       const o = World.VILLAGE_OFF;
       for (const id in NPCS) {
         const n = NPCS[id];
@@ -409,12 +433,14 @@
       const S = World.SPOTS;
       if (!night) {
         zones.push({ id: 'stream', d: dist2(p, S.stream.x, S.stream.z) / 2.6, title: '🎣 瀑布釣魚潭' + trail('fish'), items: [act('fish')] });
-        zones.push({ id: 'trail', d: dist2(p, S.trail.x, S.trail.z) / 2.8, title: '⛰️ 巡山步道' + trail('patrol'), items: [act('patrol'), act('patrolquick')] });
+        zones.push({ id: 'trail', d: dist2(p, S.trail.x, S.trail.z) / 2.8, title: '⛰️ 巡山步道' + trail('patrol'), items: [act('patrol'), act('patrolquick'), {label:'⛏️ 苔蘚礦洞',run:MineUI.open}] });
       }
       zones.push({ id: 'fexit', d: dist2(p, S.fexit.x, S.fexit.z) / 2.6, title: '🏡 回莊園', items: [{ label: '🏡 回莊園', run: backAction }] });
     } else {
+      const entry=RanchMap.farmGate;
       const spot=World.SPOTS.dogBoard;
       zones.push({id:'dogBoard',d:dist2(p,spot.x,spot.z)/2.5,title:'小狗留言板',items:[{label:'看留言、寫留言',run:()=>DogBoardView.open(Game.s)}]});
+      zones.push({id:'ranch_gate',d:dist2(p,entry.x,entry.z)/3,title:'畜牧區入口',items:[{label:'前往畜牧區',run:()=>ranchTravel()}]});
       const S = World.SPOTS;
       if (!night) {
         zones.push({ id: 'field', d: World.fieldDist(p.x, p.z) / 3.2, title: `🌾 農田（${Game.s.farm.length} 塊）${trail('farm')}`, items: ['sow', 'farm', 'harvest'].map(act) });
@@ -673,6 +699,13 @@
     if (act === 'toss') await tossDog(id);
   }
 
+  function openKitchen() {
+    if (Busy.is() || modalOpen() || !UI.inVillage || World.area !== 'village') return;
+    if (!Kitchen.hours(Game.s)) return UI.toast('餐館每天 18:00 至 21:00 可開火。');
+    // 餐館已在同一筆交易內扣時。最後一張收據關閉後才離村。
+    KitchenUI.open(goToSleep);
+  }
+
   async function visitNpc(id) {
     if (Busy.is() || !UI.inVillage) return;
     Busy.set(true);
@@ -695,6 +728,8 @@
     const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&(TwigStory.status(d).available||PromiseBook.next(d)!==null));
     const storyKey=stories.map(d=>d.id+(d.after?4:TwigStory.status(d).done)).join(',');
     const priority=[];
+    if(s.ranch?.last==='short')priority.push('畜舍牧草不夠，昨晚牧犬沒能代班。白天可以免費放牧。');
+    if(s.ranch&&Ranch.total(s.ranch.basket))priority.push('畜舍有 '+Ranch.total(s.ranch.basket)+' 份產物可以領取。');
     if(s.day===CONTEST.DAY&&!s.contest.done)priority.push('今晚 18 點到村莊舞台參加「'+Contest.theme(s).name+'」');
     if(s.month%2===0&&s.day>=12)priority.push(Meadow.calendar(s).split('\n')[0]);
     if(ripe.length){ const g=s.farm.find((t,i)=>Farming.bigOf(s,i)); priority.push('有 '+ripe.length+' 塊田可以收成了'+(g?'，還長出一顆巨大的'+CROPS[g.crop].name+'！':'')); }
@@ -826,6 +861,7 @@
   function syncAll(snap) {
     const s = Game.s;
     World.applySeason(Game.seasonIndex(s));
+    World.syncRanch(s);
     World.setTime(s.hour, snap);
     World.syncFarm(s.farm);
     World.syncDogs(s);
@@ -1023,8 +1059,11 @@
     Art.dress(document.body);          // 介面的表情符號換成美術圖
     Art.apply();                       // 用美術圖覆蓋佔位圖（沒有美術的項目維持佔位圖）
     World.init(document.getElementById('game'));
+    World.onReturnHome=()=>setArea('farm');
 
     Game.onChange((s, kind) => {
+      if (kind === 'init' || kind === 'reset' || kind === 'newday') KitchenUI.cancel();
+      if(World.area==='ranch')World.syncRanch(s);
       if (kind === 'init' || kind === 'reset') { syncAll(true); paintBgm(); return; }
       World.applySeason(Game.seasonIndex(s));
       Outfits.apply();
@@ -1096,10 +1135,15 @@
     World.walkTick = (meters, dt) => Walk.step(meters,dt,World.area);
     World.onHunt = (k, id) => { if (HUNT_SAY[k] && DOG_BY_ID[id]) UI.toast(HUNT_SAY[k](DOG_BY_ID[id].name), 3000); };
     Meadow.forest=enterForest;
+    document.getElementById('btn-ranch-map').onclick=()=>ranchTravel();
+    document.querySelectorAll('#ranch-actions [data-ranch]').forEach(b=>{
+      b.onclick=()=>ranchTravel(RanchMap.stops.find(q=>q.id===b.dataset.ranch));
+    });
     watchUpdates();
     setInterval(()=>{updatePrompt();const blocked=Busy.is()||modalOpen();Meadow.scene(blocked);DogBoardView.scene(blocked)},120);
     window.addEventListener('keydown', onInteractKey);
     document.getElementById('btn-stage').addEventListener('click', () => stageAction());
+    document.getElementById('btn-kitchen').addEventListener('click', openKitchen);
     document.getElementById('btn-back').addEventListener('click', () => backAction());
     document.querySelector('#game').addEventListener('click', e => {
       if (World.area !== 'village') return;
@@ -1108,6 +1152,14 @@
     });
     document.querySelector('#game').addEventListener('click', e => {
       if (World.area === 'village' || Busy.is() || modalOpen()) return;
+      if(World.area==='ranch'){
+        const a=World.pickStock(e.clientX,e.clientY);
+        if(a){
+          const b=Ranch.breeds[a.kind];
+          UI.toast(b.name+' · '+(a.days<b.grow?'幼年':'成年')+'　♥ '+a.bond+'　'+Ranch.next(a)+' 晚後有'+b.good);
+          return;
+        }
+      }
       const id = World.pickDog(e.clientX, e.clientY);
       if(World.pickDogBoard(e.clientX,e.clientY,!!id)){DogBoardView.open(Game.s);return}
       if (id) { if (!Game.isNight() && ropeDog(id)) tugDog(id); else dogYard(id); }
@@ -1120,6 +1172,12 @@
       UI.toast('已幫你脫困！如果還是不對，請用' + Meadow.path('save') + ' 複製存檔碼後重新整理頁面', 4000);
     });
     document.getElementById('btn-history').addEventListener('click',openReleaseHistory);
+    LifeUI.bind(maybeContestNotice);
+    document.getElementById('btn-coast').addEventListener('click',async()=>{
+      if(!World.canMove()||!Life.daylight(Game.s))return;
+      if(World.area!=='farm')await backAction();
+      if(World.canMove()&&World.area==='farm'&&Life.daylight(Game.s))CoastUI.open();
+    });
     document.getElementById('btn-save').addEventListener('click', () => { if (!Busy.is()) SaveUI.open(); });
     document.getElementById('btn-data').addEventListener('click', () => { if (!Busy.is()) GameData.openPanel(); });
     document.getElementById('btn-layout').addEventListener('click', () => { if (!Busy.is()) Layout.openPanel(); });

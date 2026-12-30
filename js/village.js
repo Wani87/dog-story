@@ -81,6 +81,8 @@ const Village = {
     let p = 0;
     if (key.startsWith('crop_')) p = CROPS[key.slice(5)] ? CROPS[key.slice(5)].price : 0;
     else if (key.startsWith('fish_')) { const f = FISH.find(f => f.id === key.slice(5)); p = f ? f.price : 0; }
+    else if(typeof Ranch!=='undefined'&&Ranch.goods[key])p=Ranch.goods[key].price;
+    else if(typeof Life!=='undefined'&&Life.goods[key])p=Life.goods[key].price;
     return Math.round(p * m);
   },
   sellables(s, npcId) {
@@ -88,6 +90,8 @@ const Village = {
   },
   // 商品資訊（名稱、圖示代號、emoji）；key：seed_x / crop_x / fish_x / treat / 材料 id
   itemInfo(key) {
+    if(typeof Life!=='undefined'&&Life.goods[key])return Life.goods[key];
+    if(typeof Ranch!=='undefined'&&Ranch.goods[key])return Ranch.goods[key];
     if (key.startsWith('seed_') && CROPS[key.slice(5)]) { const c = CROPS[key.slice(5)]; return { name: c.name + '種子', code: key, emoji: c.emoji }; }
     if (key.startsWith('crop_') && CROPS[key.slice(5)]) { const c = CROPS[key.slice(5)]; return { name: c.name, code: key, emoji: c.emoji }; }
     if (key.startsWith('fish_')) { const f = FISH.find(f => f.id === key.slice(5)); if (f) return { name: f.name, code: key, emoji: f.emoji }; }
@@ -157,7 +161,7 @@ const Village = {
     const key = this.dayKey(s), n = NPCS[npcId], C = s.flags.chats = s.flags.chats || {}, D = s.flags.clueDay = s.flags.clueDay || {}, first = !C[npcId] || C[npcId].day !== key;
     C[npcId] = { day: key, n: 1 };
     if (first && D[npcId] !== key && Math.random() < SHOP.WILD_CLUE) {
-      const near = DOGS.filter(d => !d.legend && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && (n.kind === 'any' || n.kind === 'season' || d.trigger === n.kind));     // 專長：釣魚 / 農田 / 巡山
+      const near = DOGS.filter(d => !d.legend && !d.storyOnly && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && (n.kind === 'any' || n.kind === 'season' || d.trigger === n.kind));     // 專長：釣魚 / 農田 / 巡山
       if (near.length) { const d = Requests.any(near); D[npcId] = key; Dogs.addHint(s, d.id); return { text: `${Requests.any(n.pre)}\n${Dogs.clueText(d)}`, clue: d.id }; }
     }
     return { text: Story.season(s, npcId) || Requests.any(NPC_LINES[npcId].concat(n.greet || [])), clue: null };

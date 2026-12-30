@@ -57,6 +57,10 @@ const Art = (() => {
     sh.artScale = j.name === 'hero' || j.name.startsWith('outfit_') ? 1.3 : j.name.startsWith('npc_') ? 1.3 : j.name.startsWith('dog') ? 1.45 : 1;   // 留白較多，放大到和佔位圖視覺大小相近
     if (/^(deco_|decal_|tree_|waterfall_(?!water)|sign_|prop_|town_|river_(?!bank)|farm_(?!house|tile|yard)|forest_(way|paw))/.test(j.name)) { sh.texture.generateMipmaps = true; sh.texture.minFilter = THREE.LinearMipmapLinearFilter; }   // 在遊戲裡顯示得很小，縮圖才不會有鋸齒
     if (!used.includes(j.name)) used.push(j.name);
+    // 舊版犬圖存放在 drop，並不經過 jobsOf 的 dogs 分支。共用原圖的犬也要取代佔位圖。
+    if (j.name.startsWith('dog_')) for (const dog of DOGS) {
+      if (dog.poseId && 'dog_'+dog.poseId===j.name) register({...j,name:'dog_'+dog.id});
+    }
   }
   // 一個檔案的內容 -> 圖片工作清單
   function jobsOf(name) {
@@ -94,6 +98,7 @@ const Art = (() => {
   // 夜晚互動的專屬動作圖（night-<小狗id>.js，由 tools/build_night.py 產生）：打開互動畫面才載入。回傳 { eat, belly } 圖片，沒有就是 {}
   const nightP = {};
   function needNight(id) {
+    id=DOG_BY_ID[id]?.poseId||id;
     if (!M || !(M.night || []).includes(id)) return Promise.resolve({});
     if (!nightP[id] && Object.keys(nightP).length >= 8) delete nightP[Object.keys(nightP)[0]];
     if (!nightP[id]) nightP[id] = script('night-' + id).then(n => { const d = ART_LOADED[n].pose, ks = Object.keys(d); return Promise.all(ks.map(k => decode(k, d[k], 2))).then(r => { const o = {}; r.forEach(j => { if (j) o[j.name] = j.img; }); return o; }); })
@@ -101,7 +106,10 @@ const Art = (() => {
     return nightP[id];
   }
   // 莊園裡的日常動作圖：kind＝'gait'（走、跑）、'life'（其餘）、'night'（吃、翻肚子）。只載入檔案，回傳 { 動作: 圖片網址 }，要畫時才解碼
-  function needPoses(kind, id) { return !M || !(M[kind] || []).includes(id) ? Promise.resolve(null) : script(kind + '-' + id).then(n => ART_LOADED[n].pose); }
+  function needPoses(kind, id) {
+    id=DOG_BY_ID[id]?.poseId||id;
+    return !M || !(M[kind] || []).includes(id) ? Promise.resolve(null) : script(kind + '-' + id).then(n => ART_LOADED[n].pose);
+  }
   // 演出圖（react-<名稱>.js，由 tools/build_react.py 產生）：回傳 { uri, cells }，沒有圖或載入失敗就是 null
   const reactP = {};
   function needReact(code) {

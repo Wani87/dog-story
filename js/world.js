@@ -1,5 +1,5 @@
 // 2.5D 場景：Three.js 等距（正交）攝影機 + 3D 地板 + Billboard 角色
-// 三張地圖：莊園（農田、狗屋、小屋）、森林溪流（瀑布釣魚、巡山）、村莊市集。鏡頭跟著主角走。
+// 四張地圖：畜牧區、莊園（農田、狗屋、小屋）、森林溪流（瀑布釣魚、巡山）、村莊市集。鏡頭跟著主角走。
 const World = (() => {
   const L = CONFIG.LAYOUT, F = L.farm;
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -17,7 +17,7 @@ const World = (() => {
   const clock = new THREE.Clock();
   const CAM_DIST = 30;
   let viewSize = 19;
-  let area = 'farm';          // farm | forest | village
+  let area = 'farm';          // farm | forest | village | ranch
   let elderTree = null;       // 千年巨木：主角走到後面時變半透明
   let shoalMat = null;        // 森林岸邊的淺水，顏色跟著季節
   let shadowDirty = true; const shadowFocus = V3(0, 0, 0);
@@ -39,8 +39,8 @@ const World = (() => {
     home:     V3(L.home.x, 0, L.home.z),
     farm:     V3(F.x + fieldHalf.x + 0.6, 0, F.z + 0.5),
     gate:     V3(L.gate.x, 0, L.gate.z + 2.0),
-    dogBoard: V3(L.doghouse.x - 2.7, 0, L.doghouse.z + 1.1),
     doghouse: V3(L.doghouse.x + 1.8, 0, L.doghouse.z + 0.8),
+    dogBoard: V3(L.doghouse.x - 2.7, 0, L.doghouse.z + 1.1),
     sign:     V3(L.sign.x - 1.8, 0, L.sign.z),
     stream:   V3(FO.x + LP.dock.x, 0, FO.z + LP.dock.z - 0.4),     // 瀑布潭碼頭
     trail:    V3(FO.x + LP.trail.x, 0, FO.z + LP.trail.z),        // 巡山步道
@@ -192,7 +192,7 @@ const World = (() => {
     const A = areas[name], four = code === 'town_tree' ? S4('town_tree_') : null;
     if (four ? !four.every(c => Assets.get(c)) : !Assets.get(code)) return null;
     if (!force && blockedIn(name, x, z)) return null;
-    const sp = artSprite(four ? four[0] : code, x, z, width, null, !four && mirror);
+    const sp = artSprite(four ? four[0] : code, x, z, width, null, !four && mirror, name==='ranch' && force);
     if (four) seasonSprites.push({ sp, codes: four });
     if (code === 'deco_lamp') addHalo(x, z, 2.3, 2.4, 3.2);
     if (NO_WINTER.includes(code)) wintersOff.push(sp);
@@ -431,7 +431,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   const FADE_TO = 0.34, treeMask = {};
   let fadeT = 0; const fading = new Set();
   function maskOf(kind) {
-    const code = kind.codes[curSeason], sh = Assets.get(code); if (!sh) return null;
+    return artMask(kind.codes[curSeason]);
+  }
+  function artMask(code) {
+    const sh = Assets.get(code); if (!sh) return null;
     if (!treeMask[code]) { const c = Assets.makeCanvas(48, 48), g = c.getContext('2d'); g.drawImage(sh.texture.image, 0, 0, 48, 48); const d = g.getImageData(0, 0, 48, 48).data, a = new Uint8Array(48 * 48); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; treeMask[code] = a; }
     return treeMask[code];
   }
@@ -496,7 +499,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   const labels = []; let labelsOn = true;
   function setLabels(v) { labelsOn = v; labels.forEach(s => { s.visible = v; }); }
-  function addLabel(text, x, y, z) { const s = labelSprite(text); s.position.set(x, y, z); scene.add(s); labels.push(s); s.visible = labelsOn; }
+  function addLabel(text, x, y, z) { const s = labelSprite(text); s.position.set(x, y, z); scene.add(s); labels.push(s); s.visible = labelsOn; return s; }
 
   // 美術插槽：如果有這個代號的美術（art_drop 放進去後由 build_art.py 做進 art_data.js），就畫成立牌（Billboard），回傳 sprite；沒有就回傳 null，呼叫端畫佔位 3D。
   // width＝世界座標寬度（高度依圖的比例），腳底在地面。parent 預設是場景。
@@ -672,10 +675,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     };
   }
 
-  function artSprite(code, x, z, width, parent, mirror) {
+  function artSprite(code, x, z, width, parent, mirror, ranchFixture = false) {
     const sh = Assets.get(code); if (!sh) return null;
-    const own = mobileFarmArt.test(code) || /^(farm_house|farm_doghouse|forest_dock|forest_elder|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
-    const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), litGroup(code), isGlow(code));
+    const own = ranchFixture || mobileFarmArt.test(code) || /^(farm_house|farm_doghouse|forest_dock|forest_elder|town_tree)/.test(code), key = code + (mirror ? '|m' : '');     // 會個別換圖的不共用
+    const group = ranchFixture && /^(farm_|sign_)/.test(code) ? 'town' : litGroup(code);
+    const material = (!own && spriteMats[key]) || lit(new THREE.SpriteMaterial({ map: mirror ? mirrorTex(sh.texture) : sh.texture, transparent: true, alphaTest: 0.05 }), group, isGlow(code));
     if (FARM_ART[code] && (own || !spriteMats[key])) slant(material);
     if (!own) spriteMats[key] = material;
     if (!winterArt.some(w => w.m === material) && !/^(farm_house|town_tree)/.test(code) && Art.have(code + '_winter')) winterArt.push({ m: material, code, mirror, base: material.map });
@@ -924,8 +928,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   const fieldDist = (x, z) => Math.hypot(Math.max(0, Math.abs(x - field.cx) - field.hx), Math.max(0, Math.abs(z - field.cz) - field.hz));
 
   // 農莊的地形：小路、庭院、池塘、小溪、木柵欄都照 js/farm_map.js 畫
-  function buildTerrain(A) {
-    const M = FARM_MAP; A.brook = [];
+  function buildTerrain(A, M = FARM_MAP) {
+    A.brook = [];
     const bank = () => mat(0xe3d3a4), wm = new THREE.MeshLambertMaterial({ color: 0x4aa8e0 }); waterMats.push(wm); wm.emissive.setRGB(0.012, 0.05, 0.075); const flows = [];
     M.streams.forEach(s => {
       const P = s.pts.map(([x, z]) => V3(x, 0, z)), b = ribbon(P, s.w + 0.9, bank(), { y: 0.02, feather: 0.5, jit: 0.3, order: -7 }); tiled(b, 'river_bank', 4, 0xc4c2be); flows.push(ribbon(P, s.w, wm, { y: 0.045, feather: 0.22, jit: 0.16, order: -6 }));
@@ -934,17 +938,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     M.ponds.forEach((e, i) => { tiled(blob(e.x, e.z, e.rx + 1, e.rz + 1, bank(), { y: 0.02, feather: 0.16, jit: 0.16, order: -7, seed: i * 7 }), 'river_bank', 4, 0xc4c2be); flows.push(blob(e.x, e.z, e.rx, e.rz, wm, { y: 0.045, feather: 0.05, jit: 0.14, order: -6, seed: i * 7 })); A.ells.push({ x: e.x, z: e.z, rx: e.rx + 0.5, rz: e.rz + 0.5 }); });
     if (tileTex(WATER_SEASON[0])) { flows.forEach(f => worldUV(f, 5)); wm.userData.tiled = true; }
     M.yards.forEach((e, i) => { const m = blob(e.x, e.z, e.rx, e.rz, mat(0xd9bf8f), { y: 0.024, feather: 0.22, jit: 0.16, order: -6, seed: i * 5 + 2 }), YS = 'farm_yard_stone'; if (!(i === 0 && seasonal(m, [YS, YS, YS, YS + '_winter'], 5, 'yard')) && !seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path); });
-    M.paths.forEach(p => pathAlong(p.pts, p.w));
+    M.paths.forEach(p => pathAlong(p.pts, p.w, M.yards));
     M.fences.forEach(f => f.pts.slice(1).forEach((q, i) => fenceLine(A, ...f.pts[i], ...q)));
     // 池塘上的小碼頭、睡蓮
     M.docks.forEach(d => { const sp = artSprite('forest_dock', d.x, d.z, d.w, null, !!d.flip); if (!sp) return; sp.center.set(0.5, 0.52); sp.renderOrder = -1; sp.material = sp.material.clone(); sp.material.color = TINTS.scene.c; sp.material.depthTest = sp.material.depthWrite = false; A.frees.push({ x: d.x, z: d.z, hx: d.hx, hz: d.hz }); });
-    M.floats.forEach(([code, x, z, w, flip], i) => { const sp = prop('farm', code, x, z, w, 0, !!flip, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 }); });
+    M.floats.forEach(([code, x, z, w, flip], i) => { const sp = prop(A.name, code, x, z, w, 0, !!flip, true); if (sp) bobbers.push({ sp, y: sp.position.y, t: i * 1.3 }); });
   }
   // 順著很多點走的小路
-  function pathAlong(pts, w = 2) {
+  function pathAlong(pts, w = 2, yards = FARM_MAP.yards) {
     const P = pts.map(([x, z]) => V3(x, 0, z)), m = ribbon(P, w / 2, mat(0xd9bf8f), { feather: 0.5, jit: 0.4 }); if (!seasonal(m, DIRT4, 4, DIRT_TINT)) tiled(m, 'path_dirt', 4, TINT.path);
     const c = new THREE.CatmullRomCurve3(P, false, 'centripetal'), n = Math.ceil(c.getLength() / 1.25), S = c.getSpacedPoints(n), R = rng(Math.round(pts[0][0] * 31 + pts[1][1] * 17) | 0);
-    for (let i = 1; i < n; i++) { const a = S[i - 1], b = S[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, off = (R() < 0.5 ? -1 : 1) * (w / 2 + 0.05 + R() * 0.5), x = S[i].x - (b.z - a.z) / l * off, z = S[i].z + (b.x - a.x) / l * off, q = R(); if (FARM_MAP.yards.some(e => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2 < 0.9)) { R(); R(); } else if (q < 0.7) artSprite('deco_grass_tuft', x, z, 0.5 + R() * 0.4, null, R() < 0.5); else if (q < 0.86) artSprite('deco_rock', x, z, 0.4 + R() * 0.4, null, R() < 0.5); }
+    for (let i = 1; i < n; i++) { const a = S[i - 1], b = S[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, off = (R() < 0.5 ? -1 : 1) * (w / 2 + 0.05 + R() * 0.5), x = S[i].x - (b.z - a.z) / l * off, z = S[i].z + (b.x - a.x) / l * off, q = R(); if (yards.some(e => ((x - e.x) / e.rx) ** 2 + ((z - e.z) / e.rz) ** 2 < 0.9)) { R(); R(); } else if (q < 0.7) artSprite('deco_grass_tuft', x, z, 0.5 + R() * 0.4, null, R() < 0.5); else if (q < 0.86) artSprite('deco_rock', x, z, 0.4 + R() * 0.4, null, R() < 0.5); }
   }
   // 木柵欄：沿 x 或 z 走都可以，圖貼在直立面上，斜度由鏡頭產生。和立牌一樣沿鏡頭推前，前後遮擋才對
   // 每段重疊一根木樁，要往柵欄的正面（不是沿著柵欄）逐段錯開，不然重疊處在同一平面，鏡頭一動就會閃
@@ -1032,6 +1036,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const calm = (x, z) => M.calm.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]) || M.yards.some(e => inEll(x, z, e, 0.3)) || wet(x, z, 0.8);      // 整理過的地方不撒石頭和雜草
     const keepClearNear = (x, z) => Math.hypot(x - FOUNTAIN.x, z - FOUNTAIN.z) < 2.4 || Math.hypot(x - BENCH.x, z - BENCH.z) < 1.8 || Math.hypot(x - L.home.x, z - L.home.z) < 1.5 || LAMPS.some(p => Math.hypot(x - p[0], z - p[1]) < 0.8);
     buildExtras(A, 'farm', 0, 0, true);
+    if (Layout.extras('farm').some(o=>o.art==='farm_barn')) addLabel('畜牧區',RanchMap.farmGate.x-1.15,6.9,RanchMap.farmGate.z-1.15);
     // 花
     const flowerColors = [0xff8fa3, 0xffe066, 0xffffff, 0xb28dff];
     for (let i = 0, n = 0; i < 2400 && n < 300; i++) {
@@ -1401,10 +1406,32 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const r = renderer.domElement.getBoundingClientRect(); camera.updateMatrixWorld();
     return { unit: r.height / viewSize, pts: farmTiles.slice(0, FIELD.size(field.level)).map(m => { const a = V3(m.position.x, 0.28 + up, m.position.z).project(camera); return { x: r.left + (a.x + 1) / 2 * r.width, y: r.top + (1 - a.y) / 2 * r.height }; }) };
   }
+  // 各圍欄最外側相對門口的投影距離。正值在右，負值在左。
+  // 草場西側的成羊會從原位再移動 1.55，連同身體半寬預留到 7.15，避免靠上搖桿。
+  const penEdge={pasture:-7.15,pond:7.45,coop:4.2,cow:4.95};
+  let ranchFrame=null, ranchCard=null;
   function focusTarget() {                       // 跟著主角；靠近邊界時提早停下，不會照到樹林外面
     if (fieldFn) return V3(field.cx, 0, field.cz);
     const h = actors.hero.root.position, b = areas[area].bounds, m = Math.min(5, viewMin * viewMin * 0.0425);   // 拉得很近時要貼著主角，否則主角會跑出畫面
     const t = V3(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
+    if(area==='ranch'&&touchPx){
+      // 羊群和鴨群在停靠點的外側。窄畫面朝欄內帶一點，拉近時仍保留主角周圍的空間。
+      const portrait=container.clientWidth<container.clientHeight;
+      for(const q of RanchMap.stops){
+        const edge=penEdge[q.id];
+        if(!edge)continue;
+        const k=clamp(1-Math.hypot(h.x-q.x,h.z-q.z)/4,0,1);
+        if(!k)continue;
+        let offset=q.id==='pond'||portrait&&q.id==='pasture'?Math.min(1.7,viewMin*.145):0;
+        // 滿隊拉近時，外側留給互動提示及搖桿，不跟著每一隻游動的鴨子晃。
+        if(ranchFrame){
+          const margin=edge<0?ranchFrame.left:ranchFrame.right;
+          offset=Math.max(offset,(Math.abs(edge)+margin-camera.right)*Math.SQRT1_2);
+        }
+        const shift=Math.sign(edge)*offset*k;
+        t.x+=shift;t.z-=shift;
+      }
+    }
     if (area === 'forest') {                     // 走近水潭時，鏡頭往瀑布帶，讓整座瀑布入鏡
       const d = Math.hypot(h.x - FO.x, h.z - FO.z + 15), k = clamp((17 - d) / 8, 0, 1) * clamp((viewMin - 6) / 4.8, 0, 1);
       t.lerp(V3(FO.x - 0.5, 0, FO.z - 18.5), 0.62 * k * k * (3 - 2 * k));
@@ -1423,16 +1450,233 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const k = clamp(fieldK + (fieldFn ? dt : -dt) * 3, 0, 1); if (k !== fieldK) { fieldK = k; applyView(); }
     placeCamera();
   }
+  // 畜牧區。場地只建一次，放牧活動與實際飼養數量分開，沒有領養就不顯示家畜。
+  function buildRanchArea() {
+    const {ox,oz,halfX,halfZ,terrain,props,stops}=RanchMap;
+    const A=newArea('ranch',[ox-halfX,ox+halfX,oz-halfZ,oz+halfZ]);
+    bigGround(ox,oz,mat(CONFIG.GRASS[curSeason]),GRASS4,GRASS_TINT);
+    buildTerrain(A,terrain);
+    A.stalls=[];A.fixtures=[];
+    for(const [code,x,z,w,flip,r] of props){
+      const sp=prop('ranch',code,ox+x,oz+z,w,r||0,!!flip,true);
+      if(!sp)continue;
+      artFoot(A,code,ox+x,oz+z,w,!!flip,sp);
+      A.fixtures.push({code,x:ox+x,z:oz+z,sp});
+    }
+    A.signs=RanchMap.labels.map(([text,x,z,h])=>({text,sp:addLabel(text,ox+x,h,oz+z)}));
+    const any=R=>[ox+(R()-.5)*29,oz+(R()-.5)*25];
+    const segs=terrain.paths.flatMap(p=>p.pts.slice(1).map((v,i)=>[{x:p.pts[i][0],z:p.pts[i][1]},{x:v[0],z:v[1]}]));
+    const pens=Object.values(RanchMap.slots).flat();
+    const free=(x,z)=>!pens.some(([dx,dz])=>Math.hypot(x-ox-dx,z-oz-dz)<1.65)
+      && !segs.some(([a,b])=>distSeg(x,z,a,b)<1.45)
+      && !stops.some(q=>Math.hypot(x-q.x,z-q.z)<1.65)&&Math.hypot(x-ox,z-oz)>3.4;
+    scatter('ranch',741,[['deco_flowers',1,0,39],['deco_grass_tuft',.8,0,50],['river_bush',1.55,0,14]],any,free,1.2);
+    groundDecals('ranch',750,28,any,free);
+    for(const [x,z,k] of [[-13,11,1.1],[-13.3,-11.5,1.06],[-1,-12.2,.94],[12.3,-10.5,1.15],[13,1.5,.84],[4.1,11.7,.78],[-5.5,11.7,.9],[-14,3,.81]]){
+      makeTree(A,ox+x,oz+z,k);
+    }
+    forestBelt(A,754,(x,z)=>x-ox>11&&z-oz>10&&Math.abs(x-ox-z+oz-2)<1.8);
+    // 各槽位重用動作圖，不為每次抵達、讀檔或長大新增場景物件。
+    for(const [kind,locs] of Object.entries(RanchMap.slots)){
+      const b=Ranch.breeds[kind],base={sheep:1.75,hen:1.05,cow:2.35,duck:1.15}[kind];
+      locs.forEach(([dx,dz],slot)=>{
+        for(const young of [true,false]){
+          const code=young&&b.small||b.art,x=ox+dx,z=oz+dz,w=base*(young ? .74 : 1),flip=slot===1;
+          const sp=artSprite(code,x,z,w,null,flip);
+          if(!sp)continue;
+          lit(sp.material,'actor'); // 入夜仍和跟隨犬一樣清楚，保留動作圖與原本的深度。
+          artFoot(A,code,x,z,w,flip,sp);
+          addFarmAnimal(A,sp,code,x,z,w);
+          sp.visible=false;
+          A.stalls.push({sp,kind,slot,young});
+        }
+      });
+    }
+  }
+  // 沿用樹木的透明遮罩，依照建物腳底線判斷前後。拱門中空處不會讓整座門淡出。
+  function ranchCovers({code,x,z,sp}, actor) {
+    const p=actor.root.position,w=sp.scale.x,h=sp.scale.y;
+    const back=x+z-p.x-p.z,side=(p.x-p.z-x+z)*Math.SQRT1_2;
+    // 犬橫向站立，頭比軀幹偏左或偏右。路燈和拱門同時擋住邊緣時，各自也要讓位。
+    const half=actor.isDog?clamp(actor.baseW*.25,.32,.6):.32;
+    if(back<=0||back*.395>h||Math.abs(side)>w*.5+half)return false;
+    const mask=artMask(winterOn&&Assets.get(code+'_winter')?code+'_winter':code);
+    if(!mask)return false;
+    const line=FARM_ART[code]?.line;
+    const height=actor.isDog?Math.min(actor.baseH,1.65):2.25;
+    let covered=0;
+    for(const dx of [-half,0,half]){
+      let u=.5+(side+dx)/w;
+      if(u<0||u>=1)continue;
+      if(sp.userData.mirror)u=1-u;
+      if(line){
+        const i=line.findIndex(v=>v[0]>=u);
+        if(i>0){
+          const [a,b]=line[i-1],[c,d]=line[i];
+          if(back<=2*1.2674*w*(b+(u-a)/(c-a)*(d-b)))continue;
+        }
+      }
+      for(const f of [.2,.46,.7,.9]){
+        const v=.04+(back*.3945+height*f)/h;
+        if(v<1&&mask[Math.floor((1-v)*48)*48+Math.floor(u*47.99)])covered++;
+      }
+    }
+    return covered>=(actor.isDog?2:3);
+  }
+  function ranchView(dt){
+    const A=areas.ranch,party=[actors.hero,...partyIds.map(id=>dogActors[id])];
+    // 靠近提示每 120 毫秒才刷新。剛關閉犬選單時，別讓「今日牧場」閃回來攔走下一次點擊。
+    const p=actors.hero.root.position;
+    const card=document.getElementById('today-card');
+    const near=RanchMap.stops.some(q=>Math.hypot(p.x-q.x,p.z-q.z)<q.r);
+    card?.classList.toggle('ranch-near',near);
+    const bounds=ranchFrame&&!near&&card?.getBoundingClientRect();
+    ranchCard=bounds?.width?bounds:!near&&ranchFrame?.entryCard;
+    for(const item of A.fixtures){
+      const {sp}=item;if(!sp.visible)continue;
+      const m=sp.material,goal=party.some(a=>ranchCovers(item,a))?FADE_TO:1;
+      if(m.opacity===goal)continue;
+      m.opacity+=(goal-m.opacity)*Math.min(1,dt*10);
+      if(Math.abs(goal-m.opacity)<.01)m.opacity=goal;
+      m.depthWrite=m.opacity===1;
+    }
+    if(!labelsOn)return;
+    // 地標固定在設施上方。排除遮住角色、家畜、介面或只剩半截字的標牌。
+    const w=container.clientWidth,h=container.clientHeight,px=h/viewSize;
+    camera.updateMatrixWorld();
+    const avoid=[],point=V3(0,0,0);
+    const project=p=>{
+      point.copy(p).project(camera);
+      return [(1+point.x)*w/2,(1-point.y)*h/2];
+    };
+    const protect=(p,s)=>{
+      const [x,y]=project(p),half=s.scale.x*px*.37;
+      avoid.push({left:x-half,right:x+half,top:y-s.scale.y*px*.93,bottom:y+2});
+    };
+    party.forEach(a=>protect(a.root.position,a.sprite));
+    for(const {sp} of A.stalls)if(sp.visible)protect(sp.position,sp);
+    for(const el of document.querySelectorAll('#hud>div,#fn-btn,#actions .action-row,#near-prompt,#stick,#farm-dock,#today-card,#toast.show,#dev-btn')){
+      const r=el.getBoundingClientRect();
+      if(r.width&&r.height)avoid.push(r);
+    }
+    const font=clamp(30*3*px/256,12,16),scale=font*256/(30*px);
+    for(const {text,sp} of A.signs){
+      sp.scale.set(scale,scale/4,1);
+      const [x,y]=project(sp.position),half=(text.length+1)*font/2;
+      const left=x-half-2,right=x+half+2,top=y-font,bottom=y+font;
+      sp.visible=left>=0&&right<=w&&top>=0&&bottom<=h&&
+        !avoid.some(r=>left<r.right&&right>r.left&&top<r.bottom&&bottom>r.top);
+      if(sp.visible)avoid.push({left,right,top,bottom});
+    }
+  }
+  // 依目前動作圖的透明度穿透空白處，鏡像與翻轉沿用貼圖設定。
+  let stockPixel;
+  function animalVisibleAt({object,uv}){
+    if(!object.visible||!object.material.visible)return false;
+    const {map,alphaTest}=object.material;
+    if(!map?.image||!uv)return true;
+    if(!stockPixel){
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=1;
+      stockPixel=canvas.getContext('2d',{willReadFrequently:true});
+    }
+    const p=map.transformUv(uv.clone()),img=map.image;
+    const x=clamp(Math.floor(p.x*img.width),0,img.width-1);
+    const y=clamp(Math.floor(p.y*img.height),0,img.height-1);
+    stockPixel.clearRect(0,0,1,1);
+    stockPixel.drawImage(img,x,y,1,1,0,0,1,1);
+    return stockPixel.getImageData(0,0,1,1).data[3]>=255*alphaTest;
+  }
+  // Three 的 Sprite 射線只看整張圖的平面。牛羊和鴨的貼圖還會依腳底線改變深度，
+  // 用同一份 footGeometry 的頂點內插，鏡射後左右順序也和 slant 著色器一致。
+  function ranchHitDistance({object,uv,distance}){
+    if(!object.userData.roaming||!uv)return distance;
+    const pos=object.geometry.attributes.position,x=uv.x-.5;
+    for(let i=0;i<pos.count;i+=4){
+      const a=pos.getX(i),b=pos.getX(i+1),t=(x-a)/(b-a);
+      if(t>=0&&t<=1)return distance-((1-t)*pos.getZ(i)+t*pos.getZ(i+1));
+    }
+    return distance;
+  }
+  // 犬與家畜一起做射線檢查，先遇到的可見像素才能接到點擊。
+  function ranchHit(x,y){
+    const list=areas.ranch.stalls.filter(a=>a.sp.visible);
+    const hit=ray(x,y,[...list.map(a=>a.sp),...dogSprites()],hits=>{
+      let front=null,near=Infinity;
+      for(const hit of hits){
+        if(!animalVisibleAt(hit))continue;
+        const d=ranchHitDistance(hit);
+        if(d<near){near=d;front=hit}
+      }
+      return front;
+    });
+    if(!hit)return null;
+    const dog=hit.object.userData.dogId;
+    if(dog)return {dog};
+    const slot=list.find(a=>a.sp===hit.object);
+    return {stock:Game.s.ranch?.herd.filter(a=>a.kind===slot.kind)[slot.slot]};
+  }
+  // 移動中的動物可能在放開前離開指尖。只在同一次 click 分派期間共用按下時的結果，
+  // 讓手機點地走路與主程式開選單用同一個目標。其他座標查詢仍讀取目前畫面。
+  let ranchTap=null;
+  function bindRanchTap(el){
+    const dragged=(t,e)=>Math.hypot(e.clientX-t.x,e.clientY-t.y)>14; // 同手機手勢門檻
+    el.addEventListener('pointerdown',e=>{
+      if(area!=='ranch')return;
+      if(!e.isPrimary){if(ranchTap)ranchTap.drag=true;return;}
+      ranchTap=null;
+      if(e.button!==0||!World.canMove?.())return;
+      const {clientX:x,clientY:y,pointerId}=e;
+      ranchTap={x,y,pointerId,hit:ranchHit(x,y)};
+    });
+    el.addEventListener('pointermove',e=>{
+      const t=ranchTap;
+      if(t&&!t.click&&t.pointerId===e.pointerId&&dragged(t,e))t.drag=true;
+    });
+    el.addEventListener('pointercancel',()=>{ranchTap=null;});
+    el.addEventListener('click',e=>{
+      const t=ranchTap;
+      if(!t||t.click||area!=='ranch'||(e.pointerId>0&&e.pointerId!==t.pointerId))return;
+      if(t.drag||dragged(t,e)){
+        ranchTap=null;e.stopImmediatePropagation();return;
+      }
+      t.click=e;
+    },true);
+  }
+  function ranchTarget(x,y){
+    const e=ranchTap?.click;
+    if(e&&e.currentTarget===container&&e.clientX===x&&e.clientY===y)return ranchTap.hit;
+    return ranchHit(x,y);
+  }
+  function pickStock(x,y){
+    if(area==='ranch')return ranchTarget(x,y)?.stock;
+  }
+  function syncRanch(s){
+    const A=areas.ranch;
+    if(!A)return;
+    const byKind={};
+    for(const a of s.ranch?.herd||[])(byKind[a.kind]??=[]).push(a);
+    for(const {sp,kind,slot,young} of A.stalls){
+      const a=byKind[kind]?.[slot];
+      sp.visible=!!a&&(a.days<Ranch.breeds[kind].grow)===young;
+    }
+  }
+
   function placeParty(cx, cz) {
     const list = partyIds.length ? partyIds.map(id => dogActors[id]) : [actors.dog];
     list.forEach((a, i) => {
       let x = cx - 0.9 - (i % 3) * 0.5, z = cz + 0.7 + Math.floor(i / 3) * 0.6 + (i % 2) * 0.3;
+      if(area==='ranch'&&list.length>1){
+        const q=ranchPackSpot(a,true);
+        if(q){x=q.x;z=q.z}
+        a.idleT=2+Math.random()*2;
+      }
       if (blockedIn(area, x, z)) { x = cx; z = cz; }
       a.root.position.set(x, 0, z); a.target = null; a.path = null; a.area = area;
     });
   }
   // ---------- 每張地圖一個群組：只畫目前所在的地圖；森林與村莊等美術載好才建 ----------
-  const areaGroup = {}, builders = { farm: () => buildFarmArea(), forest: () => buildForestArea(), village: () => buildVillageArea() };
+  const areaGroup = {}, builders = { ranch: buildRanchArea, farm: () => buildFarmArea(), forest: () => buildForestArea(), village: () => buildVillageArea() };
   function capture(name, fn) {
     const n0 = scene.children.length; fn();
     const G = areaGroup[name] || (areaGroup[name] = new THREE.Group());
@@ -1451,19 +1695,23 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   function enterArea(name) {
+    ranchTap=null;
     ensureArea(name); clearEmotes(); for (const id in dogActors) if (!partyIds.includes(id)) DogLife.end(dogActors[id]);      // 換場：留守小狗的動作與特效都收掉
     const prev = area;
+    if(prev==='ranch'&&name!==prev)document.getElementById('today-card')?.classList.remove('ranch-near');
     batchesDirty = batchesDirty || area !== name;
     area = name; showArea();
     let p;
-    if (name === 'forest') p = V3(SPOTS.fexit.x, 0, SPOTS.fexit.z - 0.8);
+    if (name === 'ranch') { syncRanch(Game.s); p = RanchMap.spawn; }
+    else if (name === 'forest') p = V3(SPOTS.fexit.x, 0, SPOTS.fexit.z - 0.8);
     else if (name === 'village') p = V3(SPOTS.vexit.x + 1.6, 0, SPOTS.vexit.z - 0.6);
-    else p = prev === 'forest' ? SPOTS.gate : prev === 'village' ? SPOTS.sign : SPOTS.home;
+    else p = prev === 'ranch' ? RanchMap.farmGate : prev === 'forest' ? SPOTS.gate : prev === 'village' ? SPOTS.sign : SPOTS.home;
     const h = actors.hero;
     h.root.position.set(p.x, 0, p.z); h.target = null; h.path = null; h.pose = null; h.area = name;
-    placeParty(p.x, p.z);
     resize();
     snapFocus();
+    ranchCard=ranchFrame?.entryCard;
+    placeParty(p.x, p.z);
   }
   // ---------- 每天的挖掘點與山產（規則在 wild.js） ----------
   // 從入口走得到的格子
@@ -1486,7 +1734,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // spot＝小狗尋寶的位置：只找空地、不畫任何記號，離入口遠一點
   function syncWild(w, spot) {
     treasure = spot || null;
-    const name = area; if (!w || !areas[name] || name === 'village') return false;
+    const name = area; if (!w || !areas[name] || name === 'village' || name === 'ranch') return false;
     const all = [...w.items, ...(w.dig ? [w.dig] : []), ...(spot ? [spot] : [])].filter(o => o.a === name), b = areas[name].bounds; let moved = false, canReach = null;
     all.forEach(o => {
       if (o.x !== undefined && roomFor(name, o.x, o.z, 0.3) && (name !== 'farm' || fieldDist(o.x, o.z) > 0.8)) return;
@@ -1551,7 +1799,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     cancelApproach();
     h.pose = null;
     const nx = p.x + wx * step, nz = p.z + wz * step;
-    if (blocked(p.x, p.z)) { p.x = nx; p.z = nz; }          // 已經卡在障礙物裡（例如務農後站在田裡）：允許自由走出來
+    if (area === 'ranch') slideRanch(p, nx, nz);
+    else if (blocked(p.x, p.z)) { p.x = nx; p.z = nz; }          // 已經卡在障礙物裡（例如務農後站在田裡）：允許自由走出來
     else {
       if (!blocked(nx, p.z)) p.x = nx;
       if (!blocked(p.x, nz)) p.z = nz;
@@ -1571,7 +1820,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           if (!blocked(x, z)) { p.set(x, 0, z); break outer; }
         }
       }
-      if (blocked(p.x, p.z)) { const d = area === 'village' ? V3(SPOTS.vexit.x + 1.6, 0, SPOTS.vexit.z - 0.6) : area === 'forest' ? SPOTS.fexit : SPOTS.home; p.copy(d); }
+      if (blocked(p.x, p.z)) { const d = area === 'village' ? V3(SPOTS.vexit.x + 1.6, 0, SPOTS.vexit.z - 0.6) : area === 'forest' ? SPOTS.fexit : area === 'ranch' ? RanchMap.spawn : SPOTS.home; p.copy(d); }
     }
     placeParty(p.x, p.z);
   }
@@ -1604,7 +1853,57 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const A = areas[name], R = 0.5, [x0, x1, z0, z1] = A.bounds;
     return A.coarse || (A.coarse = rasterize(name, R, 0.5, Math.ceil((x1 - x0) / R), Math.ceil((z1 - z0) / R), 0.22));       // 稍微外擴，走路不貼著障礙
   }
+  // 畜牧區木欄比低幀率的一步還窄，牧草車的斜角也可能落在格點之間。
+  // 尋路拉直和實際移動共用同一段腳底軌跡，直接比對地圖上現有的固定輪廓。
+  function ranchLineFree(a, b) {
+    const A=areas.ranch, dx=b.x-a.x, dz=b.z-a.z;
+    if (blockedIn('ranch',b.x,b.z,true)) return false;
+    const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x), top=Math.min(a.z,b.z), bottom=Math.max(a.z,b.z);
+    // 和一條起點 (x,z)、方向 (u,v) 的有限邊線相交。
+    const crosses=(x,z,u,v)=>{
+      const det=dx*v-dz*u;
+      if (!det) return false;
+      const t=((x-a.x)*v-(z-a.z)*u)/det, s=((x-a.x)*dz-(z-a.z)*dx)/det;
+      return t>0 && t<1 && s>=0 && s<=1;
+    };
+    // 此區的矩形都是沿地圖軸向的柵欄，池塘沒有開放碼頭。
+    for (const {x,z,hx,hz} of A.rects) {
+      if (right<=x-hx || left>=x+hx || bottom<=z-hz || top>=z+hz) continue;
+      if (crosses(x-hx,z-hz,2*hx,0) || crosses(x-hx,z+hz,2*hx,0) ||
+          crosses(x-hx,z-hz,0,2*hz) || crosses(x+hx,z-hz,0,2*hz)) return false;
+    }
+    for (const c of A.circles) {
+      if (right<c.x-c.r || left>c.x+c.r || bottom<c.z-c.r || top>c.z+c.r) continue;
+      if (distSeg(c.x,c.z,a,b)<c.r) return false;
+    }
+    for (const o of A.polys) {
+      if (!o.sp.visible || o.sp.userData.roaming || right<o.b[0] || left>o.b[1] || bottom<o.b[2] || top>o.b[3]) continue;
+      if (o.r) {
+        if (distSeg(o.x,o.z,a,b)<o.r) return false;
+      } else {
+        for (let i=0,j=o.p.length-1;i<o.p.length;j=i++) {
+          const [x,z]=o.p[j];
+          if (crosses(x,z,o.p[i][0]-x,o.p[i][1]-z)) return false;
+        }
+      }
+    }
+    for (const e of A.ells) {
+      const unit=p=>({x:(p.x-e.x)/e.rx,z:(p.z-e.z)/e.rz});
+      if (distSeg(0,0,unit(a),unit(b))<1) return false;
+    }
+    return true;
+  }
+  // 鍵盤、搖桿與犬的側滑也要檢查整段。被走動中的家畜擠到時仍可離開。
+  function slideRanch(p, nx, nz) {
+    const crowded=blockedIn('ranch',p.x,p.z);
+    const move=(x,z)=>{
+      if ((x===p.x && z===p.z) || !ranchLineFree(p,{x,z}) || (!crowded && blockedIn('ranch',x,z))) return false;
+      p.x=x; p.z=z; return true;
+    };
+    return move(nx,nz) || move(nx,p.z) || move(p.x,nz);
+  }
   function lineFree(name, a, b) {
+    if (name === 'ranch') return ranchLineFree(a,b);
     const g = fineGrid(name), len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(len / 0.25));
     for (let i = 1; i <= n; i++) {
       const t = i / n, ix = Math.round((a.x + (b.x - a.x) * t - g.x0) / g.R), iy = Math.round((a.z + (b.z - a.z) * t - g.z0) / g.R);
@@ -1619,11 +1918,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const free = (i, j) => i >= 0 && j >= 0 && i < w && j < h && !cells[j * w + i];
     const nearest = p => {
       const ci = clamp(Math.floor((p.x - x0) / R), 0, w - 1), cj = clamp(Math.floor((p.z - z0) / R), 0, h - 1);
-      if (free(ci, cj)) return cj * w + ci;
+      // 靠近欄杆時，最近的空格可能在另一側。起、終點都要能連上格心。
+      const connected=(i,j)=>free(i,j) && (name!=='ranch' || ranchLineFree(p,{x:x0+(i+.5)*R,z:z0+(j+.5)*R}));
+      if (connected(ci, cj)) return cj * w + ci;
       let best = -1, bd = 1e9;
       for (let r = 1; r < 40 && best < 0; r++) {
         for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
-          if (Math.max(Math.abs(di), Math.abs(dj)) !== r || !free(ci + di, cj + dj)) continue;
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r || !connected(ci + di, cj + dj)) continue;
           const d = di * di + dj * dj; if (d < bd) { bd = d; best = (cj + dj) * w + ci + di; }
         }
       }
@@ -1669,7 +1970,14 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function walkTo(a, goal, cb) {
     const pts = findPath(a.area || area, a.root.position, goal);
+    // 無路時 findPath 的直線備案不能穿過柵欄，也不能回報已抵達。
+    if (a.area==='ranch' && pts.some((q,i)=>!ranchLineFree(i ? pts[i-1] : a.root.position,q))) {
+      a.path=a.target=a.onArrive=null;
+      if (cb) cb(false);
+      return false;
+    }
     a.path = pts.slice(1); a.target = pts[0]; a.onArrive = cb || null;
+    return true;
   }
   // 小狗用：直線走得到就直走，否則（限頻）重新算路
   function steer(a, goal) {
@@ -1679,11 +1987,12 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   // 點擊 NPC / 小狗（射線偵測）
-  function ray(clientX, clientY, list) {
+  function ray(clientX, clientY, list, select) {
     const r = renderer.domElement.getBoundingClientRect();
     const v = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(v, camera);
-    return rc.intersectObjects(list, false)[0] || null;
+    const hits=rc.intersectObjects(list, false);
+    return (select ? select(hits) : hits[0]) || null;
   }
   // 點地面走過去（手機用）：螢幕座標 → 地面座標 → 尋路；點到走不到的地方就走到附近
   function walkToScreen(cx, cy) {
@@ -1696,9 +2005,12 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       outer: for (let d = 0.5; d < 5; d += 0.5) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, x = hit.x + Math.cos(a) * d, z = hit.z + Math.sin(a) * d; if (!blocked(x, z)) { hit.x = x; hit.z = z; ok = true; break outer; } }
       if (!ok) return false;
     }
-    heroGoToPos(hit); return true;
+    return heroGoToPos(hit);
   }
   function pickNpc(cx, cy) { const h = ray(cx, cy, Object.values(npcActors).map(a => a.sprite)); return h ? h.object.userData.npc : null; }
+  function dogSprites() {
+    return Object.values(dogActors).filter(a => a.root.visible && (a.area || 'farm') === area).map(a => a.sprite);
+  }
   let boardSprite=null;
   function pickDogBoard(cx,cy,overDog=false){
     if(area!=='farm'||!boardSprite)return false;
@@ -1708,8 +2020,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return !!hit && hit.uv.x>.06 && hit.uv.x<.94 && hit.uv.y>.13 && hit.uv.y<.95;
   }
   function pickDog(cx, cy) {
-    const list = Object.values(dogActors).filter(a => a.root.visible && (a.area || 'farm') === area).map(a => a.sprite);
-    const h = ray(cx, cy, list); return h ? h.object.userData.dogId : null;
+    if(area==='ranch')return ranchTarget(cx,cy)?.dog??null;
+    const h = ray(cx, cy, dogSprites()); return h ? h.object.userData.dogId : null;
   }
   // 附近的狗（含隨行的），由近到遠
   function dogsNear(x, z, r, onlyStay = true) {
@@ -1770,13 +2082,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (a.manual) { moving = true; a.manual = false; }
     if (a.target) {
       const p = a.root.position, dx = a.target.x - p.x, dz = a.target.z - p.z, dist = Math.hypot(dx, dz);
-      if (dist < 0.08) {
+      // 畜牧區確實走到轉角才換目標，避免提早轉彎時切過障礙邊緣。
+      if (dist < (a.area === 'ranch' ? 1e-6 : 0.08)) {
         a.target = null;
         if (a.path && a.path.length) a.target = a.path.shift();
         else { a.path = null; const cb = a.onArrive; a.onArrive = null; if (cb) cb(); }
       } else {
         const step = Math.min(dist, a.speed * dt), nx = p.x + dx / dist * step, nz = p.z + dz / dist * step;
         if (!a.isDog) { p.x = nx; p.z = nz; moving = true; }
+        else if (a.area==='ranch') {
+          moving=slideRanch(p,nx,nz);
+          if (!moving) { a.target=a.path=null; a.replanT=0; }
+        }
         else {      // 小狗會被樹、建築擋住：滑過去或放棄
           const A = a.area || area;
           if (blockedIn(A, p.x, p.z) || !blockedIn(A, nx, nz)) { p.x = nx; p.z = nz; moving = true; }
@@ -1833,7 +2150,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   // ---------- 對外：移動 / 姿勢 ----------
   function heroGoTo(spotName, cb) { const h = actors.hero; h.pose = null; walkTo(h, SPOTS[spotName], cb); }
-  function heroGoToPos(pos, cb) { const h = actors.hero; h.pose = null; walkTo(h, pos, cb); }
+  function heroGoToPos(pos, cb) { const h = actors.hero; h.pose = null; return walkTo(h, pos, cb); }
   function setHeroPose(p) { actors.hero.pose = p; }
   function dogBounce(sec = 1) { partyIds.forEach((id, i) => { if (dogActors[id]) dogActors[id].bounce = sec + i * 0.15; }); if (!partyIds.length) actors.dog.bounce = sec; }
 
@@ -2026,7 +2343,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     clearEmotes();
     for (const id in dogActors) DogLife.end(dogActors[id]);
     partyIds = ids.filter(id => dogActors[id] && !dogActors[id].guardian);
-    partyIds.forEach((id, i) => { dogActors[id].slot = i; dogActors[id].area = area; });
+    if(area==='ranch')applyView();
+    partyIds.forEach((id, i) => {
+      const a=dogActors[id];
+      a.slot=i;
+      // 從「留在家」切回隨行時，犬還在莊園座標，不能從另一張地圖直接尋路。
+      if(area==='ranch'&&a.area!==area){
+        a.root.position.copy(ranchPackSpot(a,true)||actors.hero.root.position);
+        a.path=a.target=null;a.replanT=0;a.idleT=2;
+      }
+      a.area=area;
+    });
     for (const id in dogActors) {
       if (partyIds.includes(id)) continue;
       const a = dogActors[id];
@@ -2136,13 +2463,28 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   // ---------- 隨行小狗：跟著主角，停下來時各做各的事（坐、散步、聞聞、玩耍） ----------
   const lastHero = V3(0, 0, 0); let heroMoving = false;
-  function freeSpot(cx, cz, rMin, rMax) {
+  function freeSpot(cx, cz, rMin, rMax, dog) {
+    const from=dog.root.position;
     for (let k = 0; k < 8; k++) {
       const ang = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
       const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
-      if (!blocked(x, z)) return V3(x, 0, z);
+      if (blocked(x, z)) continue;
+      if (area==='ranch') {
+        // 兩端都有空位，途中仍可能繞到角色正後方。散步前連中間的投影一起檢查。
+        if (!ranchLineFree(from,{x,z})) continue;
+        const team=partyIds.length>1,hp=actors.hero.root.position;
+        if(team&&(!ranchLineFree(hp,{x,z})||Math.hypot(x-hp.x,z-hp.z)>3.2))continue;
+        const dx=x-from.x,dz=z-from.z,n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.25));
+        let i=1;
+        for(;i<=n;i++){
+          const u=from.x+dx*i/n,v=from.z+dz*i/n;
+          if(!clearRanchSpot(u,v)||team&&ranchPackGap(dog,u,v,false)<(i===n?1.12:.88))break;
+        }
+        if(i<=n)continue;
+      }
+      return V3(x, 0, z);
     }
-    return V3(cx, 0, cz);
+    return area==='ranch'?null:V3(cx, 0, cz);
   }
   // ---------- 小狗尋寶：隊長依照主角離寶物多近做反應 ----------
   let treasure = null;                 // { a, x, z }，由 syncWild 設定
@@ -2195,8 +2537,77 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return await prompt();
     } finally { scouting = false; a.speed = speed; a.target = a.path = null; }
   }
+  // 休息時別停在角色正後方，也別擋在小雞與幼羊前面。
+  function clearRanchSpot(x,z,center=focus){
+    const hp=actors.hero.root.position;
+    const side=(x-z-center.x+center.z)*Math.SQRT1_2;
+    if(touchPx&&Math.abs(side)>camera.right-(partyIds.length>1?1.08:.8))return false;
+    if(ranchFrame){
+      const {px,left,right}=ranchFrame;
+      const foot=camera.top-1.22+(x+z-center.x-center.z)*.3945;
+      if(ranchCard&&(camera.right+side-1.1)*px<ranchCard.right&&foot*px>ranchCard.top&&(foot-2.3)*px<ranchCard.bottom)return false;
+      if(side<left-camera.right+1.15||side>camera.right-right-1.15)return false;
+    }
+    if(Math.abs(x-z-hp.x+hp.z)<1.05&&hp.x+hp.z>x+z)return false;
+    return !areas.ranch.stalls.some(({sp,young,kind})=>{
+      if(!sp.visible)return false;
+      const p=sp.position;
+      // 幼畜容易被大型犬蓋住，夜間深色犬也容易和花斑乳牛重疊。手機依兩者的投影多留空間。
+      const small=ranchFrame&&(young||kind==='hen'||kind==='duck');
+      // 同一排的成羊連同羊毛較寬，別讓犬把臉藏在羊身後。
+      const width=small?1.75:ranchFrame&&kind==='sheep'?2.15:1.15;
+      const depth=small?4.8:ranchFrame&&kind==='cow'?4.15:3.2;
+      return Math.abs(x-z-p.x+p.z)<width&&Math.abs(x+z-p.x-p.z+2*DEPTH_BIAS)<depth;
+    });
+  }
+  // 牧犬小屋等停靠點旁有建築物。預定位置被擋住時，往兩側找同樣距離的空位。
+  function ranchDogSpot(hp, ang, ring, beside=false) {
+    for (const offset of [0,1,-1,2,-2,3,-3,4]) {
+      const t=ang+offset*Math.PI/4;
+      const q=V3(hp.x+Math.cos(t)*ring,0,hp.z+Math.sin(t)*ring);
+      if(beside&&(Math.abs(q.x-q.z-hp.x+hp.z)<1.1||!clearRanchSpot(q.x,q.z)))continue;
+      if (!blocked(q.x,q.z) && ranchLineFree(hp,q)) return q;
+    }
+    return beside?null:hp.clone();
+  }
+  // 等距鏡頭把前後距離壓短。停下時依隊序保留落點，散步時同時避開同伴和牠正走向的位置。
+  function ranchPackGap(dog,x,z,forming){
+    const h=actors.hero.root.position;
+    // 手機遠景下，大犬站在前排時可能只留後排小犬的耳朵。腳底和身體中段都要留空間。
+    const gap=(p,other)=>{
+      const dy=(x+z-p.x-p.z)*.3945;
+      const body=ranchFrame&&other?dy-(dog.baseH-other.baseH)*.5:dy;
+      return Math.hypot((x-z-p.x+p.z)*Math.SQRT1_2,Math.min(Math.abs(dy),Math.abs(body)));
+    };
+    let space=gap(h);
+    for(const id of partyIds){
+      const other=dogActors[id];
+      if(other===dog||forming&&other.slot>dog.slot)continue;
+      const end=other.path?.at(-1)||other.target;
+      if(end)space=Math.min(space,gap(end,other));
+      if(!forming||!end)space=Math.min(space,gap(other.root.position,other));
+    }
+    return space;
+  }
+  function ranchPackSpot(dog,forming,moving=false){
+    const h=actors.hero.root.position,p=dog.root.position,center=focusTarget();
+    let best=null,score=-Infinity;
+    // 欄口狹窄，停下後多找半個角度的空位。行進時維持原來的取樣量。
+    const steps=ranchFrame&&!moving?48:24;
+    for(const r of [1.35,2.1,2.95,3.2])for(let k=0;k<steps;k++){
+      const t=2.4+k*2*Math.PI/steps,x=h.x+r*Math.cos(t),z=h.z+r*Math.sin(t);
+      if(!clearRanchSpot(x,z,center))continue;
+      const gap=ranchPackGap(dog,x,z,forming);
+      const cost=moving ? .23 : ranchFrame ? .025 : .06;
+      const value=Math.min(1.6,gap)-.05*r-cost*Math.min(6,Math.hypot(x-p.x,z-p.z));
+      if(value<=score||blocked(x,z)||!ranchLineFree(h,{x,z}))continue;
+      score=value;best=V3(x,0,z);
+    }
+    return best;
+  }
   function updateParty(dt) {
     const hp = actors.hero.root.position;
+    const wasMoving=heroMoving;
     heroMoving = hp.distanceToSquared(lastHero) > 0.000004;
     lastHero.copy(hp);
     const list = partyIds.length ? partyIds.map(id => dogActors[id]) : [actors.dog];
@@ -2206,19 +2617,47 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       if (i === 0 && (scouting || partyIds.length && huntLeader(a, dt))) { updateActor(a, dt); return; }
       const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z, d = Math.hypot(dx, dz);
       const ring = 1.0 + 0.3 * i;
-      if (d > 3.4 || (heroMoving && d > ring + 0.5)) {
+      const team=area==='ranch'&&list.length>1;
+      if(team&&heroMoving){
+        // 轉彎時仍優先跟著隊伍走向，分散目標而不把同行犬當成擋路的牆。
+        a.packT=(a.packT||0)-dt;
+        if(!wasMoving||a.packT<=0){
+          const q=ranchPackSpot(a,true,true)||ranchDogSpot(hp,i*1.26+2.4,ring);
+          steer(a,q);a.speed=d>5?11:8.4;a.packT=.12;
+        }
+        updateActor(a,dt);return;
+      }
+      if(team&&!heroMoving&&dt>0&&!actors.hero.target){
+        const p=a.root.position;
+        if(wasMoving||!a.target&&(d>3.4||!clearRanchSpot(p.x,p.z)||!ranchLineFree(hp,p)||ranchPackGap(a,p.x,p.z,!ranchFrame)<(ranchFrame?1.1:.95))){
+          const q=ranchPackSpot(a,wasMoving);
+          if(q&&q.distanceToSquared(p)>.001){
+            a.replanT=0;steer(a,q);a.speed=d>6?11:7.4;a.idleT=2+Math.random()*2;
+          }
+        }
+        if(a.target){updateActor(a,dt);return}
+      }
+      const misplaced=area==='ranch' && !heroMoving && !a.target && (d<.55 || !ranchLineFree(hp,a.root.position));
+      if (d > 3.4 || (heroMoving && d > ring + 0.5) || misplaced) {
         const ang = i * 1.26 + 2.4;
-        let gx = hp.x + Math.cos(ang) * ring, gz = hp.z + Math.sin(ang) * ring;
-        if (blocked(gx, gz)) { gx = hp.x; gz = hp.z; }
         a.speed = d > 6 ? 11 : 7.4; a.idleT = 0.6 + Math.random();
-        steer(a, V3(gx, 0, gz));
+        if (area==='ranch') steer(a,ranchDogSpot(hp,ang,ring));
+        else {
+          const gx = hp.x + Math.cos(ang) * ring, gz = hp.z + Math.sin(ang) * ring;
+          steer(a, blocked(gx, gz) ? hp.clone() : V3(gx, 0, gz));
+        }
       } else if (!heroMoving) {
+        // 腳底雖然分開，斜向投影仍會讓停在主角正後方的犬完全消失。
+        if(area==='ranch'&&!a.target&&dt>0&&!clearRanchSpot(a.root.position.x,a.root.position.z)){
+          const side=ranchDogSpot(hp,i*1.26+2.4,ring,true);
+          if(side){a.target=side;a.speed=4;a.idleT=2;}
+        }
         a.idleT -= dt;
         if (a.idleT <= 0 && !a.target) {
           const r = Math.random();
           if (r < 0.35) { a.idleT = 2 + Math.random() * 3; }
-          else if (r < 0.72) { a.target = freeSpot(hp.x, hp.z, 1.0, 2.8); a.speed = 1.9; a.idleT = 3 + Math.random() * 3; }
-          else if (r < 0.9) { a.target = freeSpot(a.root.position.x, a.root.position.z, 0.4, 0.8); a.speed = 1.1; a.idleT = 2 + Math.random() * 2; }
+          else if (r < 0.72) { a.target = freeSpot(hp.x, hp.z, 1.0, 2.8, a); a.speed = 1.9; a.idleT = 3 + Math.random() * 3; }
+          else if (r < 0.9) { a.target = freeSpot(a.root.position.x, a.root.position.z, 0.4, 0.8, a); a.speed = 1.1; a.idleT = 2 + Math.random() * 2; }
           else { a.bounce = 1.2; a.idleT = 2.5; pop('🎾', a.root.position.x, a.root.position.z, 1.4, 0.5); }
         }
       }
@@ -2285,6 +2724,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (GRASS4.some(c => c.endsWith(['spring', 'summer', 'autumn', 'winter'][seasonIdx]) && !Assets.get(c)) && Art.have(GRASS4[seasonIdx])) Art.needSeason(seasonIdx).then(ok => { if (ok && curSeason === seasonIdx) applySeason(seasonIdx); });
     else if (seasonIdx === 3 && Art.have('farm_barn_winter') && !Assets.get('farm_barn_winter')) Art.needSeason(3).then(ok => { if (ok && curSeason === 3 && Assets.get('farm_barn_winter')) applySeason(3); });      // 農莊冬季包比草地晚到
     applySeasonArt(seasonIdx); applyWinter(seasonIdx === 3); if (areas.forest) areas.forest.fine = areas.forest.coarse = null; if (areas.farm) { areas.farm.fine = areas.farm.coarse = null; if (area === 'farm' && actors.hero && blocked(actors.hero.root.position.x, actors.hero.root.position.z)) unstick(); }      // 冬天收起來的擺設不擋路，換季要重算
+    if (areas.ranch) areas.ranch.fine=areas.ranch.coarse=null;
     if (seasonIdx === 3) ['forest', 'village'].forEach(a => { if (areas[a] && !winterDone[a]) Art.needWinter(a).then(ok => { if (ok && !winterDone[a]) { winterDone[a] = true; if (curSeason === 3) applySeason(3); } }); });
     for (const k in treeMatCache) seasonTree(treeMatCache[k]);
     fading.forEach(sp => seasonTree(sp.material));
@@ -2441,7 +2881,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function toScreen(p, hgt = 1.6) { const r = renderer.domElement.getBoundingClientRect(), a = V3(p.x, 0, p.z).project(camera), y = v => r.top + (1 - v) / 2 * r.height; return { x: r.left + (a.x + 1) / 2 * r.width, y: y(a.y), top: y(a.y + 2 * hgt / viewSize) }; }
   function setTouchScale(px) { touchPx = px; resize(); }
   function setZoom(z) {
-    if (touchPx) { const h = container.clientHeight, f = fullView(); touchPx = h / f / clamp(z, h / f / nearPx(h), TOUCH_FAR); }
+    if (touchPx) {
+      const h = container.clientHeight, f = fullView();
+      if (!h || !container.clientWidth) return;
+      touchPx = h / f / clamp(z, h / f / nearPx(h), TOUCH_FAR);
+      if (area==='ranch') {
+        // 雙指移動只改投影，不重設尚在顯示的畫布。下一次縮放從目前可見倍率開始。
+        applyView();
+        touchPx=h/f/zoom;
+        return;
+      }
+    }
     else zoom = clamp(z, 0.7, 1.35);
     resize();
   }
@@ -2454,8 +2904,35 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function applyView() {
     const w = container.clientWidth, h = container.clientHeight, aspect = w / h, f = fullView(); if (!w || !h) return;
-    if (touchPx) zoom = clamp(h / f / touchPx, h / f / nearPx(h), TOUCH_FAR);
-    viewSize = f * zoom; let up = Math.max(0, (10.85 - viewSize) * 0.336);  // 主角原本在畫面中心上方約 2 單位，拉近後要把鏡頭往上帶，免得被切到
+    const ranchPhone=area==='ranch'&&touchPx;
+    const pack=ranchPhone&&partyIds.length>1;
+    const scale=ranchPhone?Math.max(1,390/Math.min(w,h)):1;
+    ranchFrame=null;
+    let top,bottom;
+    const headroom=4.9,footroom=1.9;
+    if(pack){
+      // 同時預留夜間時間列及後排家畜，避免入夜或回春時跳動。前排犬腳下方是提示或捷徑列。
+      const css=getComputedStyle(document.body),inset=k=>parseFloat(css.getPropertyValue('--s'+k))||0;
+      top=52+inset('t');
+      bottom=(w>h&&h<=520?82:h<=520?238:h<=620?258:288)+inset('b');
+      const sideControls=w>h&&h<=520;
+      const left=inset('l')+(sideControls?104:0),right=inset('r')+(sideControls?112:0);
+      const maxPx=Math.max(16,Math.min((w-left-right)/(sideControls?8.8:9.4),(h-top-bottom)/(headroom+footroom)));
+      // 遠景要能在淺色泥地上辨識小型犬。極短橫向仍留出兩級差，不改玩家儲存的手勢倍率。
+      const minPx=Math.min(24,Math.max(22,maxPx-2));
+      const px=clamp(touchPx/scale,Math.min(minPx,maxPx),maxPx);
+      zoom=clamp(h/f/scale/px,h/f/nearPx(h),TOUCH_FAR);
+      // 換區初幀仍顯示上一站的提示，量不到卡片。先預留短橫向兩列的空間，顯示後以實際尺寸為準。
+      const entryCard=sideControls?{right:inset('l')+188,top:top+3,bottom:top+93}:null;
+      ranchFrame={px,left:left/px,right:right/px,entryCard};
+    }else if(touchPx)zoom=clamp(h/f/touchPx,h/f/nearPx(h),TOUCH_FAR);
+    viewSize = f * zoom * scale;
+    let up = Math.max(0, (10.85 - viewSize) * 0.336);  // 主角原本在畫面中心上方約 2 單位，拉近後要把鏡頭往上帶，免得被切到
+    if(area==='ranch'&&!touchPx&&h>=600)up=Math.max(up,1.15);
+    // 短橫向把角色留在捷徑列上方，鏡頭多收進前方的畜舍屋頂與雞舍。
+    if(area==='ranch'&&touchPx&&w>h&&h<=520)up=1.22+viewSize*.10;
+    if(pack)up=clamp(up,1.22+(top/h-.5)*viewSize+headroom,1.22+(.5-bottom/h)*viewSize-footroom);
+    else if(area==='ranch'&&partyIds.length>1)up=Math.max(-1.05,Math.min(up,1.22+(.5-265/h)*viewSize-1.8));
     if (fieldK) {                    // 看整片田：依田的大小和上下介面算出剛好放得下的範圍，再慢慢過去
       const m = fieldGap = fieldFn ? fieldFn() : fieldGap, W = (field.hx + field.hz) * 1.415 + 1.6, H = (field.hx + field.hz) * 0.79 + 2.4, k = fieldK * fieldK * (3 - 2 * fieldK);
       const size = Math.max(9, W / aspect, H / Math.max(0.35, 1 - (m.top + m.bottom) / h));
@@ -2469,6 +2946,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 
   function init(el) {
     container = el;
+    bindRanchTap(el);
     renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: 'high-performance' });     // 高解析度螢幕本身就夠細，不需要再做反鋸齒
     renderer.shadowMap.autoUpdate = false;      // 影子只在換地圖、時間或鏡頭移動夠多時重畫（見 updateShadow）
     renderer.shadowMap.enabled = true;
@@ -2637,7 +3115,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       crystal.rotation.y += dt * 0.8;
       crystal.position.y = 2.0 + Math.sin(performance.now() / 400) * 0.12;
     }
-    if (!noRender) { updateShadowBatches(); updateShadow(); renderer.render(scene, camera); }
+    if (!noRender) {
+      if(area==='ranch')ranchView(dt);
+      updateShadowBatches(); updateShadow(); renderer.render(scene, camera);
+    }
   }
 
   const mobileFarmArt = /^farm_(duck|cow|sheep_stand|sheep_graze|lamb|hen_a|hen_b|chicks)$/;
@@ -2671,12 +3152,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function addFarmAnimal(A, sp, code, x, z, w) {
     const bird = /hen|chicks/.test(code);
-    const pond = code === 'farm_duck' && FARM_MAP.ponds.find(p => ((x-p.x)/p.rx)**2 + ((z-p.z)/p.rz)**2 < 1);
+    const pond = code === 'farm_duck' && (A.name==='ranch'?RanchMap.terrain:FARM_MAP).ponds.find(p => ((x-p.x)/p.rx)**2 + ((z-p.z)/p.rz)**2 < 1);
     const foot = A.polys.find(o => o.sp === sp);
     const offsets = foot && (foot.p || [[foot.x, foot.z]]).map(([px, pz]) => [px-x, pz-z]);
     sp.userData.roaming = true;
     const frames = (pond ? [0, 1, 2, 1] : [0, 1]).map(i => Assets.get('farm_step_' + code.slice(5) + '_' + i)?.texture);
-    herd.push({ sp, code, w, x, z, homeX: x, homeZ: z, base: sp.position.clone(), bird, pond, foot, offsets, initialFlip: sp.userData.mirror,
+    const stop=A.name==='ranch'&&!pond&&RanchMap.stops.find(q=>q.id===(bird?'coop':code==='farm_cow'?'cow':'pasture'));
+    herd.push({ area:A.name, sp, code, w, x, z, homeX: x, homeZ: z, base: sp.position.clone(), bird, pond, foot, offsets, stop, initialFlip: sp.userData.mirror,
       idle: Assets.get(code).texture, frames, stride: 0,
       radius: w * 0.38, wait: Math.random() * 2, phase: x, angle: pond ? Math.atan2((z-pond.z)/pond.rz, (x-pond.x)/pond.rx) : 0 });
   }
@@ -2714,8 +3196,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       // 先試走整段，避開雞舍、草堆與圍欄。
       for (let i = 1, n = Math.ceil(len / 0.35); i <= n; i++) {
         const x = a.x + dx*i/n, z = a.z + dz*i/n, r = a.radius;
-        if (blockedIn('farm', x+r, z, true) || blockedIn('farm', x-r, z, true) ||
-            blockedIn('farm', x, z+r, true) || blockedIn('farm', x, z-r, true)) {
+        // 欄門的站位即使物理上沒撞到，沿等距鏡頭看仍可能整隻被角色蓋住。
+        const q=a.stop;
+        if(q&&Math.abs(x-z-q.x+q.z)*Math.SQRT1_2<1.05&&(q.x+q.z-x-z)*.3945<2.25){
+          a.wait=.25;return 0;
+        }
+        if (blockedIn(a.area, x+r, z, true) || blockedIn(a.area, x-r, z, true) ||
+            blockedIn(a.area, x, z+r, true) || blockedIn(a.area, x, z-r, true)) {
           a.wait = 0.25; return 0;
         }
       }
@@ -2724,7 +3211,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const step = Math.min(a.left, dt * (a.bird ? 0.62 : 0.43));
     const x = a.x + step * a.vx, z = a.z + step * a.vz, h = actors.hero.root.position;
     const near = (px, pz, r) => (x-px)**2 + (z-pz)**2 < r*r && (x-px)**2 + (z-pz)**2 < (a.x-px)**2 + (a.z-pz)**2;
-    if (near(h.x, h.z, a.radius + 0.35) || herd.some(b => b !== a && b.sp.visible && near(b.x, b.z, a.radius + b.radius + 0.15))) {
+    const crowded=b=>{
+      if(b===a||!b.sp.visible||b.area!==a.area)return false;
+      if(near(b.x,b.z,a.radius+b.radius+.15))return true;
+      if(!a.stop||a.stop!==b.stop)return false;
+      // 斜向排列時腳底有距離，畫面中的前一隻仍可能蓋住幼畜。容許已經靠近的動物走開。
+      const gap=(dx,dz)=>.5*(dx-dz)**2+.156*(dx+dz)**2;
+      const next=gap(x-b.x,z-b.z);
+      // 雞舍中深色小雞站在白母雞後方時，夜色下特別難辨認。
+      const spacing=(a.w+b.w)*(a.bird ? .5 : .32);
+      return next<spacing**2&&next<gap(a.x-b.x,a.z-b.z);
+    };
+    if (near(h.x, h.z, a.radius + 0.35) || herd.some(crowded)) {
       a.left = 0; a.wait = 0.6; return 0;
     }
     faceFarmAnimal(a, a.vx - a.vz);
@@ -2748,7 +3246,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function updateFarmAnimals(dt) {
     for (const a of herd) {
-      if (!a.sp.visible) continue;
+      if (a.area!==area || !a.sp.visible) continue;
       const prevX = a.x, prevZ = a.z;
       let lift;
       if (a.pond) {
@@ -2764,6 +3262,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       farmStepFrame(a, Math.hypot(a.x - prevX, a.z - prevZ));
       a.sp.position.set(a.base.x + a.x - a.homeX, a.base.y + lift, a.base.z + a.z - a.homeZ);
     }
+    if(area!=='farm')return;
     for (const b of bees) {
       b.sp.visible = curSeason !== 3 && b.hive.visible;
       if (!b.sp.visible) continue;
@@ -2775,7 +3274,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
   }
   function updateWater(dt) {
-    if (area === 'farm') updateFarmAnimals(dt);
+    if (area === 'farm'||area==='ranch') updateFarmAnimals(dt);
     if (area === 'forest' && elderTree) {
       const e = elderTree, h = actors.hero.root.position, back = e.x + e.z - h.x - h.z, side = Math.abs(h.x - h.z - e.x + e.z) * 0.7071, m = e.sp.material;
       const want = back > 1.5 && back * 0.3945 < e.w * 0.85 && side < e.w * 0.42 ? FADE_TO + 0.1 : 1; m.opacity += (want - m.opacity) * Math.min(1, dt * 6);
@@ -2824,11 +3323,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
   return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
-    blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
-    canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, pickDogBoard, dogsNear, dogActors, dogPos, dogJump, dogFace,
+    syncRanch, pickStock, pickDogBoard, blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
+    canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,
     get farmTiles() { return farmTiles; }, fieldDist, syncTwigs,
     setHouse,
-    teleportHeroHome() { area = 'farm'; const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); },
+    teleportHeroHome() { const changed=area!=='farm'; if(changed)enterArea('farm'); const h = actors.hero; h.area = 'farm'; h.root.position.copy(SPOTS.home); h.target = null; h.path = null; h.pose = null; placeParty(SPOTS.home.x, SPOTS.home.z); resize(); snapFocus(); if(changed)World.onReturnHome?.(); },
     stop() { stopped = true; } };
 })();

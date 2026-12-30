@@ -1294,3 +1294,248 @@ body:has(#toast.show) .dog-visit{visibility:hidden}
 #record-list button:last-child{width:44px;font-size:20px;color:#a33e29}
 #record-room button[aria-pressed=true]{background:#ffdd95;border-color:#af6929;font-weight:bold}
 #record-list [data-track][aria-pressed=true]::before{content:'♫ '}
+/* 畜牧手帳 */
+#fn-box[data-tab=journal] #ranch-links{display:none}
+#ranch-links{display:flex;gap:8px;margin:8px 0 12px}
+#ranch-links button{flex:1;min-height:44px}
+#btn-ranch-map{background:#42663b;color:#fff8e8}
+#btn-ranch{background:#ffdfac;color:#603a1b}
+.at-ranch #today-card #today-learn{display:none}
+.at-ranch #today-card.ranch-near{display:none}
+/* 清單留獨立按鈕區，避免與收合鈕的透明內距重疊。 */
+@media(min-height:621px){
+  body.touch.at-ranch #today-card #today-fold{padding-right:13px;margin-right:104px}
+}
+/* 矮螢幕改為一列，避免左上卡片換成直排、蓋住入口的犬。保留收合與關閉提示的設定。 */
+@media(max-height:620px){
+  :where(body.touch.at-ranch) #today-card:where(:not([hidden])){display:flex;max-width:calc(100vw - 20px - var(--sl) - var(--sr))}
+  body.touch.at-ranch #today-card :is(#today-fold,#today-list){position:static;white-space:nowrap;padding:0 5px}
+  body.touch.at-ranch #today-card #today-hint{width:auto;max-width:164px;padding:2px 5px;word-break:keep-all;text-wrap:balance}
+}
+/* 夜間不讓睡眠鍵的內外距疊加，保留 44px 點選高度。 */
+body.touch.at-ranch.m-night #hud-time{padding-block:0}
+@media(orientation:portrait) and (max-height:620px){
+  /* 入口與靠近提示不會同時出現，共用搖桿上方的空間。 */
+  body.touch.at-ranch #today-card{top:auto;bottom:calc(196px + var(--sb))}
+}
+@media(orientation:portrait) and (max-height:520px){
+  body.touch.at-ranch #today-card{bottom:calc(176px + var(--sb))}
+}
+@media(orientation:landscape) and (max-height:520px){
+  :where(body.touch.at-ranch) #today-card:where(:not([hidden])){display:grid;grid-template-columns:1fr 1fr}
+  body.touch.at-ranch #today-card{top:calc(55px + var(--st));width:178px}
+  body.touch.at-ranch #today-card #today-hint{grid-column:1/-1;grid-row:2;max-width:none}
+}
+/* 觸控測試的存檔警示留在捷徑列上方，進出畜牧區都要能點「行動」。 */
+body.touch #dev-btn{left:auto;right:calc(10px + var(--sr));bottom:calc(82px + var(--sb));min-height:44px;padding:4px 6px}
+/* 測試檔按鈕已寫明模式，避免重複橫幅蓋住日期。正式檔警告仍保留。 */
+body.touch.at-ranch:has(#dev-btn:not(.live)) #dev-bar{display:none}
+/* 每次選犬用新內容捲動，避免沿用上一隻犬捲到底部的位置。 */
+.at-ranch #panel-box:has(.care>.enc-name){padding:0;overflow:clip}
+.at-ranch #panel-body>.care:has(>.enc-name){max-height:92dvh;padding:20px 24px;overflow:auto;overscroll-behavior:contain}
+body.touch.at-ranch #panel-body>.care:has(>.enc-name){max-height:90dvh;padding:14px 14px calc(14px + var(--sb))}
+body.touch.at-ranch:has(#panel:not(.hidden) .care>.enc-name) #dev-btn:not(.live){z-index:8}
+body.touch.at-ranch:has(#panel:not(.hidden) .care>.enc-name) :is(#near-prompt,#stick,#today-card){visibility:hidden}
+body.touch:has(#fn-sheet:not(.hidden)) :is(#dev-bar,#dev-btn){z-index:8}
+body.touch.at-ranch:has(#fn-sheet:not(.hidden),#meadow.ranch[open]) :is(#stick,#near-prompt,#today-card,#farm-dock){visibility:hidden}
+body.touch.at-ranch #farm-dock{max-width:calc(100vw - var(--sl) - var(--sr) - 12px)}
+@media(max-width:479px) and (max-height:520px){
+  body.touch.at-ranch #near-prompt{bottom:calc(176px + var(--sb));max-width:94vw}
+}
+@media(orientation:portrait) and (max-height:620px){
+  body.touch.at-ranch #near-prompt{flex-direction:row;padding-block:5px}
+}
+body.touch.at-ranch #fn-sheet:has([data-tab=act]){padding:var(--st) var(--sr) var(--sb) var(--sl)}
+body.touch.at-ranch #fn-box[data-tab=act]{max-height:min(94dvh,100%);padding-bottom:10px}
+/* 收成籃有產物時，手帳入口還會顯示「可收取」。 */
+body.touch.at-ranch #ranch-links #btn-ranch{flex-grow:1.5;text-wrap:balance}
+@media(max-height:520px){
+  .at-ranch #fn-box[data-tab=act] #actions button{min-height:44px;padding:6px 3px}
+}
+@media(orientation:portrait) and (max-height:520px){
+  body.touch.at-ranch #fn-box[data-tab=act] :is(#hud-contest,#btn-park,#ranch-links){margin:6px 0}
+  body.touch.at-ranch #fn-box[data-tab=act] #actions{margin-top:6px}
+}
+@media(orientation:landscape) and (max-height:520px){
+  /* 留出中央給角色與跟隨犬，夜間也不擋住腳底。 */
+  body.touch.at-ranch #near-prompt{left:auto;right:calc(10px + var(--sr));transform:none;max-width:40vw}
+  body.touch.at-ranch:has(#near-prompt:not(.hidden)) #dev-btn{bottom:calc(178px + var(--sb))}
+  body.touch.at-ranch #stick{width:clamp(58px,calc(100dvh - var(--sb) - var(--st) - 231px),86px);height:auto;aspect-ratio:1}
+  body.touch.at-ranch #fn-box[data-tab=act]{display:grid;grid-template-columns:1fr 2fr;grid-auto-rows:max-content;gap:8px;padding:8px 12px 12px}
+  .at-ranch #fn-box[data-tab=act] :is(#fn-head,#fn-info,#fn-do){grid-column:1/-1}
+  .at-ranch #fn-box[data-tab=act] :is(#hud-contest,#actions,#btn-park,#ranch-links){margin:0}
+}
+/* 短橫向放牧按鈕分兩行，提示和測試存檔標記留在右側，讓開隊伍及鴨子池。 */
+@media(orientation:landscape) and (max-height:520px) and (max-width:700px){
+  body.touch.at-ranch #near-prompt{padding:6px;max-width:102px}
+  body.touch.at-ranch #near-prompt button{padding:3px 5px;max-width:86px;line-height:1.25;text-wrap:balance}
+  body.touch.at-ranch:has(#near-prompt:not(.hidden)) #dev-btn:not(.live){width:100px;text-wrap:balance}
+}
+#meadow.ranch{
+  --rn-height:min(94dvh,calc(100dvh - var(--st,0px) - var(--sb,0px) - 12px));
+  inset:var(--st,0px) var(--sr,0px) var(--sb,0px) var(--sl,0px);
+  width:min(535px,96vw);max-width:calc(100vw - var(--sl,0px) - var(--sr,0px) - 12px);
+  max-height:var(--rn-height);padding:0 clamp(10px,3vw,17px) 12px
+}
+#meadow.ranch header{z-index:4}
+#meadow.ranch :is(button,select):focus-visible,.rn-field:focus-visible{outline:3px solid #217077;outline-offset:1px}
+#meadow.ranch p{margin:9px 0;font-size:16px;line-height:1.55}
+.rn-body small{display:block;line-height:1.55;color:#69503b;font-size:14px;margin:5px 0}
+.rn-body h3{font-size:17px;margin:14px 0 5px}
+.rn-wide{width:100%;margin:8px 0}
+.rn-actions,.rn-tabs{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
+.rn-actions button,.rn-tabs button{flex:auto}
+#meadow .rn-tabs button{padding:7px;background:transparent;border-radius:0;color:#735533;border-bottom:3px solid #eddcbb}
+#meadow .rn-tabs button[aria-pressed=true]{color:#32572b;border-color:#517f42;background:#e7f1d6;border-radius:12px 12px 0 0}
+#meadow .rn-main:enabled{background:#42663b;color:#fffdf0;box-shadow:inset 0 -3px #31532b}
+.rn-banner,.rn-harvest,.rn-line,.rn-score,.rn-team{display:flex;align-items:center;gap:9px;justify-content:space-between}
+.rn-banner{background:linear-gradient(110deg,#f4edd0,#e0edbc);color:#384d27;border-radius:13px;padding:6px 12px;margin-top:10px;min-height:87px}
+.rn-banner img{width:clamp(75px,22vw,112px);margin:-5px 0}
+.rn-banner strong{font-size:20px;display:block;margin-bottom:6px}
+.rn-banner span,.rn-harvest{font-size:15px;line-height:1.5}
+.rn-harvest,.rn-msg{color:#3d582e;margin:8px 0;padding:8px 10px;border-radius:10px;background:#e5eed0;line-height:1.5}
+.rn-harvest button{flex-shrink:0}
+#meadow .rn-warn{color:#963c20}
+.rn-line,.rn-team{border-top:1px dashed #ddc7a4;padding:8px 0}
+.rn-line>div,.rn-team label{flex:1;min-width:0}
+.rn-line small{margin:2px 0}
+.rn-line>img{width:clamp(42px,12vw,66px)}
+.rn-bond{color:#a44939;font-size:15px;font-weight:bold}
+.rn-team canvas,.rn-team img{width:72px}
+.rn-team select{display:block;margin-top:3px;padding:6px 8px;border:2px solid #ddbd83;background:#fffdf2;color:#50331d;border-radius:10px;font-size:16px;min-height:44px}
+.rn-score{padding:10px 0}
+.rn-field{position:relative;isolation:isolate;background:#abca73 center/cover;border-radius:16px;aspect-ratio:1.65;touch-action:none;overflow:hidden;user-select:none;cursor:crosshair;box-shadow:inset 0 0 0 3px #60451955}
+.rn-field>*{position:absolute;pointer-events:none}
+.rn-pen{inset:4% -3% 4% 82%;background:#e1c580bb;border:4px solid #905529;border-left:0;border-radius:20% 0 0 20%}
+.rn-house{top:0;right:-1%;width:26%}
+.rn-gate{top:51%;left:90%;transform:translate(-50%,-50%);white-space:nowrap;font-size:13px;background:#fff4ce;color:#7a3b16;border-radius:9px;padding:3px}
+.rn-sheep,.rn-runner,.rn-mark{transform:translate(-50%,-50%);transform-origin:0 50%;filter:drop-shadow(1px 4px 1px #382e243b)}
+.rn-sheep{width:11%}
+.rn-runner{width:16%}
+.rn-mark{border:2px solid #fff;border-radius:50%;width:6%;aspect-ratio:1}
+.rn-runner.rn-call{filter:drop-shadow(0 0 6px white) drop-shadow(0 0 10px #ffec7d)}
+@media(max-height:600px){
+  #meadow.ranch:has(.rn-field) header{padding:4px 0}
+  .rn-score{padding:6px 0}
+  #meadow.ranch:has(#rn-bark) .rn-body small{line-height:1.4;margin:4px 0 0}
+}
+@media(max-height:600px) and (orientation:landscape){
+  /* 草場與控制鍵不隨說明捲動。標題 53px、邊框與下留白共 14px。 */
+  #meadow.ranch:has(.rn-field){width:min(690px,96vw);padding:0 10px 8px}
+  .rn-body:has(.rn-field){
+    --play-height:calc(var(--rn-height) - 67px);
+    display:grid;grid-template-columns:minmax(0,1.45fr) minmax(12.75em,1fr);
+    grid-template-rows:auto auto minmax(0,1fr);column-gap:10px;max-height:var(--play-height)
+  }
+  .rn-field{grid-column:1;grid-row:1/4;place-self:center;width:min(100%,calc(var(--play-height) * 1.65))}
+  .rn-score{padding:3px 0;gap:4px}
+  .rn-score b{white-space:nowrap}
+  .rn-body:has(.rn-field) .rn-actions{margin:2px 0}
+  #meadow .rn-body:has(.rn-field) button{padding-inline:6px}
+  .rn-body:has(.rn-field) small{overflow:auto}
+}
+/* 村莊餐館。沿用手帳的紙色與金色按鈕，檯面上的白框是實際判定範圍。 */
+#meadow.life-kitchen{width:min(930px,calc(100vw - 18px - var(--sl,0px) - var(--sr,0px)));max-height:calc(100dvh - 22px - var(--st,0px) - var(--sb,0px));padding:0;line-height:1.5;scroll-padding:68px 0;scrollbar-width:thin}
+#meadow.life-kitchen:has(:where(.lk-play,.lk-receipt,.lk-body>.lk-recipe)){width:min(600px,calc(100vw - 18px - var(--sl,0px) - var(--sr,0px)))}
+#meadow.life-kitchen header{padding:6px 14px;background:#375b46;color:#fff7de;border:0;z-index:2}
+#meadow.life-kitchen header button{background:#284834;color:#fff9ea}
+#meadow.life-kitchen button{font:inherit;font-weight:700;min-height:44px;min-width:44px;touch-action:manipulation;line-height:1.3}
+#meadow.life-kitchen button:focus-visible{outline:3px solid #2484a8;outline-offset:2px}
+#meadow.life-kitchen button:enabled:active{transform:translateY(1px)}
+#meadow.life-kitchen .lk-primary:enabled{background:#ffbd56;color:#532d16;box-shadow:inset 0 -3px #d58837}
+.life-kitchen .lk-body{padding:14px;overflow-wrap:anywhere}
+.life-kitchen :is(h3,p){margin:6px 0}
+.life-kitchen h3{font-size:1.12em}
+.life-kitchen .lk-time{display:inline-block;color:#375b46;margin-right:10px}
+.life-kitchen .lk-menu,.life-kitchen .lk-book{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(254px,100%),1fr));margin-top:10px}
+#meadow.life-kitchen .lk-recipe{display:flex;flex-direction:column;align-items:start;margin:0;min-width:0;border:1px solid #dcb889;background:#fffdfa;border-radius:14px;padding:12px}
+#meadow.life-kitchen .lk-recipe:has(.lk-special){background:#fff1c7;border-color:#c0802f}
+#meadow.life-kitchen button:disabled{opacity:1;background:#ebe4d7;color:#705e50}
+.life-kitchen .lk-recipe h3{margin-top:0}
+.life-kitchen .lk-special{font-size:14px;background:#9e3d22;color:#fff9db;padding:3px 10px;border-radius:6px;margin-bottom:6px}
+.life-kitchen .lk-ingredients{list-style:none;padding:0;margin:0}
+.life-kitchen .lk-ingredients li{margin-bottom:4px}
+.life-kitchen .lk-ingredients span{display:inline-flex;align-items:center;gap:4px}
+.life-kitchen .lk-ingredients img{width:29px;height:29px;object-fit:contain}
+.life-kitchen :is(.lk-reason,.lk-short,.lk-message){color:#933a1f;font-weight:700}
+.life-kitchen .lk-prices{font-size:14px;font-variant-numeric:tabular-nums;padding:6px 0;border-top:1px dashed #c9985b;color:#375b46;font-weight:700}
+.life-kitchen .lk-recipe [data-recipe]{width:100%;margin-top:auto}
+.life-kitchen .lk-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;width:100%}
+.life-kitchen .lk-actions button{flex:auto}
+.life-kitchen .lk-receipt{border-block:2px dashed #bd8d65;padding:12px 0;text-align:center}
+.life-kitchen .lk-total{color:#365b42;font-size:24px}
+.life-kitchen .lk-book>h3,.life-kitchen .lk-book>button{grid-column:1/-1}
+.life-kitchen .lk-play{display:grid;gap:14px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.life-kitchen .kp-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.life-kitchen .kp-heading ol{display:flex;list-style:none;margin:0;padding:0;gap:5px;font-size:14px}
+.life-kitchen .kp-heading li{border-bottom:3px solid #e2c392;padding:2px 6px}
+.life-kitchen .kp-heading [aria-current]{border-color:#426a4c;font-weight:700;color:#255637}
+.life-kitchen .kp-bench{background:repeating-linear-gradient(0deg,#c1844f 0 2px,#dfab73 2px 5px,#e7b47c 5px 36px);position:relative;border:3px solid #895330;border-radius:20px;box-shadow:inset 0 4px #ffda9d,inset 0 -5px #ad6739;height:clamp(142px,25dvh,202px)}
+.life-kitchen .kp-pan{position:absolute;top:14%;left:50%;transform:translateX(-50%);height:44%;width:48%;border:5px solid #394046;background:#f6b94d;box-shadow:inset 0 5px #ce793c,0 9px #373438,0 13px #80542f88;border-radius:50%;display:grid;place-items:center}
+.life-kitchen .kp-pan:before,.life-kitchen .kp-pan:after{content:"";position:absolute;top:35%;width:15%;height:18%;background:#574337;border:3px solid #342d28;border-radius:10px;left:-16%}
+.life-kitchen .kp-pan:after{right:-16%;left:auto}
+.life-kitchen [data-step=cut] .kp-pan{background:#ffe3a9;border-color:#ae6833;border-radius:14px;box-shadow:0 5px #87452a,inset 0 4px #fff1ca}
+.life-kitchen [data-step=cut] .kp-pan:before,.life-kitchen [data-step=serve] .kp-pan:before,.life-kitchen [data-step=serve] .kp-pan:after,.life-kitchen [data-step=flip] .kp-pan:before{display:none}
+.life-kitchen [data-step=cut] .kp-pan:after{background:#f6cf89;border-color:#ae6833;width:23%;right:-22%}
+.life-kitchen [data-step=flip] .kp-pan{background:#55515a;box-shadow:inset 0 5px #24252e,0 6px #2c2f34}
+.life-kitchen [data-step=flip] .kp-pan:after{width:34%;right:-33%;transform:rotate(-10deg)}
+.life-kitchen [data-step=serve] .kp-pan{border-color:#fff8e3;box-shadow:0 6px #477987,0 12px #fff4cf,0 15px #976546}
+.life-kitchen .kp-food{height:100%;min-height:0;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:#592e16}
+.life-kitchen .kp-ingredient{display:contents}
+.life-kitchen [data-step=cut] .kp-food{min-width:0;width:100%}
+.life-kitchen .kp-food img{height:95%;max-width:86%;object-fit:contain}
+.life-kitchen .kp-ingredient img:not(:only-child){max-width:46%}
+.life-kitchen .lk-play:not([data-step=cut]) .kp-ingredient{display:none}
+.life-kitchen .lk-play:is([data-dish=tomato_soup],[data-dish=carp_soup]){--broth:#e97a38}
+.life-kitchen .lk-play:not([data-step=cut]) .kp-food{
+  width:98%;height:96%;border-radius:50%;box-shadow:inset 0 4px #90411b40;
+  background:radial-gradient(ellipse 6% 10% at 28% 37%,#fff0ac 92%,transparent),
+    radial-gradient(ellipse 12% 6% at 75% 58%,#ffeca8 90%,transparent),
+    radial-gradient(ellipse 5% 10% at 42% 75%,#f6a448 92%,transparent),
+    radial-gradient(ellipse 7% 10% at 64% 28%,#f9ba47 92%,transparent),var(--broth,#ffdb8c)
+}
+.life-kitchen .lk-play[data-step=flip] .kp-food{height:87%;width:80%;box-shadow:inset 0 0 0 4px #e79534,0 3px #a15426}
+.life-kitchen .lk-play:not([data-step=cut]) .kp-food:before,.life-kitchen .lk-play:not([data-step=cut]) .kp-food:after{
+  content:"";width:13%;height:19%;background:#72953c;border:1.5px solid #44602d;border-radius:0 90% 0 90%;transform:rotate(10deg)
+}
+.life-kitchen .lk-play:not([data-step=cut]) .kp-food:after{transform:scaleX(-1) rotate(15deg);background:#a7c95e}
+.life-kitchen [data-step=heat] .kp-food{filter:saturate(calc(60% + var(--pos)))}
+.life-kitchen [data-step=heat] .kp-pan{background:#f6b94d}
+.life-kitchen [data-step=heat] .kp-track:before{content:"";position:absolute;inset:0 auto 0 0;width:var(--pos);background:#ffc74488;border-radius:6px}
+.life-kitchen [data-step=heat] .kp-hand:before{border:0;content:"♨";font:700 22px/1 system-ui;color:#592d1b}
+.life-kitchen .kp-track{position:absolute;bottom:9%;left:8%;right:8%;height:24px;background:repeating-linear-gradient(90deg,#fff4d970 0 2px,transparent 2px 10%),#5d371e;border-radius:7px}
+.life-kitchen .kp-zone{position:absolute;left:40%;width:30%;height:100%;background:#32684a;outline:3px solid white;border-radius:3px;color:white;font-size:13px;font-weight:bold;text-align:center;line-height:24px}
+.life-kitchen .kp-hand{position:absolute;left:var(--pos);bottom:-4px;width:5px;height:38px;border:2px solid #482d20;border-radius:5px;transform:translateX(-50%);background:#ffe483;box-shadow:0 0 0 1px white}
+.life-kitchen .kp-hand:before{content:"";position:absolute;bottom:100%;left:50%;transform:translateX(-50%);border:8px solid transparent;border-top:12px solid #492d1e}
+.life-kitchen [data-step=cut] .kp-hand:before{border:2px solid #542e1f;border-radius:2px 2px 10px 1px;width:17px;height:24px;background:linear-gradient(90deg,#fff 20%,#bcccd0 22%);transform:translateX(-4px)}
+.life-kitchen [data-step=serve] .kp-hand:before{width:21px;height:11px;border:2px solid #43362e;border-radius:50%;background:#dbedec}
+.life-kitchen [data-step=heat] .kp-track{background:linear-gradient(90deg,#627f8d,#9f5220 58%,#ab3217)}
+.life-kitchen [data-ready=true] .kp-zone{background:#164d39;outline-width:4px}
+.life-kitchen .kp-pad{display:grid;gap:9px}
+.life-kitchen .kp-note{display:flex;align-items:center;justify-content:center;min-height:48px;text-align:center;font-weight:700}
+.life-kitchen .kp-note canvas{flex:none;margin-right:6px}
+.life-kitchen .kp-options:not([hidden]){display:flex;gap:8px}
+.life-kitchen .kp-options button{flex:auto}
+#meadow.life-kitchen .kp-act{min-height:52px;touch-action:none;font-size:18px;-webkit-touch-callout:none}
+#meadow.life-kitchen .kp-cancel{background:transparent;border:1px solid #bf9465}
+.life-kitchen [data-result=hit] .kp-note{color:#275e3b}
+.life-kitchen [data-result=miss] .kp-note{color:#903714}
+@keyframes kitchenTurn{50%{transform:translateY(-14px) rotateX(180deg)}100%{transform:rotateX(360deg)}}
+@media(prefers-reduced-motion:no-preference){
+  body:not(.quiet) .life-kitchen [data-step=flip][data-phase=feedback] .kp-food{animation:kitchenTurn .4s ease-out}
+}
+@media(max-height:520px) and (orientation:landscape){
+  #meadow.life-kitchen:has(.lk-play){width:min(780px,calc(100vw - 16px - var(--sl,0px) - var(--sr,0px)))}
+  #meadow.life-kitchen header{padding-block:2px}
+  .life-kitchen .lk-body{padding:8px}
+  .life-kitchen .lk-receipt{padding:4px 0;line-height:1.3}
+  .life-kitchen .lk-receipt :is(h3,.lk-total){display:inline-block;vertical-align:middle;margin:0 6px}
+  .life-kitchen .lk-receipt p{margin:3px 0;font-size:15px}
+  .life-kitchen .lk-receipt .lk-actions{margin-top:5px}
+  .life-kitchen .lk-play{grid-template-columns:minmax(0,1fr) minmax(200px,36%);gap:6px 12px;align-items:center}
+  .life-kitchen .kp-heading{grid-column:1/-1}
+  .life-kitchen .kp-pad{gap:5px}
+  .life-kitchen .kp-bench{height:clamp(128px,47dvh,185px)}
+  .life-kitchen .kp-note{font-size:14px}
+  #meadow.life-kitchen .kp-pad button{min-height:44px;padding:5px}
+}

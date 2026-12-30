@@ -1,0 +1,66 @@
+const CoastUI=(()=>{
+  const {node,button,art,dog}=LifeUI,C=Coast;
+  const summary=bag=>Object.entries(bag).map(([k,n])=>C.goods[k].name+' × '+n).join('、')||'空';
+  function dock({root,s,save,go}){
+    const c=s.coast;
+    if(c?.trip)return go(island);
+    const bar=node(root,'div','lf-bar');
+    node(bar,'strong','',Game.clockText()+' · '+(Game.isNight()?'已入夜':C.tide(s)?'退潮中':'漲潮中'));
+    if(c)button(bar,'cs-book','海岸圖鑑 '+Object.keys(c.book).length+' / '+(Object.keys(C.goods).length-1),()=>go(book));
+    const grid=node(root,'div','lf-split'),left=node(grid,'div','lf-stack'),side=node(grid,'div','lf-stack');
+    const sea=node(left,'div','cs-sea');art(sea,'river_boat','cs-boat');art(sea,'river_stones','cs-stones');
+    node(left,'small','','退潮時段　06:00–10:00、14:00–18:00\n往返共 1 小時，每趟可探索三處。');
+    if(!c){
+      node(side,'h3','','修復碼頭老船');
+      node(side,'p','','白天巡山可取得木材與礦石。只要修復一次。');
+      for(const [key,n] of Object.entries(C.cost))node(side,'span','',MATERIALS[key].name+'　'+(s.inventory[key]||0)+' / '+n);
+      node(side,'span','','金幣　'+s.gold+' / '+C.fare);
+      button(side,'life-primary cs-repair','用以上材料和金幣修船',()=>save(s=>C.act(s,'repair'),dock,'老船已經可以出航了！')).disabled=!C.act(s,'repair');
+      return;
+    }
+    PilotUI.entry(left,s,go);
+    C.routes.forEach((name,i)=>{
+      if(i>=2)return IslesUI.route(side,s,save,island,i);
+      const b=button(side,'cs-sail',name+' · '+(i?'海帶與海瓜子':'日光貝與海瓜子'),()=>save(s=>C.act(s,'sail',i),island));
+      b.disabled=!C.tide(s);b.dataset.route=i;
+    });
+    if(!C.tide(s))node(side,'small','','請在退潮時出航。');
+    node(side,'strong','','碼頭料理 · 1 小時');
+    node(side,'small','','海瓜子 '+(s.inventory.coast_clam||0)+' / 1　嫩海帶 '+(s.inventory.coast_kelp||0)+' / 1');
+    button(side,'cs-cook','煮海帶鮮貝湯',()=>save(s=>C.act(s,'cook'),dock,'鮮貝湯已放進背包。')).disabled=!C.act(s,'cook');
+    node(side,'small','','芒果 '+(s.inventory.coast_mango||0)+' / 1　鳳梨 '+(s.inventory.coast_pineapple||0)+' / 1');
+    button(side,'cs-juice','做島嶼雙果冰沙',()=>save(Isles.mix,dock,'冰沙已放進背包。')).disabled=!Isles.mix(s);
+  }
+  function island(ctx){
+    const {root,s,save}=ctx;
+    if(s.coast.trip.route>=2)return IslesUI.visit(ctx,dock,summary);
+    const r=s.coast.trip,list=C.sites(r),treasure=list.indexOf('coast_pearl');
+    node(root,'h3','',C.routes[r.route]+' · 還可探索 '+(3-r.found.length)+' 次');
+    const grid=node(root,'div','lf-split'),board=node(grid,'div','lf-grid cs-tide '+(r.route?'pool':'')),side=node(grid,'div','lf-stack');
+    list.forEach((key,i)=>{
+      const found=r.found.includes(i),it=C.goods[key];
+      const b=button(board,'cs-site','',()=>save(s=>C.act(s,'dig',i),island,'挖到了'+it.name+'！'));
+      b.dataset.site=i;b.disabled=found||r.found.length>=3;
+      node(b,'span','',found?it.emoji:['◎','∿','⋯'][i%3]);
+      node(b,'strong','',found?it.name:(i+1)+' 號'+(r.route?'潮池':'沙丘'));
+    });
+    if(s.party.length&&!r.found.includes(treasure)&&r.found.length<3){
+      const tip=node(side,'div','lf-tip');dog(tip,'lf-dog');node(tip,'span','','小狗在'+['左','中','右'][treasure%3]+'邊聞到了寶物。');
+    }
+    node(side,'strong','','隨身網袋 · '+summary(C.bag(r)));
+    node(side,'p','','返航後才放入背包。關閉可保留探索進度，下次從碼頭接續。');
+    button(side,'life-primary cs-home','帶著收穫返家',()=>save(s=>C.act(s,'home'),dock,'已回莊園 · '+summary(C.bag(r))));
+  }
+  function book({root,s,go}){
+    const box=node(root,'div','lf-stack');
+    node(box,'h3','','海岸圖鑑 · 累計帶回');
+    for(const [key,it] of Object.entries(C.goods)){
+      if(key==='coast_soup')continue;
+      const n=s.coast.book[key]||0;
+      const source=it.route?C.routes[it.route]:key==='coast_shell'?C.routes[0]:key==='coast_kelp'?C.routes[1]:'海灘與潮間帶';
+      node(box,'div','lf-info',(n?it.emoji+' '+it.name+' × '+n:'尚未發現')+'　·　'+source);
+    }
+    button(box,'cs-back','回碼頭',()=>go(dock));
+  }
+  return {island,dock,open:()=>LifeUI.open('莊園碼頭',dock)};
+})();

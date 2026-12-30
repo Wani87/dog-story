@@ -48,6 +48,12 @@ const Orchard = (() => {
       learn.textContent='新手指南 · '+progress+' / 3 ›';
       learn.hidden=closed||!progress;
     }
+    if(World.area==='ranch'){
+      const r=s.ranch;
+      const text=!r?'到畜舍認識小羊':Ranch.total(r.basket)?'收取 '+Ranch.total(r.basket)+' 份產物':r.care?'今天已餵飽 '+r.care.count+' 隻':'畜舍 '+r.herd.length+' 隻 · 牧草 '+r.feed+' 份';
+      Art.fill(hint,'畜牧區 · '+text+' ›');last='';
+      hint.onclick=()=>{if(World.canMove?.())RanchUI.open()};return;
+    }
     const {ripe,left,empty,task}=Meadow.fieldPlan(s);
     const [key,msg]=Game.isNight(s)||!Game.canSpend()?['menu',!Mobile.on?'🌙 查看下方夜間行動':Game.canSpend()?'🌙 今晚想去哪裡？':'🌙 該休息了']: 
       task==='harvest'?['harvest','🌾 收成 '+ripe+' 塊成熟作物']:

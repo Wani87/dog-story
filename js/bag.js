@@ -9,6 +9,8 @@ const BagUI = (() => {
   const KIND_NAME = { seed: '種子', crop: '作物', fish: '魚', mat: '材料', etc: '道具', gear: '裝備' };
   function order() {
     const o = [];
+    if(typeof Ranch!=='undefined')o.push(...Object.keys(Ranch.goods));
+    if(typeof Life!=='undefined')o.push(...Object.keys(Life.goods));
     for (const c in CROPS) o.push('seed_' + c); for (const c in CROPS) o.push('crop_' + c);
     FISH.forEach(f => o.push('fish_' + f.id)); for (const m in MATERIALS) o.push(m); for (const f in FORAGE) o.push('forage_' + f); o.push('feed', WILD.GEM.id, 'treat'); return o;
   }
@@ -46,6 +48,16 @@ const BagUI = (() => {
     } else if (k === 'feed') { o.use.push(feed(DOG_RULES.FEED_PET)); o.from.push('讓小狗在挖掘點挖挖看'); }
     else if (k === WILD.GEM.id) { o.rarity = '極稀有'; o.use.push('無法販賣。到「衣櫃」兌換「紅塵客棧」特殊服裝（兌換後這顆會用掉）'); o.from.push('讓小狗在挖掘點挖挖看，全遊戲只有一顆，機會極小'); const tt = Titles.worn(s); if (tt) o.use.push('🏆 稱號：' + tt.name); }
     else if (k === 'treat') o.use.push(`餵小狗，信賴度 +${DOG_RULES.TREAT_GAIN}，而且不受每天的上限限制`);
+    if(typeof Life!=='undefined'&&Life.goods[k]){
+      o.from.push(it.from);o.use.push(it.use);o.text=it.name;
+      if(it.premium)o.rarity='稀有';
+    }
+    if(typeof Ranch!=='undefined'&&Ranch.goods[k]){
+      o.from.push('在畜舍照顧'+it.breed+'，隔天從收成籃領取。');
+      o.use.push('晚上到村莊找雜貨商出售。');
+      o.text='親密度達 50 後會產出優質'+Ranch.breeds[k.split('_')[1]].good+'。';
+      if(it.premium)o.rarity='稀有';
+    }
     sellers(k).forEach(x => o.from.push(`村莊的${x.name}有賣，一個 ${x.price} 金幣`));
     o.sell = buyers(k); return o;
   }
