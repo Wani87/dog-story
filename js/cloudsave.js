@@ -14,7 +14,11 @@ const CloudSave = (() => {
 
   // ---------- 本機紀錄 ----------
   const meta = () => { try { const m = JSON.parse(localStorage.getItem(KEY)); return m && clean(m.code) ? m : null; } catch (e) { return null; } };
-  const put = m => { try { localStorage.setItem(KEY, JSON.stringify(m)); return true; } catch (e) { return false; } };
+  function requireWriter() {
+    if (!Game.canWriteLocal()) throw Object.assign(new Error('這一頁無法安全同步，請先備份進度。'), {kind:'tab'});
+  }
+  const put = m => { requireWriter(); try { localStorage.setItem(KEY, JSON.stringify(m)); return true; } catch (e) { return false; } };
+  const forget = () => { requireWriter(); localStorage.removeItem(KEY); };
   const clean = t => { const c = String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return c.length === LEN && [...c].every(x => ABC.includes(x)) ? c : ''; };
   const show = c => c.match(/.{1,5}/g).join('-');
   function newCode() {
@@ -45,6 +49,7 @@ const CloudSave = (() => {
   const WHY = { net: '現在連不上雲端，進度還在這台裝置上，等一下會再試', quota: '今天的雲端同步次數用完了，明天會自動恢復。進度還在這台裝置上', deny: '雲端沒有接受這次同步，進度還在這台裝置上', race: '另一台裝置剛好也在同步，請再按一次', broken: '雲端的進度讀不出來，這台裝置的進度沒有變動', old: '這個瀏覽器太舊，讀不了雲端的進度。請更新瀏覽器', newer: '雲端的進度來自比較新的遊戲版本，請重新整理頁面後再試', none: '找不到這組同步碼，請確認有沒有打錯', big: '存檔太大，無法同步' };
   const fail = kind => Object.assign(new Error(WHY[kind]), { kind });
   async function call(path, body, keepalive) {
+    requireWriter(); // 壓縮與加密後、真正送出請求前再確認一次
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), RULE.WAIT); let r;
     try { r = await fetch(URL_ + path + '?key=' + API, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), signal: stop.signal, keepalive: !!keepalive, cache: 'no-store', referrerPolicy: 'strict-origin-when-cross-origin' }); }
     catch (e) { throw fail('net'); } finally { clearTimeout(t); }
@@ -85,7 +90,10 @@ const CloudSave = (() => {
   const code64 = raw => btoa(unescape(encodeURIComponent(raw)));
   const step = async s => (await digest(progress(s))).slice(0, 16), chain = async (log, s) => { const f = await step(s); return [...(log || []).filter(x => x !== f), f].slice(-40); };
   async function mark(m, rev, ut, raw, s, log) {      // 記下「這台和雲端第 rev 版一樣」
-    const [r, f] = await Promise.all([digest(raw), step(s)]); const now = meta(); if (!now || now.code !== m.code) return;      // 上傳途中按了停止同步
+    const [r, f] = await Promise.all([digest(raw), step(s)]);
+    requireWriter();
+    const now = meta();
+    if (!now || now.code !== m.code || now.dev !== m.dev || now.rev > rev) return;
     Object.assign(m, { rev, ut, raw: r, fp: f, day: Requests.day(s), log, at: Date.now() }); put(m);
   }
 
@@ -103,6 +111,7 @@ const CloudSave = (() => {
   function label(raw) { const t = Game.preview(code64(raw)); if (!t) throw fail(Game.importError === 'newer' ? 'newer' : 'broken'); return t; }
   // 換成雲端的進度。原本的先留一份在自動備份裡
   async function adopt(m, r) {
+    requireWriter();
     label(r.raw);
     if (!fresh(Game.s)) Game.keepCopy('_cloud');
     if (!Game.importCode(code64(r.raw))) throw fail(Game.importError === 'newer' ? 'newer' : 'broken');
@@ -115,14 +124,16 @@ const CloudSave = (() => {
   // ask：玩家自己按的（一定問到底、錯誤會顯示）。回傳 'same'、'up'、'down'、'wait'（要問但現在不方便）、'later'
   function sync(ask) { return running || (running = run(ask).finally(() => { running = null; })); }
   async function run(ask) {
+    requireWriter();
     const m = meta(); if (!m || !Game.s || Game.recovery) return 'same';      // 存檔讀不出來時不碰雲端
     // 送出後到收到回覆前，玩家可能繼續操作。比對、上傳和記錄都用同一份快照。
     const r = await pull(m.code), raw = rawNow(), s = JSON.parse(raw);
     const hash = await digest(raw), at = await step(s), log = await chain(m.log, s);
+    requireWriter();
     const continued = r && r.log.includes(at) && !m.log?.includes(at);
     const moved = hash !== m.raw && at !== m.fp && !continued;
     if (!r) { if (m.rev && !ask) throw fail('none'); const ut = await push(m.code, m.dev, raw, log, 1); await mark(m, 1, ut, raw, s, log); return 'up'; }
-    if (r.dev === m.dev && r.rev > (m.rev || 0) && m.rev) { m.rev = r.rev; m.ut = r.ut; }      // 上次離開頁面時傳成功了，只是沒等到回覆
+    // 分頁共用裝置代號。雲端修訂較新時，同一台裝置也必須比對內容與歷史。
     const back = m.rev && Requests.day(s) < m.day;      // 這台的日期倒退（還原備份、重新開始）：不能悄悄蓋掉雲端
     if (r.rev === m.rev && !back) {
       if (hash === m.raw || r.raw === raw) { await mark(m, r.rev, r.ut, raw, s, await chain(r.log, s)); return 'same'; }
@@ -137,7 +148,8 @@ const CloudSave = (() => {
       { name: '這台裝置', text: Game.summary() + info(s), act: '用這一份', value: 'here' },
       { name: '雲端（另一台裝置）', text: cloud + info(remote), act: '用這一份', value: 'cloud' }], '先不決定');
     if (!v) { later = true; return 'later'; }
-    later = false; const now = meta(); if (!now || now.code !== m.code) return 'later';
+    requireWriter();
+    later = false; const now = meta(); if (!now || now.code !== m.code || now.dev !== m.dev) return 'later';
     if (v === 'cloud') { await adopt(m, r); return 'down'; }
     try { localStorage.setItem(CONFIG.SAVE_KEY + '_cloud', r.raw); } catch (e) { /* 留不下來就算了，玩家已經選了 */ }      // 沒選的雲端那份也留一份
     const text = rawNow(), mine = JSON.parse(text), own = await chain(m.log, mine), ut = await push(m.code, m.dev, text, own, r.rev + 1, r.ut); lastPush = Date.now(); await mark(m, r.rev + 1, ut, text, mine, own); return 'up';
@@ -152,6 +164,7 @@ const CloudSave = (() => {
   // 平常只在有變動時上傳：換日、或距離上次超過 EVERY
   let seenDay = null, seenRaw = '';
   async function tick() {
+    if (!Game.canWriteLocal()) return;
     const m = meta(); if (!m || !Game.s || running || Game.recovery || document.hidden) return;
     if (!m.rev || pending) { if ($('start-overlay').classList.contains('hidden') && !idle()) return; pending = false; await auto(); if (status === DONE.wait) pending = true; seenDay = Requests.day(Game.s); return; }
     const day = Requests.day(Game.s), raw = rawNow(), turn = seenDay !== null && day !== seenDay;
@@ -162,14 +175,26 @@ const CloudSave = (() => {
   }
   // 離開頁面：直接以上次同步的那一份為基礎上傳，不先讀。別台已經改過就會被擋下，下次開遊戲再處理
   async function leave() {
+    if (!Game.canWriteLocal()) return;
     const m = meta(); if (!m || !m.rev || !m.ut || !Game.s || running || leaving || Game.recovery || later || Requests.day(Game.s) < m.day) return;
-    const raw = rawNow(), s = JSON.parse(raw); if (await digest(raw) === m.raw || Date.now() < retryAt && status) return;
-    leaving = (async () => { const log = await chain(m.log, s), ut = await push(m.code, m.dev, raw, log, m.rev + 1, m.ut, true); lastPush = Date.now(); await mark(m, m.rev + 1, ut, raw, s, log); })().catch(() => { pending = true; }).finally(() => { leaving = null; });
+    const raw = rawNow(), s = JSON.parse(raw);
+    leaving = (async () => {
+      if (await digest(raw) === m.raw || Date.now() < retryAt && status) return;
+      const log = await chain(m.log, s), ut = await push(m.code, m.dev, raw, log, m.rev + 1, m.ut, true);
+      lastPush = Date.now(); await mark(m, m.rev + 1, ut, raw, s, log);
+    })().catch(() => { pending = true; }).finally(() => { leaving = null; });
   }
   let pending = true;      // 還要跟雲端對一次（剛開遊戲、從別的 App 回來）
   function boot() {
     if (!usable()) return;
-    const go = setInterval(() => { if (!Game.s || $('start-btn').disabled) return; clearInterval(go); seenDay = Requests.day(Game.s); tick(); setInterval(tick, RULE.CHECK); }, 200);
+    window.addEventListener('storage', e => {
+      if (e.key === KEY && Game.s && Game.canWrite()) Game.pauseSlot();
+    });
+    const go = setInterval(() => {
+      if ($('save-tab-warning')) { clearInterval(go); return; }
+      if (!Game.s || $('start-btn').disabled) return;
+      clearInterval(go); seenDay = Requests.day(Game.s); tick(); setInterval(tick, RULE.CHECK);
+    }, 200);
     document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); else if (meta()) { pending = true; retryAt = Math.min(retryAt, Date.now()); tick(); } });
     window.addEventListener('pagehide', leave);
   }
@@ -189,15 +214,15 @@ const CloudSave = (() => {
           if (Game.recovery) throw fail('broken');
           if (!first && !await pull(code)) throw fail('none');
           if (!put({ code, dev: newCode(), rev: 0 })) throw Object.assign(new Error('這個瀏覽器不能存資料，無法使用同步'), { kind: 'store' });
-          try { await manual(); } catch (e) { if (!meta().rev) localStorage.removeItem(KEY); throw e; }
-          if (meta() && !meta().rev) { localStorage.removeItem(KEY); draw('沒有連上，這台的進度沒有變動'); }
+          try { await manual(); } catch (e) { if (meta()?.rev === 0) forget(); throw e; }
+          if (meta()?.rev === 0) { forget(); draw('沒有連上，這台的進度沒有變動'); }
         };
         const row = el('div', 'cloud-row'); row.append(inp, button('連上', () => { const c = clean(inp.value); if (!c) throw Object.assign(new Error('同步碼是 20 個英文字母和數字，請再檢查一次'), { kind: 'typo' }); return start(c, false); }));
         box.append(el('div', 'sub', '在第一台按「建立同步碼」，再到另一台輸入同一組，之後就會自動同步。'), button('建立同步碼', () => start(newCode(), true)), row, say); return;
       }
       const code = el('div', 'cloud-code', show(m.code)), copy = button('複製同步碼', async b => { try { await navigator.clipboard.writeText(show(m.code)); say.textContent = '已複製，貼到另一台就能連上'; } catch (e) { const r = document.createRange(); r.selectNodeContents(code); const g = getSelection(); g.removeAllRanges(); g.addRange(r); say.textContent = '請手動複製上面選取的同步碼'; } });
       box.append(code, el('div', 'sub', '同步碼就像鑰匙，知道的人都能讀取和改動這份進度，請不要公開。請另外抄一份，忘記了就找不回來。'), copy, button('立刻同步', manual),
-        button('停止同步', async () => { say.textContent = ''; if (await SaveUI.ask('這台裝置要停止同步嗎？\n進度會留在這台，之後可以用同步碼再連上。')) { localStorage.removeItem(KEY); status = ''; later = false; draw('已停止同步'); } }),
+        button('停止同步', async () => { say.textContent = ''; if (await SaveUI.ask('這台裝置要停止同步嗎？\n進度會留在這台，之後可以用同步碼再連上。')) { forget(); status = ''; later = false; draw('已停止同步'); } }),
         el('div', 'sub', m.at ? '上次同步：' + new Date(m.at).toLocaleString() : '還沒同步過'), say);
     }
     draw();

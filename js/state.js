@@ -53,8 +53,67 @@ const Game = (() => {
   const SAVE_VERSION = 2;
   let storageOK = true, last = '', bakDay = '', recovery = null, trial = false, rescued = null, importError = '';
   let backupOK=true;
+  // 每份存檔只由一個分頁寫入。先取得使用權才讀主檔與鏡像，切到背景不釋放。
+  let slot = null;
+  function pauseSlot() {
+    if (slot && !slot.paused) {
+      slot.paused = true;
+      slot.release?.();
+      slot.notify();
+    }
+    return false;
+  }
+  function canWrite() {
+    if (!slot) return true; // 不經瀏覽器啟動流程的規則測試
+    if (!slot.ready || slot.paused) return false;
+    try {
+      // 舊程式沒有分頁鎖。不要等 storage 事件才發現主檔已被別頁改寫。
+      if (slot.fallback && localStorage.getItem(slot.key) !== slot.token) return pauseSlot();
+      if (slot.raw !== undefined && localStorage.getItem(C.SAVE_KEY) !== slot.raw) return pauseSlot();
+    } catch { if (slot.fallback) return pauseSlot(); }
+    return true;
+  }
+  async function openSlot(notify) {
+    if (slot) return canWrite();
+    const key = C.SAVE_KEY + '_writer';
+    slot = { key, notify, ready: false, paused: false };
+    let held = null;
+    try {
+      if (navigator.locks?.request) {
+        held = await new Promise((resolve, reject) => {
+          navigator.locks.request(key, { ifAvailable: true }, lock => {
+            if (!lock) { resolve(false); return; }
+            return new Promise(release => { slot.release = release; resolve(true); });
+          }).catch(reject);
+        });
+      }
+    } catch { /* 不提供 Web Locks 的內嵌環境走下方保護 */ }
+    if (held === false) return pauseSlot();
+    if (!held) {
+      // 無 Web Locks 時新頁接手。每次寫入（含離頁）前重查，不靠背景計時器。
+      slot.token = Date.now() + '-' + Math.random();
+      try {
+        localStorage.setItem(key, slot.token);
+        slot.fallback = true;
+      } catch { slot.idbOnly = true; backupOK = false; }
+    }
+    try { slot.raw = localStorage.getItem(C.SAVE_KEY); } catch { /* 僅有鏡像 */ }
+    slot.ready = true;
+    window.addEventListener('storage', e => {
+      if (e.key === key || e.key === C.SAVE_KEY || e.key === null) canWrite();
+    });
+    return canWrite();
+  }
+  // 無法取得本機標記時只在 IndexedDB 交易內寫入，不可拿共用同步碼上傳。
+  function canWriteLocal() { return !slot?.idbOnly && canWrite(); }
+  function writeMain(raw) {
+    if (slot?.idbOnly) throw new Error('僅能使用 IndexedDB');
+    localStorage.setItem(C.SAVE_KEY, raw);
+    if (slot) slot.raw = raw;
+  }
   const BAKS = ['_bak', '_bak2', '_bak3'], failFns = [];
   function rotateBackups(prev) {
+    if (slot?.idbOnly) return;
     try {
       const K = C.SAVE_KEY;
       for (let i = BAKS.length - 1; i > 0; i--) { const v = localStorage.getItem(K + BAKS[i - 1]); if (v) localStorage.setItem(K + BAKS[i], v); }
@@ -62,14 +121,14 @@ const Game = (() => {
     } catch (e) { backupOK=false; }
   }
   function save() {
-    if (recovery || trial) return;
+    if (recovery || trial || !canWrite()) return;
     if(typeof Meadow!=='undefined')Meadow.settle(state);
     if(typeof DogBoard!=='undefined')DogBoard.sync(state);
     const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`;
     const ts = Date.now();
     try {
       if (bakDay && bakDay !== day && last) rotateBackups(last);
-      localStorage.setItem(C.SAVE_KEY, raw); storageOK = true;
+      writeMain(raw); storageOK = true;
       try { localStorage.setItem(C.SAVE_KEY + '_ts', String(ts)); } catch (e) { /* 時間戳寫不進去就算了 */ }
     }
     catch (e) { backupOK=false; const was = storageOK; storageOK = !!db; if (was && !storageOK) failFns.forEach(f => f()); }          // localStorage 被禁止：有 IndexedDB 就靠它；兩邊都不行才警告，改用「存檔碼」手動備份
@@ -86,7 +145,7 @@ const Game = (() => {
   // apply(state) 改資料並回傳「怎麼還原」的函式。回傳 'ok'、'fail'（已還原）、'busy'（上一筆還沒寫完）
   let committing = false;
   async function commit(apply) {
-    if (committing) return 'busy'; if (recovery || trial) return 'fail';
+    if (committing) return 'busy'; if (recovery || trial || !canWrite()) return 'fail';
     committing = true; let undo = null;
     try {
       const target = state;
@@ -97,7 +156,7 @@ const Game = (() => {
       if(oldLog)Meadow.settle(state);
       if(typeof DogBoard!=='undefined')DogBoard.sync(state);
       const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`, ts = Date.now(), K = C.SAVE_KEY; let ok = false;
-      try { if (bakDay && bakDay !== day && last) rotateBackups(last); localStorage.setItem(K, raw); ok = localStorage.getItem(K) === raw; if (ok) localStorage.setItem(K + '_ts', String(ts)); } catch (e) { /* 改看 IndexedDB */ }
+      try { if (bakDay && bakDay !== day && last) rotateBackups(last); writeMain(raw); ok = localStorage.getItem(K) === raw; if (ok) localStorage.setItem(K + '_ts', String(ts)); } catch (e) { /* 改看 IndexedDB */ }
       if (ok) mirror(raw, ts); else ok = await mirrorSure(raw, ts);
       if (!ok) { undo(); undo = null; emit('inv'); return 'fail'; }
       undo = null; if (state === target) { last = raw; bakDay = day; } emit('inv'); return 'ok';
@@ -108,7 +167,7 @@ const Game = (() => {
   function flush() { if (state && !recovery && !committing && JSON.stringify(state) !== last) api.save(); }
   // 只在玩家選擇更新時確認落盤。沿用平時的存檔路徑，不強制重寫閒置分頁。
   async function flushForUpdate() {
-    if (!state || recovery || trial || committing) return false;
+    if (!state || recovery || trial || committing || !canWrite()) return false;
     flush();
     const raw = JSON.stringify(state);
     if (last !== raw) return false;
@@ -118,6 +177,8 @@ const Game = (() => {
   }
   function autosave() {
     window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', flush);
+    // 往返快取會保留整個舊頁的記憶體。返回時必須重新讀檔。
+    window.addEventListener('pagehide', e => { if (e.persisted) pauseSlot(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     setInterval(flush, 20000);
   }
@@ -239,11 +300,11 @@ const Game = (() => {
     const cands=candidates();
     if (!cands.length) return 'none';
     let err = null, raw = '';
-    const keep = () => { try { localStorage.setItem(C.SAVE_KEY + '_broken', raw); } catch (x) { /* 存不下就算了 */ } };
+    const keep = () => { if (canWriteLocal()) try { localStorage.setItem(C.SAVE_KEY + '_broken', raw); } catch (x) { /* 存不下就算了 */ } };
     for (const c of cands) {
       try {
         hydrate(JSON.parse(c.raw));
-        try {
+        if (canWriteLocal()) try {
           const key=C.SAVE_KEY+'_comfort';
           const previous=C.SAVE_KEY+'_promise';
           if (!localStorage.getItem(previous) && !state.farm.some(t=>['pea','carrot','watermelon','cabbage'].includes(t.crop))) localStorage.setItem(previous,c.raw);
@@ -269,19 +330,41 @@ const Game = (() => {
     catch (e) { res(null); }
   });
   const idbGet = () => new Promise(res => { setTimeout(() => res(null), 3000); try { const q = db.transaction('save').objectStore('save').get(C.SAVE_KEY); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } });
-  function mirror(raw, ts) { if (!db) return; try { db.transaction('save', 'readwrite').objectStore('save').put({ raw, ts }, C.SAVE_KEY); } catch (e) { /* 鏡像失敗不影響遊戲 */ } }
+  function writeMirror(t, raw, ts) {
+    const store = t.objectStore('save');
+    const write = () => store.put({ raw, ts }, C.SAVE_KEY);
+    if (!slot?.idbOnly) return write();
+    // 無鎖且 localStorage 不可用時，在同一筆交易檢查鏡像的使用權。
+    const q = store.get(slot.key);
+    q.onsuccess = () => {
+      if (q.result === slot.token && canWrite()) write();
+      else { t.abort(); pauseSlot(); }
+    };
+  }
+  function mirror(raw, ts) { if (!db) return; try { writeMirror(db.transaction('save', 'readwrite'), raw, ts); } catch (e) { /* 鏡像失敗不影響遊戲 */ } }
   // 寫進 IndexedDB 並等它真的寫完。等太久就中止這筆交易，免得說了失敗之後才寫進去
   const mirrorSure = (raw, ts) => new Promise(res => {
     if (!db) return res(false);
     try {
       const t = db.transaction('save', 'readwrite'), late = setTimeout(() => { try { t.abort(); } catch (e) { res(true); } }, 10000), end = v => { clearTimeout(late); res(v); };
-      t.oncomplete = () => end(true); t.onerror = t.onabort = () => end(false); t.objectStore('save').put({ raw, ts }, C.SAVE_KEY);
+      t.oncomplete = () => end(true); t.onerror = t.onabort = () => end(false); writeMirror(t, raw, ts);
     } catch (e) { res(false); }
   });
   // 開遊戲前先呼叫（在 init 之前）：開 IndexedDB、讀鏡像，並向瀏覽器要求「永久儲存」避免被自動清除
   async function prime() {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { /* 不支援就算了 */ }
     db = await idbOpen();
+    if (db && slot?.idbOnly) {
+      const claimed = await new Promise(resolve => {
+        try {
+          const t = db.transaction('save', 'readwrite');
+          t.oncomplete = () => resolve(true);
+          t.onabort = t.onerror = () => resolve(false);
+          t.objectStore('save').put(slot.token, slot.key);
+        } catch { resolve(false); }
+      });
+      if (!claimed) { pauseSlot(); return; }
+    }
     if (db) idbRec = await idbGet();
     for (const {raw} of candidates()) {
       try {
@@ -291,7 +374,7 @@ const Game = (() => {
     }
   }
   // 大改動（升級住宅）之前，把目前的完整進度另外留一份
-  function keepCopy(key) { if (recovery || trial) return false; try { localStorage.setItem(C.SAVE_KEY + key, JSON.stringify(state)); return true; } catch (e) { return false; } }
+  function keepCopy(key) { if (recovery || trial || !canWriteLocal()) return false; try { localStorage.setItem(C.SAVE_KEY + key, JSON.stringify(state)); return true; } catch (e) { return false; } }
   // 備份清單：[{ key, label, raw }]，讀得出來的才列出
   function backups() {
     const out = [];
@@ -306,7 +389,7 @@ const Game = (() => {
   }
   // 換成另一份進度：先整理、先畫出畫面，都成功才寫入；失敗就退回原本的進度，回傳 false
   function adopt(data) {
-    if(recovery?.newer)return false;
+    if(recovery?.newer || !canWrite())return false;
     const prev = state; importError = '';
     trial = true;
     try { hydrate(data); emit('init'); }
@@ -320,7 +403,7 @@ const Game = (() => {
   }
   // 還原流程：還沒決定前不寫入主存檔。raw 為 null 表示重新開始
   function resolveRecovery(raw) {
-    if (!recovery || recovery.newer) return false;
+    if (!recovery || recovery.newer || !canWrite()) return false;
     if (raw) { try { return adopt(JSON.parse(raw)); } catch (e) { return false; } }
     state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds();
     recovery = null; last = ''; bakDay = `${state.year}-${state.month}-${state.day}`;
@@ -354,7 +437,7 @@ const Game = (() => {
     state.flags.seedsGiven = true;
   }
   function newGame() {
-    if(recovery?.newer)return;
+    if(recovery?.newer || !canWrite())return;
     state = fresh(); recovery = null;
     Contest.ensure(state);
     Wild.ensure(state);
@@ -363,6 +446,7 @@ const Game = (() => {
     emit('reset');
   }
   function init() {
+    if (!canWrite()) return;
     autosave();
     const r = load();
     if (r !== 'ok') { state = fresh(); Contest.ensure(state); Wild.ensure(state); giveStartSeeds(); if (r === 'none') save(); }   // 'failed'：先只放在記憶體裡，等玩家選擇
@@ -467,6 +551,7 @@ const Game = (() => {
   const hasDog = () => state.party.length > 0;
 
   const api = {
+    openSlot, canWrite, canWriteLocal, pauseSlot,
     summary, preview, get backupOK(){return backupOK;}, exportCode, importCode, flush, flushForUpdate, get storageOK() { return storageOK; },
     prime, get recovery() { return recovery; }, get rescued() { return rescued; }, get importError() { return importError; }, backups, keepCopy, resolveRecovery, onStorageFail: fn => failFns.push(fn),
     count, addItem, activeDog, bonuses, hasDog,

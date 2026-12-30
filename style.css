@@ -778,6 +778,12 @@ body.touch #fn-box #fn-set .small{min-height:46px}
 
 #panel .shop-card .v-item button{min-height:44px}
 #today-card button:disabled{color:#745841}
+#save-tab-warning { box-sizing:border-box; width:min(390px,94vw); max-height:90vh; max-height:90dvh; overflow:auto; touch-action:pan-y; margin:auto; padding:18px; border:2px solid #e6c68a; border-radius:18px; background:#fff8e8; color:#523824; text-align:center; box-shadow:0 8px 30px #452b1533; }
+#save-tab-warning::backdrop { background:#20180fb3; }
+#save-tab-warning h2 { margin:0; font-size:19px; }
+#save-tab-warning p { margin:10px 0; font-size:16px; line-height:1.5; }
+#save-tab-warning button { display:block; width:100%; min-height:46px; padding:9px; margin-top:8px; border:0; border-radius:11px; background:#ffe7a8; color:#523824; font:inherit; font-weight:bold; }
+#save-tab-warning button:last-child { background:#ffbf56; }
 /* 雲端同步碼（cloudsave.js） */
 .cloud { background: #f6ebcf; border-radius: 14px; padding: 12px; } .cloud-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; } .cloud-row .cp { margin: 0; flex: none; }
 .cloud-row input { flex: 1; min-width: 0; font: 600 16px ui-monospace, Consolas, monospace; padding: 9px 10px; border: 2px solid #e3cf9f; border-radius: 10px; background: #fffaf0; color: #4a3524; }

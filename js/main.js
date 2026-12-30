@@ -1285,13 +1285,40 @@
     }); } catch (e) { console.error('開發者模式啟動失敗（不影響遊戲）', e); }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
+  function showSlotWarning() {
+    const dialog = document.createElement('dialog');
+    dialog.id = 'save-tab-warning';
+    dialog.setAttribute('aria-labelledby', 'save-tab-title');
+    dialog.oncancel = e => e.preventDefault();
+    const title = document.createElement('h2'), text = document.createElement('p');
+    title.id = 'save-tab-title';
+    title.textContent = Game.s ? '這一頁已暫停存檔' : '牧場已在另一個分頁開啟';
+    text.textContent = Game.s
+      ? '為保護進度，這一頁已停止存檔與同步。若有想保留的進度，請先下載備份。關閉其他遊戲分頁後，再讀取最新存檔。'
+      : '請回到原分頁繼續遊玩。要改用這一頁，請先關閉原分頁，再讀取最新存檔。';
+    dialog.append(title, text);
+    const action = (label, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label; b.onclick = fn; dialog.append(b);
+    };
+    if (Game.s && !Game.recovery) action('下載這一頁的備份', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([Game.exportCode()], { type: 'text/plain' }));
+      a.download = 'dog-story-tab-' + Date.now() + '.txt'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+    action('讀取最新存檔', () => location.reload());
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+  window.addEventListener('DOMContentLoaded', async () => {
     const btn = document.getElementById('start-btn'), bar = document.getElementById('load-fill'), box = document.getElementById('load-bar');
     Art.title();
+    if (!await Game.openSlot(showSlotWarning)) return;
     Game.prime().catch(()=>null).then(snapshot=>Art.preload(p => { bar.style.width = Math.round(p * 100) + '%'; btn.textContent = `載入中… ${Math.round(p * 100)}%`; }, snapshot)).then(ok => {
       if (!ok) { btn.textContent = '載入失敗，點這裡重試'; btn.disabled = false; btn.onclick = () => location.reload(); return; }
       btn.textContent = '準備場景…';
-      setTimeout(async () => { await Art.readyImgs(); start(); Meadow.title(); box.classList.add('hidden'); if(Game.s&&(Game.s.dogs.length||Game.s.year>1||Game.s.month>1||Game.s.day>1||Game.s.hour>6)){
+      setTimeout(async () => { await Art.readyImgs(); if (!Game.canWrite()) return; start(); Meadow.title(); box.classList.add('hidden'); if(Game.s&&(Game.s.dogs.length||Game.s.year>1||Game.s.month>1||Game.s.day>1||Game.s.hour>6)){
         const lead=DOG_BY_ID[Game.s.party[0]];
         document.querySelector('#start-box p').textContent=Game.dateText()+(lead?' · '+lead.name+'在等你':' · 歡迎回家');
         Art.fill(btn,'▶ 繼續牧場生活');
