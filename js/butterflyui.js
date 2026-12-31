@@ -7,6 +7,8 @@ const ButterflyUI=(()=>{
   function wings(parent,k,locked=false){
     const box=node(parent,'span','bf-wings'+(locked?' locked':''));
     box.setAttribute('aria-hidden','true');
+    const code='garden_wing_'+k.id;
+    if(Art.icon(code)){art(box,code,'');return box}
     if(k.id==='lemon'){art(box,'meadow_prop_0','');return box}
     // 遊戲中的小圖示，兩側共用翅形，鳳蝶的後翅延伸成尾突。
     const dawn=k.id==='dawn',plum=k.id==='plum',tail=k.id==='dusk'||plum;
@@ -76,7 +78,14 @@ const ButterflyUI=(()=>{
     return function render({root,dlg,go,save,signal,say}){
       const grid=node(root,'section','bf-layout'),field=grass(grid),help=node(grid,'div','bf-help');
       const title=node(help,'h3','',i===3?'花間訪客 · '+k.color+'花':k.hint);
-      if(i===3)art(field,'deco_flowers','bf-leaf leaf1');
+      if(i===3){
+        const bloom='garden_flower_'+(k.id==='dawn'?2:5);
+        // 特殊訪花蝶的花種留在網圈外，原先上緣的草叢定位會把整朵花裁掉。
+        if(Art.icon(bloom)){
+          const flower=field.querySelector('.leaf3');
+          flower.src=Art.icon(bloom);flower.className='bf-leaf bf-bloom';
+        }else art(field,'deco_flowers','bf-leaf leaf1');
+      }
       const text=node(help,'p','','按住下方按鈕或空白鍵慢慢靠近，鬆開可停步。');
       const step=button(help,'life-primary bf-step','按住靠近',()=>{});
       const meter=node(help,'progress','bf-meter');meter.max=1;meter.value=0;

@@ -16,6 +16,16 @@ const Art = (() => {
   // 用 <script> 載入，雙擊 index.html（file://）和網頁版都能用。
   const M = typeof ART_MANIFEST === 'undefined' ? null : ART_MANIFEST;
   if(M)M.parts.meadow_story=[['meadow_story',448]];
+  // 領航犬依原本的四類圖檔按需載入，完整清單重建後不重複登記。
+  if (M && typeof Pilot !== 'undefined') {
+    const {id, art} = Pilot.def;
+    M.dogs[art] ??= ['dog-' + id, 66];
+    if (!M.codes.includes(art)) M.codes.push(art);
+    for (const kind of ['gait','life','night']) {
+      const ids = M[kind] ??= [];
+      if (!ids.includes(id)) ids.push(id);
+    }
+  }
   // 2B 家具可先買圖紙，進屋時再下載圖檔。
   if (M && M.parts.hm) {
     if (!M.parts.hm.some(([key]) => key === 'home2b')) M.parts.hm.push(['home2b', 668]);
@@ -42,7 +52,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"home2b":"20261227l","decor":"20261227l","brook":"20261227p","dog-divine_cedar":"20261226j","dog-divine_lotus":"20261226j","gait-divine_cedar":"20261226j","gait-divine_lotus":"20261226j","life-divine_cedar":"20261226j","life-divine_lotus":"20261226j","meadow_prop":"20261227k","meadow_story":"20261227k","meadow_title":"20261227k","night-divine_cedar":"20261226j","night-divine_lotus":"20261226j","promise_crops":"20261227k","secret1":"20261226i","spirit1":"20261226j","spring":"20261227k","ui_icons":"20261227k","wd1":"20261226j","brook_scene_0":"20261227p","brook_scene_1":"20261227p","brook_scene_2":"20261227p","brook_scene_3":"20261227p","brook_scene_4":"20261227p","brook_scene_5":"20261227p","brook_scene_6":"20261227p","brook_scene_7":"20261227p","brook_scene_8":"20261227p","brook_scene_9":"20261227p","brook_scene_10":"20261227p","brook_scene_11":"20261227p","spring_story_0":"20261227p","spring_story_1":"20261227p","spring_story_2":"20261227p","spring_story_3":"20261227p","spring_story_4":"20261227p","spring_story_5":"20261227p","spring_story_6":"20261227p","spring_story_7":"20261227p","spring_story_8":"20261227p","meadow_title_0":"20261227p","meadow_title_1":"20261227p","meadow_title_2":"20261227p","meadow_title_3":"20261227p","spring_home":"20261227p","spring_giant":"20261227p","outfit_autumn_play":"20261227q","outfit_cedar_play":"20261227q","outfit_dragon_koi_play":"20261227q","outfit_inn_red_play":"20261227q","outfit_koi_robe_play":"20261227q","outfit_legend_shepherd_play":"20261227q","outfit_moon_guard_play":"20261227q","outfit_rainbow_walk_play":"20261227q","outfit_spring_play":"20261227q","outfit_star_cape_play":"20261227q","outfit_summer_play":"20261227q","outfit_tide_play":"20261227q","outfit_winter_play":"20261227q","play_bg_autumn":"20261227q","play_bg_spring":"20261227q","play_bg_summer":"20261227q","play_bg_winter":"20261227q"}[name] || (/^memo_(fix|route)/.test(name)?'20261228a':/^(memo_|twig_plain|story_shiba)/.test(name)?'20261227r':'20261226f')); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-isle_lantern":"20261231a","gait-isle_lantern":"20261231a","life-isle_lantern":"20261231a","night-isle_lantern":"20261231a","meadow_dishes":"20261231a","meadow_garden":"20261231a","meadow_ranch":"20261231a","meadow_treasure":"20261231a","memo_pilot1":"20261231a","memo_pilot2":"20261231a","memo_pilot3":"20261231a","memo_pilot_sea":"20261231a","home2b":"20261227l","decor":"20261227l","brook":"20261227p","dog-divine_cedar":"20261226j","dog-divine_lotus":"20261226j","gait-divine_cedar":"20261226j","gait-divine_lotus":"20261226j","life-divine_cedar":"20261226j","life-divine_lotus":"20261226j","meadow_prop":"20261227k","meadow_story":"20261227k","meadow_title":"20261227k","night-divine_cedar":"20261226j","night-divine_lotus":"20261226j","promise_crops":"20261227k","secret1":"20261226i","spirit1":"20261226j","spring":"20261227k","ui_icons":"20261227k","wd1":"20261226j","brook_scene_0":"20261227p","brook_scene_1":"20261227p","brook_scene_2":"20261227p","brook_scene_3":"20261227p","brook_scene_4":"20261227p","brook_scene_5":"20261227p","brook_scene_6":"20261227p","brook_scene_7":"20261227p","brook_scene_8":"20261227p","brook_scene_9":"20261227p","brook_scene_10":"20261227p","brook_scene_11":"20261227p","spring_story_0":"20261227p","spring_story_1":"20261227p","spring_story_2":"20261227p","spring_story_3":"20261227p","spring_story_4":"20261227p","spring_story_5":"20261227p","spring_story_6":"20261227p","spring_story_7":"20261227p","spring_story_8":"20261227p","meadow_title_0":"20261227p","meadow_title_1":"20261227p","meadow_title_2":"20261227p","meadow_title_3":"20261227p","spring_home":"20261227p","spring_giant":"20261227p","outfit_autumn_play":"20261227q","outfit_cedar_play":"20261227q","outfit_dragon_koi_play":"20261227q","outfit_inn_red_play":"20261227q","outfit_koi_robe_play":"20261227q","outfit_legend_shepherd_play":"20261227q","outfit_moon_guard_play":"20261227q","outfit_rainbow_walk_play":"20261227q","outfit_spring_play":"20261227q","outfit_star_cape_play":"20261227q","outfit_summer_play":"20261227q","outfit_tide_play":"20261227q","outfit_winter_play":"20261227q","play_bg_autumn":"20261227q","play_bg_spring":"20261227q","play_bg_summer":"20261227q","play_bg_winter":"20261227q"}[name] || (/^memo_(fix|route)/.test(name)?'20261228a':/^(memo_|twig_plain|story_shiba)/.test(name)?'20261227r':'20261226f')); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -89,10 +99,29 @@ const Art = (() => {
     if (!partP[part]) partP[part] = Promise.all(M.parts[part].map(([f, kb]) => take(f).then(() => { if (onFile) onFile(kb); }))).then(() => true, e => { console.warn(e); delete partP[part]; return false; });
     return partP[part];
   }
+  // 備援只註冊到請求的犬，兩犬同場時不會互相蓋圖。
+  async function loadDog(id, file) {
+    const other = DOG_BY_ID[id]?.fallbackId;
+    if (!other) return take(file);
+    async function read(dog, name) {
+      const row = jobsOf(await script(name)).find(([key]) => key === 'dog_' + dog);
+      const image = row && await decode('dog_' + id, row[1], row[2]);
+      if (!image) throw new Error('犬圖解碼失敗：' + name);
+      return image;
+    }
+    let image;
+    try { image = await read(id, file); }
+    catch (e) {
+      const backup = M.dogs[artKey(other)];
+      if (!backup) throw e;
+      image = await read(other, backup[0]);
+    }
+    register(image);
+  }
   function needDog(id) {
     const k = M && artKey(id), f = k && M.dogs[k];
     if (!f) { dogOK[id] = true; return Promise.resolve(true); }
-    if (!dogP[k]) dogP[k] = take(f[0]).then(() => { dogOK[id] = true; DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
+    if (!dogP[k]) dogP[k] = loadDog(id, f[0]).then(() => { dogOK[id] = true; DOGS.forEach(x => { if (artKey(x.id) === k) dogOK[x.id] = true; }); return true; }, e => { console.warn(e); delete dogP[k]; return false; });
     return dogP[k];
   }
   // 夜晚互動的專屬動作圖（night-<小狗id>.js，由 tools/build_night.py 產生）：打開互動畫面才載入。回傳 { eat, belly } 圖片，沒有就是 {}
@@ -101,14 +130,24 @@ const Art = (() => {
     id=DOG_BY_ID[id]?.poseId||id;
     if (!M || !(M.night || []).includes(id)) return Promise.resolve({});
     if (!nightP[id] && Object.keys(nightP).length >= 8) delete nightP[Object.keys(nightP)[0]];
-    if (!nightP[id]) nightP[id] = script('night-' + id).then(n => { const d = ART_LOADED[n].pose, ks = Object.keys(d); return Promise.all(ks.map(k => decode(k, d[k], 2))).then(r => { const o = {}; r.forEach(j => { if (j) o[j.name] = j.img; }); return o; }); })
+    if (!nightP[id]) nightP[id] = needPoses('night', id).then(d => { const ks = Object.keys(d); return Promise.all(ks.map(k => decode(k, d[k], 2))).then(r => { const o = {}; r.forEach(j => { if (j) o[j.name] = j.img; }); return o; }); })
       .catch(e => { console.warn(e); delete nightP[id]; return {}; });      // 失敗就先用近似動作，下次打開再試
     return nightP[id];
   }
   // 莊園裡的日常動作圖：kind＝'gait'（走、跑）、'life'（其餘）、'night'（吃、翻肚子）。只載入檔案，回傳 { 動作: 圖片網址 }，要畫時才解碼
-  function needPoses(kind, id) {
-    id=DOG_BY_ID[id]?.poseId||id;
-    return !M || !(M[kind] || []).includes(id) ? Promise.resolve(null) : script(kind + '-' + id).then(n => ART_LOADED[n].pose);
+  async function needPoses(kind, id) {
+    id = DOG_BY_ID[id]?.poseId || id;
+    if (!M || !(M[kind] || []).includes(id)) return null;
+    try {
+      const file = await script(kind + '-' + id);
+      return ART_LOADED[file].pose;
+    } catch (e) {
+      const other = DOG_BY_ID[id]?.fallbackId;
+      if (!other) throw e;
+      const poses = await needPoses(kind, other);
+      if (!poses) throw e;
+      return {...poses};  // DogLife 可能將解碼失敗的動作標成 null
+    }
   }
   // 演出圖（react-<名稱>.js，由 tools/build_react.py 產生）：回傳 { uri, cells }，沒有圖或載入失敗就是 null
   const reactP = {};
@@ -142,8 +181,13 @@ const Art = (() => {
     const total = [...M.parts.core, ...(M.parts[sp] || []), ...(M.parts.fm || []), ...(season === 3 && M.parts.fw || [])].reduce((a, f) => a + f[1], TITLE_KB) + ids.reduce((a, id) => a + (M.dogs[artKey(id)] || [0, 0])[1], 0);
     const bg = pic('meadow_title_' + season).then(() => { add(TITLE_KB); });      // 開始畫面只要當季那張；沒載到就用原本的底色，不擋開場
     let got = 0; const add = kb => { got += kb; onProgress(Math.min(1, got / total)); };
+    // 畜產品與幼畜是獨立美術。缺檔時保留物品文字、符號與縮小的成畜。
+    const stock = take('meadow_ranch').catch(e => console.warn(e));
+    // 背包、礦洞、海島、餐館和商店共用的介面圖，無需建立 3D 貼圖。
+    const treasure = script('meadow_treasure').catch(e => console.warn(e));
+    const garden = script('meadow_garden').catch(e => console.warn(e));
     const farm = M.parts.fm ? needPart('fm', add) : Promise.resolve(true);      // 農莊的建築、動物、擺設：和 core 同時下載
-    return Promise.all([need('core', add).then(ok => farm.then(f => ok && f)), needSeason(season, add), ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => bg.then(() => r[0] && r[1]));
+    return Promise.all([need('core', add).then(ok => farm.then(f => ok && f)), needSeason(season, add), stock, treasure, garden, ...ids.map(id => needDog(id).then(ok => { add((M.dogs[artKey(id)] || [0, 0])[1]); return ok; }))]).then(r => bg.then(() => r[0] && r[1]));
   }
   // 某一季的樹與草地（s0～s3）。開場載入當季，其餘在背景載入；換季時還沒好就先沿用上一季的圖
   function needSeason(i, onFile) { if (!M || !M.parts['s' + i]) return Promise.resolve(true); const p = needPart('s' + i, onFile); return i === 3 && M.parts.fw ? Promise.all([p, needPart('fw', onFile)]).then(r => r.every(Boolean)) : p; }
@@ -183,7 +227,7 @@ const Art = (() => {
   for (const id in NPCS) SLOTS['stall_' + id] = NPCS[id].name + '的攤位';
   // 村民對話頭像（npc_<id>_avatar）：回傳 data URI 或 null
   const avatar = id => find(d => d.avatars && d.avatars[id]);
-  const have = code => used.includes(code) || !!(M && M.codes.includes(code));
+  const have = code => used.includes(code) || !!ART_LOADED.meadow_ranch?.icons?.[code] || !!ART_LOADED.meadow_dishes?.icons?.[code] || !!ART_LOADED.meadow_treasure?.icons?.[code] || !!ART_LOADED.meadow_garden?.icons?.[code] || !!(M && M.codes.includes(code));
   function todo() {      // 在 console 輸入 Art.todo() 可看到還沒有美術的清單
     return Object.keys(SLOTS).filter(c => !have(c)).map(c => c + ' ' + SLOTS[c]);
   }
@@ -319,6 +363,10 @@ const Art = (() => {
   // 畫布用（場景標籤、浮動特效）：先解碼好，之後可以直接畫；沒有圖回傳 null
   const imgs = {};
   function img(code) { const m = imgs[code]; return m && m.complete && m.naturalWidth ? m : null; }
-  function readyImgs(more = []) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
-  return { title, pic, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  // 開場先解碼會畫進犬隻縮圖與場景的五件配飾，其他圖示交由介面按需解碼。
+  const charms = () => Object.keys(ART_LOADED.meadow_garden?.icons || {}).filter(c => /^garden_(wear_|pilot_bell$)/.test(c));
+  function readyImgs(more = charms()) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
+  // 餐館成品僅供介面用，第一次開餐館才載入。沿用 script 的共用請求與失敗重試。
+  const needDishes = () => script('meadow_dishes').then(() => true, () => false);
+  return { title, pic, needDishes, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

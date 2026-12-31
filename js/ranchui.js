@@ -13,13 +13,13 @@ const RanchUI = (() => {
     const s=Game.s,d=sheet('畜牧手帳');
     d.classList.add('ranch');
     const body=add(d,'div','',null,'rn-body');
-    let saving=false,frame=0,turn=0;
+    let saving=false,frame=0,turn=0,controlsLife;
     const alive=()=>d.isConnected&&d.open&&Game.s===s;
-    d.addEventListener('close',()=>{cancelAnimationFrame(frame);if(Game.s===s)UI.refresh(s)},{once:true});
+    d.addEventListener('close',()=>{controlsLife?.abort();cancelAnimationFrame(frame);if(Game.s===s)UI.refresh(s)},{once:true});
     d.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
     function head(text){
       d.querySelector('header strong').textContent=text;
-      d.scrollTop=0;body.replaceChildren();turn++;cancelAnimationFrame(frame);
+      controlsLife?.abort();d.scrollTop=0;body.replaceChildren();turn++;cancelAnimationFrame(frame);
     }
     const btn=(box,id,text,fn,cls='')=>{
       const b=add(box,'button',text,fn,cls);b.id='rn-'+id;return b;
@@ -100,7 +100,11 @@ const RanchUI = (() => {
       if(ready){
         const row=add(body,'div','',null,'rn-harvest');
         const goods=Object.entries(r.basket).map(([k,v])=>Ranch.goods[k].name+' ×'+v).join('、');
-        add(row,'strong',goods);
+        const list=add(row,'strong','',null,'rn-products');
+        for(const [key,n] of Object.entries(r.basket)){
+          const it=Ranch.goods[key];
+          add(list,'span','[['+key+'|'+it.emoji+']] '+it.name+' ×'+n);
+        }
         btn(row,'collect','全部收取',()=>run('collect','','已收進背包 · '+goods+'。晚上可到村莊出售。'));
       }
       if(today){
@@ -122,7 +126,7 @@ const RanchUI = (() => {
         const b=Ranch.breeds[a.kind],little=a.days<b.grow;
         const cared=today&&i<today.count;
         const when=Ranch.next(a)===1&&cared?'明早':cared?'含今晚共 '+Ranch.next(a)+' 晚':'還要照顧 '+Ranch.next(a)+' 晚';
-        const line=strip(body,little&&b.small||b.art,b.name+' · '+(little?'幼年':'成年'),when+' · '+b.good);
+        const line=strip(body,little&&b.small&&Art.icon(b.small)?b.small:b.art,b.name+' · '+(little?'幼年':'成年'),when+' · '+b.good);
         const heart=add(line,'span','♥ '+a.bond,null,'rn-bond');heart.setAttribute('aria-label','親密度 '+a.bond);
       });
       add(body,'small','親密度達 50 會產出優質畜產品。沒照顧只會暫停成長，收成籃會替你留著每份產物。');
@@ -135,7 +139,8 @@ const RanchUI = (() => {
       add(body,'h3','迎接新夥伴　'+r.herd.length+' / '+Ranch.size(r));
       add(body,'small','每種最多 3 隻。'+(r.care?'今天照顧過了，新夥伴明天開始成長。':'成年時會有第一份收穫。'));
       for(const [k,b] of Object.entries(Ranch.breeds)){
-        const row=strip(body,b.art,b.name+' · '+b.grow+' 晚成年','每 '+b.cycle+' 晚產'+b.good+' · '+b.price+' 金幣');
+        const preview=(k==='cow'||k==='duck')&&b.small&&Art.icon(b.small)?b.small:b.art;
+        const row=strip(body,preview,b.name+' · '+b.grow+' 晚成年','每 '+b.cycle+' 晚產'+b.good+' · '+b.price+' 金幣');
         const reason=Ranch.check(s,'buy',k);
         const button=btn(row,'buy-'+k,(reason&&reason!=='金幣不足')?reason:b.cost+' 金幣',()=>confirm('迎接'+b.name,'花 '+b.cost+' 金幣，讓'+b.name+'住進畜舍？','buy',k,b.name+'到家了！'));
         button.disabled=!!reason;
@@ -211,8 +216,23 @@ const RanchUI = (() => {
         tx=clamp((e.clientX-rect.left)/rect.width*100,5,91);
         ty=clamp((e.clientY-rect.top)/rect.height*100,13,92);
       }
-      field.onpointerdown=e=>{if(!e.isPrimary)return;field.setPointerCapture(e.pointerId);point(e)};
-      field.onpointermove=e=>{if(field.hasPointerCapture(e.pointerId))point(e)};
+      // 轉向、鎖屏或切換 App 可能收不到原手勢的放開事件。
+      let pointer=null;
+      controlsLife=new AbortController();
+      const options={signal:controlsLife.signal};
+      function interrupt(){
+        keys.clear();pointer=null;tx=pup.x;ty=pup.y;
+        prev=performance.now();
+      }
+      document.addEventListener('visibilitychange',interrupt,options);
+      for(const event of ['blur','resize','pagehide'])window.addEventListener(event,interrupt,options);
+      field.onpointerdown=e=>{
+        if(!e.isPrimary||document.hidden)return;
+        pointer=e.pointerId;field.setPointerCapture(pointer);point(e);
+      };
+      field.onpointermove=e=>{if(pointer===e.pointerId&&field.hasPointerCapture(pointer))point(e)};
+      field.onpointerup=e=>{if(pointer===e.pointerId)pointer=null};
+      field.onpointercancel=field.onlostpointercapture=e=>{if(pointer===e.pointerId)interrupt()};
       field.onkeydown=e=>{
         if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key))return;
         e.preventDefault();e.stopPropagation();
@@ -225,7 +245,7 @@ const RanchUI = (() => {
         a.vx+=(dx/m)*power;a.vy+=dy/m*power*.52;
       }
       function woof(){
-        if(wait>0||done)return;
+        if(wait>0||done||document.hidden)return;
         wait=1.15;Sound.play('bark',lead,'play');
         pup.pic.classList.add('rn-call');
         for(const a of flock)if(!a.home){
@@ -236,6 +256,7 @@ const RanchUI = (() => {
       const quiet=document.documentElement.classList.contains('quiet');
       function tick(t){
         if(!alive()||session!==turn||done)return;
+        if(document.hidden){prev=t;frame=requestAnimationFrame(tick);return}
         const dt=clamp((t-prev)/1000,0,.06);prev=t;
         wait=Math.max(0,wait-dt);
         if(wait<.82)pup.pic.classList.remove('rn-call');

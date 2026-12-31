@@ -43,7 +43,21 @@
 .br-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:8px 10px;background:#f9edce;border-radius:13px;font-size:14px}
 .br-lab h3{margin:14px 0 5px}.br-lab p{margin:6px 0 9px}
 .br-lab .lf-grid button{white-space:normal;overflow-wrap:anywhere}
-.pi-beach{display:grid;place-items:end center}
+@media(max-height:380px) and (min-width:540px),(max-height:620px) and (max-width:420px){
+ #meadow .lf-split:has(.pi-beach),#meadow .lf-split:has(.pi-beach) .lf-stack{gap:4px}
+ #meadow .lf-split:has(.pi-beach) .lf-stack:last-child{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #meadow .lf-split:has(.pi-beach) :is(p,strong,small,button:only-of-type,.pi-reply+.pi-back){grid-column:1/-1}
+ #meadow .lf-split:has(.pi-beach) :is(p,small,strong){font-size:14px;line-height:1.35}
+ #meadow .lf-split:has(.pi-beach) button{padding-inline:4px}
+}
+@media(max-height:380px) and (min-width:540px){
+ #meadow .lf-split:has(.pi-beach){grid-template-columns: .9fr 1.1fr;column-gap:10px}
+}
+.cs-sea.pi-beach{display:grid;place-items:end center;width:100%;height:auto;aspect-ratio:2;min-width:0;justify-self:center}
+.pi-beach>img{display:block;width:100%;height:auto}
+@media(max-height:500px) and (orientation:landscape){
+ .cs-sea.pi-beach{max-width:clamp(210px,calc(200dvh - 340px),380px)}
+}
 .pi-beach canvas{max-height:100%;width:auto}
 .cs-sea{position:relative;height:clamp(112px,23dvh,185px);background:linear-gradient(175deg,#abdfea 24%,#4db1b1 25%,#9fe5d5 67%,#f9ffe5 68%,#f4d898 71%);border-radius:14px;overflow:hidden}
 .cs-boat{position:absolute;left:17%;bottom:14%;height:83%}
@@ -119,7 +133,7 @@ body:not(.touch) #day-actions{max-width:98vw}
 .gd-flower{position:relative;width:38px;height:38px;display:block;filter:drop-shadow(0 2px 0 #b57e4350)}
 .gd-flower i{box-sizing:border-box;position:absolute;width:32%;height:54%;top:0;left:34%;border-radius:60%;background:var(--petal);border:1.5px solid #794021;box-shadow:inset 1px 3px #ffffff69;transform-origin:50% 93%}
 .gd-flower.pansy i{width:52%;left:24%}
-.gd-flower::after{content:"";position:absolute;inset:34%;background:#ffbe28;border:1.5px solid #78441d;border-radius:50%;box-shadow:inset 1px 2px #fff39c}
+span.gd-flower::after{content:"";position:absolute;inset:34%;background:#ffbe28;border:1.5px solid #78441d;border-radius:50%;box-shadow:inset 1px 2px #fff39c}
 @media(min-width:650px),(min-width:540px) and (orientation:landscape){
  #meadow.life-sheet:has(.lf-split){width:min(96vw,790px)}
  .lf-split{grid-template-columns:1.15fr 1fr;gap:16px}
@@ -150,3 +164,26 @@ body:not(.touch) #day-actions{max-width:98vw}
  .life-body:has(.dp-board,.mn-board) .lf-stack{gap:5px}
  .life-body:has(.dp-board,.mn-board) :is(.lf-info,p){margin-bottom:0;line-height:1.35}
 }
+
+/* 探索物品沿用原格高，窄橫向仍留得下兩排線索。 */
+.lf-amount{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+#meadow :is(.cs-art,.is-art) .ico{display:block;margin:auto;width:clamp(28px,6dvh,42px);height:clamp(28px,6dvh,42px)}
+#meadow .cs-entry .ico{width:32px;height:32px}
+#meadow .mn-find{width:100%}
+#meadow .mn-find img{display:block;margin:0;width:100%;height:clamp(40px,9dvh,70px)}
+@media(max-height:610px){
+ #meadow .mn-find img{height:32px}
+}
+@media(min-width:460px) and (max-width:539px) and (orientation:landscape){
+ #meadow.life-sheet:has(.cs-home){width:96vw}
+ .life-body:has(.cs-home) .lf-split{grid-template-columns:minmax(0,1.22fr) minmax(0,1fr)}
+ #meadow .life-body:has(.cs-home) .lf-stack{gap:4px;font-size:13px}
+ #meadow .is-board .is-tile{font-size:13px}
+ #meadow .lf-stack:has(>.cs-home)>small{order:1}
+ #meadow .lf-stack:has(>.cs-home) strong .ico{width:20px;height:20px}
+}
+
+/* 細螢幕保留播種按鈕高度，花色和剩餘數量放同一行。 */
+#meadow .gd-plant{padding-inline:4px}
+#meadow .gd-plant .ico{width:22px;height:22px}
+.bf-leaf.bf-bloom{right:3%;bottom:3%;width:clamp(42px,18%,72px);max-height:28%;object-fit:contain}

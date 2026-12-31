@@ -17,8 +17,10 @@ const MineUI=(()=>{
       button(left,'dp-map','深層礦圖 · '+Depths.available(s)+' / '+Depths.zones.length,()=>go(DepthsUI.map));
       node(side,'h3','','洞口工作桌');
       for(const [k,cost] of Object.entries(Mine.recipes)){
-        node(side,'small','',Object.keys(cost).map(id=>Mine.goods[id].name+' '+(s.inventory[id]||0)+' / '+cost[id]).join('　'));
-        button(side,'mn-make','製作'+Mine.goods[k].name+' · 1 小時',()=>save(s=>Mine.act(s,'make',k),view,'已放進背包。')).disabled=!Mine.act(s,'make',k);
+        LifeUI.goodsLine(node(side,'small'),cost,s.inventory);
+        const make=button(side,'mn-make','製作'+Mine.goods[k].name+' · 1 小時',()=>save(s=>Mine.act(s,'make',k),view,'已放進背包。'));
+        Art.fill(make,LifeUI.iconTag(k)+make.textContent);
+        make.disabled=!Mine.act(s,'make',k);
       }
       return;
     }
@@ -28,14 +30,15 @@ const MineUI=(()=>{
       const label=cell.type==='stairs'?'樓梯':(cell.type==='chest'?'寶箱 · ':'')+Mine.goods[cell.loot].name;
       const b=button(board,'mn-rock','',()=>save(s=>Mine.act(s,'dig',i),view,'第 '+(i+1)+' 塊 · '+label));
       b.dataset.rock=i;b.disabled=seen||!r.left;
-      art(b,seen&&cell.loot?Mine.goods[cell.loot].code:['deco_rock','deco_rock_b','deco_rock_c'][i%3],'');
+      if(seen&&cell.loot)Art.fill(node(b,'span','mn-find'),LifeUI.iconTag(cell.loot,'⛏️'));
+      else art(b,['deco_rock','deco_rock_b','deco_rock_c'][i%3],'');
       node(b,'span','',(i+1)+' '+(seen?label:cell.crack?'有裂痕':'岩塊'));
     });
     if(s.party.length&&!r.open.includes(chest)&&r.left){
       const hint=node(left,'div','lf-tip');dog(hint,'lf-dog');
       node(hint,'span','','小狗聞到寶箱在'+['左','中','右'][chest%3]+'側。');
     }
-    node(side,'strong','','礦袋 · '+contents(r.bag));
+    LifeUI.goodsLine(node(side,'strong','','礦袋 · '),r.bag);
     const stair=r.open.some(i=>cells[i].type==='stairs');
     node(side,'p','',!r.left?'鎬用完了，帶著收穫回去吧。':r.floor===3?'最深處有蕨葉化石。':stair?'找到樓梯了。可以先採礦，也可以深入。':'兩塊裂岩之中有一條下樓的路。');
     if(stair&&r.left)button(side,'life-primary mn-down','前往下一層',()=>save(s=>Mine.act(s,'down'),view));

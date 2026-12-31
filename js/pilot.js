@@ -1,7 +1,7 @@
 // 領航犬以返航圖鑑解鎖。選擇獨立保存，重遊群島、出售領航鈴都不會失去進度。
 const Pilot=(()=>{
   const id='isle_lantern',base=DOG_BY_ID.samoyed_sailor;
-  const def={...base,id,name:'潮鈴領航犬',poseId:base.id,storyOnly:true,trigger:'fish',
+  const def={...base,id,name:'潮鈴領航犬',art:'dog_'+id,fallbackId:base.id,storyOnly:true,trigger:'fish',
     clue:'從海豚灣帶回領航鈴，再到碼頭聽聽海上的回音。',stats:{fishBox:.04,fishRarity:.1}};
   DOGS.push(def);DOG_BY_ID[id]=def;WORK[id]={line:.1,fishRarity:.09};
   const ready=s=>s.coast?.book.coast_bell>0&&!s.coast.trip;

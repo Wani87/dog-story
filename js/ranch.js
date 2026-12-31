@@ -3,8 +3,8 @@ const Ranch = (() => {
   const breeds = {
     sheep: { name:'綿羊', art:'farm_sheep_stand', small:'farm_lamb', icon:'🐑', good:'羊毛', symbol:'🧶', cost:320, grow:2, cycle:3, price:36 },
     hen:   { name:'母雞', art:'farm_hen_a', small:'farm_hen_b', icon:'🐔', good:'雞蛋', symbol:'🥚', cost:120, grow:1, cycle:1, price:9 },
-    duck:  { name:'鴨子', art:'farm_duck', icon:'🦆', good:'鴨蛋', symbol:'🥚', cost:240, grow:2, cycle:2, price:22 },
-    cow:   { name:'乳牛', art:'farm_cow', icon:'🐄', good:'牛奶', symbol:'🥛', cost:480, grow:3, cycle:2, price:28 }
+    duck:  { name:'鴨子', art:'farm_duck', small:'farm_duckling', icon:'🦆', good:'鴨蛋', symbol:'🥚', cost:240, grow:2, cycle:2, price:22 },
+    cow:   { name:'乳牛', art:'farm_cow', small:'farm_calf', icon:'🐄', good:'牛奶', symbol:'🥛', cost:480, grow:3, cycle:2, price:28 }
   };
   const levels = [
     { cap:4 },

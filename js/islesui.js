@@ -21,13 +21,15 @@ const IslesUI=(()=>{
       });
       b.dataset.site=i;b.disabled=seen||r.found.length===3||!allowed&&!m.retry;
       const [icon,label]=seen?[item.emoji,item.name]:m.tile(r,i);
-      node(b,'span','is-art',icon);node(b,'span','',label);
+      // 果園本來就顯示果種。海盜洞與海豚灣探索前只留解謎提示。
+      if(seen||m.theme==='grove')Art.fill(node(b,'span','is-art is-loot'),LifeUI.iconTag(key,icon));
+      else node(b,'span','is-art',icon);node(b,'span','',label);
     }
     if(s.party.length&&r.found.length<3){
       const tip=node(left,'div','lf-tip');dog(tip,'lf-dog');node(tip,'span','',m.dog(r));
     }
     node(side,'p','',r.found.length===3?'探索完畢，返家後記入圖鑑。':m.clue(r));
-    node(side,'strong','','隨身網袋 · '+summary(Coast.bag(r)));
+    LifeUI.goodsLine(node(side,'strong','','隨身網袋 · '),Coast.bag(r));
     node(side,'small','','關閉可保留行程。返家時網袋才會放入背包。');
     button(side,'life-primary cs-home','帶著收穫返家',()=>save(s=>Coast.act(s,'home'),dock,'帶回 · '+summary(Coast.bag(r))));
   }

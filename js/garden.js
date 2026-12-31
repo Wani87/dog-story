@@ -2,8 +2,8 @@ const Garden=(()=>{
   const blooms=['雛菊','堇菜'],tones=['白','紅','粉紅','黃','藍','紫'];
   const name=id=>tones[id]+blooms[Math.floor(id/3)];
   const goods={
-    posy:{name:'田園花束',price:36,emoji:'💐',code:'deco_flowers',from:'在花圃用兩株成熟花紮成。',use:'可交給雜貨商或上架。'},
-    wreath:{name:'雙色花圈',price:54,emoji:'🌸',code:'deco_flowers',from:'在花圃用含混色的兩株成熟花編成。',use:'可交給雜貨商或上架。'}
+    posy:{name:'田園花束',price:36,emoji:'💐',code:'garden_posy',from:'在花圃用兩株成熟花紮成。',use:'可交給雜貨商或上架。'},
+    wreath:{name:'雙色花圈',price:54,emoji:'🌸',code:'garden_wreath',from:'在花圃用含混色的兩株成熟花編成。',use:'可交給雜貨商或上架。'}
   };
   const empty=()=>({beds:Array(6).fill(null),seeds:Array(6).fill(0),pending:null,last:null});
   const slot=i=>Life.valid(i,5);

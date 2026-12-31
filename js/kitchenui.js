@@ -17,6 +17,7 @@ const KitchenUI = (() => {
     if(session||Busy.is()||!UI.inVillage||World.area!=='village'||!Kitchen.hours(Game.s)||document.querySelector('#meadow[open]'))return;
     const s=Game.s,day=Wild.dayKey(s),d=sheet('村莊餐館');
     d.classList.add('life-kitchen');
+    const dishes=Art.needDishes?.();
     const body=add(d,'div','',null,'lk-body'),x=d.querySelector('header button');
     let order=null,dispose=null,saving=false,bedtime=false;
     const here=()=>Game.s===s && Wild.dayKey(s)===day && UI.inVillage && World.area==='village';
@@ -72,11 +73,31 @@ const KitchenUI = (() => {
         if(have<n||key==='crop_corn')add(row,'small',' · '+(sources[key]||it.from||'從背包取用'));
       }
     }
+    // 開餐館後可以立即選菜。圖片晚到只填入當頁，不重畫菜單或改變交易狀態。
+    function heading(box,r,title=r.title){
+      if(!dishes||r.mix){
+        add(box,'h3',title);
+        return box;
+      }
+      const row=add(box,'div','',null,'lk-plating');
+      const img=add(row,'img','',null,'lk-dish');
+      img.alt='';
+      img.onerror=()=>img.remove();
+      dishes.then(ok=>{
+        if(!img.isConnected||!active())return;
+        const src=ok&&Art.icon('dish_'+r.id);
+        if(src)img.src=src;
+        else img.remove();
+      });
+      const caption=add(row,'div');
+      add(caption,'h3',title);
+      return caption;
+    }
     function card(box,r){
       const q=Kitchen.quote(s,r.id);
       const row=add(box,'article','',null,'lk-recipe');
-      add(row,'h3',r.title);
-      if(q.bonus)add(row,'strong','今日招牌 ＋5',null,'lk-special');
+      const caption=heading(row,r);
+      if(q.bonus)add(caption,'strong','今日招牌 ＋5',null,'lk-special');
       ingredients(row,r);
       add(row,'p','直接賣 '+q.base+' · 普通 '+q.normal+' · 拿手 '+q.perfect,null,'lk-prices');
       return row;
@@ -110,21 +131,22 @@ const KitchenUI = (() => {
       add(list,'h3',Kitchen.stamp(s)?'已點亮紀念章 · 六味小館':'六味小館 · 已做過 '+done+'／6 道');
       for(const r of Kitchen.recipes){
         const row=add(list,'article','',null,'lk-recipe'),entry=s.kitchen?.book[r.id];
-        add(row,'h3',r.title);
-        add(row,'p',Kitchen.unlocked(s,r.id)?'累計 '+(entry?.count||0)+' 份 · 拿手 '+(entry?.perfect||0)+' 次':'完成一道家常菜後解鎖');
+        const caption=heading(row,r);
+        add(caption,'p',Kitchen.unlocked(s,r.id)?'累計 '+(entry?.count||0)+' 份 · 拿手 '+(entry?.perfect||0)+' 次':'完成一道家常菜後解鎖');
       }
       button(body,'back','回菜單',()=>menu());
     }
     function choose(r){
       page('確認餐點');
       const row=card(body,r),q=Kitchen.quote(s,r.id);
-      add(row,'p',remaining()+'。出餐花 1 小時。');
-      add(row,'p','親手做共三步，命中兩步就是拿手菜。輕鬆做固定為普通。');
+      const notes=add(row,'div','',null,'lk-notes');
+      add(notes,'p',remaining()+'。出餐花 1 小時。');
+      add(notes,'p','親手做共三步，命中兩步就是拿手菜。輕鬆做固定為普通。');
       if(s.hour===CONFIG.DAY_END-1){
-        add(row,'p','這是今晚最後一餐，收款後就要回家睡覺。');
-        if(Contest.canEnter(s))add(row,'p','今晚的小狗大賽還沒參加。想參賽，請先去比賽舞台。',null,'lk-reason');
+        add(notes,'p','這是今晚最後一餐，收款後就要回家睡覺。');
+        if(Contest.canEnter(s))add(notes,'p','今晚的小狗大賽還沒參加。想參賽，請先去比賽舞台。',null,'lk-reason');
       }
-      if(!hasPlay())add(row,'p','親手料理暫未開放，今晚可以輕鬆做。',null,'lk-reason');
+      if(!hasPlay())add(notes,'p','親手料理暫未開放，今晚可以輕鬆做。',null,'lk-reason');
       const actions=add(row,'div','',null,'lk-actions');
       button(actions,'manual','親手做',()=>start(r,true),'lk-primary').disabled=!hasPlay();
       button(actions,'easy','輕鬆做 · '+q.normal+' 金幣',()=>start(r,false));
@@ -193,9 +215,9 @@ const KitchenUI = (() => {
       page('出餐收據');
       const receipt=add(body,'section','',null,'lk-receipt');
       receipt.setAttribute('role','status');
-      add(receipt,'h3',r.title+' · '+(perfect?'拿手菜':'普通'));
-      add(receipt,'strong','收款 '+paid+' 金幣',null,'lk-total');
-      add(receipt,'p','原料可賣 '+q.base+' 金幣，這份多賺 '+(paid-q.base)+' 金幣。'+(q.bonus?'含今日招牌加價 5 金幣。':''));
+      const caption=heading(receipt,r,r.title+' · '+(perfect?'拿手菜':'普通'));
+      add(caption,'strong','收款 '+paid+' 金幣',null,'lk-total');
+      add(receipt,'p','原料可賣 '+q.base+' 金幣，這份多賺 '+(paid-q.base)+' 金幣。'+(q.bonus?'含招牌加價 5 金幣。':''));
       add(receipt,'p','「'+r.comments[Number(perfect)]+'」');
       if(hasBistro() && s.regulars){
         const g=Bistro.guest(s),n=s.regulars[Bistro.guests.indexOf(g)];

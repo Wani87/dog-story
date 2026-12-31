@@ -110,11 +110,18 @@ const BagUI = (() => {
     const body = el('div', 'bag-body'), grid = el('div', 'bag-grid');
     items.forEach(o => {
       const b = el('button', 'bag-cell' + (o.key === cur ? ' on' : '')); b.style.setProperty('--r', RAR[o.rarity] || RAR['普通']); b.title = o.name; b.setAttribute('aria-label', `${o.name} ${kind0(o) || o.n + ' 個'}`);
+      if(o.key.startsWith('ranch_')||o.key.startsWith('apiary_'))b.classList.add('ranch-good');
+      else if(/^(mine_|coast_|garden_)/.test(o.code))b.classList.add('bag-find');
       b.append(pic(o, 'bag-ico'), el('i', '', kind0(o) || String(o.n))); b.onclick = () => { cur = o.key; render(); const n = $('panel-body').querySelector('.bag-cell.on'); if (n) n.focus({ preventScroll: true }); }; grid.appendChild(b);
     });
     for (let i = items.length; i < Math.max(12, Math.ceil(items.length / 4) * 4); i++) grid.appendChild(el('div', 'bag-cell none'));
     body.append(grid, items.length ? detail(s, items.find(i => i.key === cur)) : (() => { const d = el('div', 'bag-detail'); d.appendChild(el('p', 'bag-empty', { all: '背包是空的。去種田、釣魚或巡山，帶點東西回來吧。', seed: '沒有種子了。村莊的雜貨商有賣。', crop: '還沒有收成的作物。先去農田播種吧。', fish: '還沒釣到魚。白天可以到瀑布碼頭試試手氣。', mat: '還沒有材料。帶小狗去巡山就找得到。', etc: '這裡還沒有東西。' }[tab] || '')); return d; })());
     box.appendChild(body); const sc = $('panel-box').scrollTop; $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden'); $('panel-box').scrollTop = sc;
+    // 切換品項會重建整排分類；小螢幕把選中的分類捲回可視範圍。
+    if(tb.scrollWidth>tb.clientWidth){
+      const active=tb.querySelector('.on').getBoundingClientRect(),bar=tb.getBoundingClientRect();
+      tb.scrollLeft=Math.max(0,active.right-bar.right+4);
+    }
   }
   function close() { $('panel').classList.add('hidden'); $('panel-body').innerHTML = ''; }
   const isOpen = () => !$('panel').classList.contains('hidden') && !!document.querySelector('#panel-body .bag');

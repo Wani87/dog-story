@@ -137,7 +137,7 @@ const VillageUI = (() => {
       sk.forEach(k => {
         const have = s.inventory[k], price = Village.sellPrice(k, npcId);
         const item=Village.itemInfo(k), name=I(item.code,item.emoji)+' '+item.name;
-        const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　🪙${price}`));
+        const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　<span class="v-sale-price">🪙${price}</span>`));
         const b1 = el('button', '', '賣 1'); b1.onclick = () => { Village.sell(s, k, 1); trade(before); box.dispatchEvent(new Event('redo')); };
         const b2 = el('button', '', `全賣 +${have * price}`); b2.onclick = () => { Village.sell(s, k, have); trade(before); box.dispatchEvent(new Event('redo')); };
         row.appendChild(b1); row.appendChild(b2); sell.appendChild(row);

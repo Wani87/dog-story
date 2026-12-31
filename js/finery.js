@@ -1,10 +1,10 @@
 // 製作成品先進背包，佩戴換下時才歸還。每隻犬一件，不佔隨行名額。
 const Finery=(()=>{
   const recipes={
-    wear_bow:{name:'羊毛蝴蝶結',cost:{ranch_sheep:2},price:88,emoji:'🎀',code:'ranch_sheep'},
-    wear_bloom:{name:'花冠',cost:{wreath:1},price:68,emoji:'🌸',code:'deco_flowers'},
-    wear_star:{name:'森林星章',cost:{pin:1},price:145,emoji:'🏅',code:'gem_dustruby'},
-    wear_crystal:{name:'水晶耳扣',cost:{cut_crystal:2},price:78,emoji:'💎',code:'gem_dustruby'}
+    wear_bow:{name:'羊毛蝴蝶結',cost:{ranch_sheep:2},price:88,emoji:'🎀',code:'garden_wear_bow'},
+    wear_bloom:{name:'花冠',cost:{wreath:1},price:68,emoji:'🌸',code:'garden_wear_bloom'},
+    wear_star:{name:'森林星章',cost:{pin:1},price:145,emoji:'🏅',code:'garden_wear_star'},
+    wear_crystal:{name:'水晶耳扣',cost:{cut_crystal:2},price:78,emoji:'💎',code:'garden_wear_crystal'}
   };
   const goods={};
   for(const [key,r] of Object.entries(recipes)){

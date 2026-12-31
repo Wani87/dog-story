@@ -26,10 +26,14 @@ const CoastUI=(()=>{
     });
     if(!C.tide(s))node(side,'small','','請在退潮時出航。');
     node(side,'strong','','碼頭料理 · 1 小時');
-    node(side,'small','','海瓜子 '+(s.inventory.coast_clam||0)+' / 1　嫩海帶 '+(s.inventory.coast_kelp||0)+' / 1');
-    button(side,'cs-cook','煮海帶鮮貝湯',()=>save(s=>C.act(s,'cook'),dock,'鮮貝湯已放進背包。')).disabled=!C.act(s,'cook');
-    node(side,'small','','芒果 '+(s.inventory.coast_mango||0)+' / 1　鳳梨 '+(s.inventory.coast_pineapple||0)+' / 1');
-    button(side,'cs-juice','做島嶼雙果冰沙',()=>save(Isles.mix,dock,'冰沙已放進背包。')).disabled=!Isles.mix(s);
+    LifeUI.goodsLine(node(side,'small'),{coast_clam:1,coast_kelp:1},s.inventory);
+    const cook=button(side,'cs-cook','煮海帶鮮貝湯',()=>save(s=>C.act(s,'cook'),dock,'鮮貝湯已放進背包。'));
+    Art.fill(cook,LifeUI.iconTag('coast_soup')+cook.textContent);
+    cook.disabled=!C.act(s,'cook');
+    LifeUI.goodsLine(node(side,'small'),{coast_mango:1,coast_pineapple:1},s.inventory);
+    const juice=button(side,'cs-juice','做島嶼雙果冰沙',()=>save(Isles.mix,dock,'冰沙已放進背包。'));
+    Art.fill(juice,LifeUI.iconTag('coast_juice')+juice.textContent);
+    juice.disabled=!Isles.mix(s);
   }
   function island(ctx){
     const {root,s,save}=ctx;
@@ -41,13 +45,13 @@ const CoastUI=(()=>{
       const found=r.found.includes(i),it=C.goods[key];
       const b=button(board,'cs-site','',()=>save(s=>C.act(s,'dig',i),island,'挖到了'+it.name+'！'));
       b.dataset.site=i;b.disabled=found||r.found.length>=3;
-      node(b,'span','',found?it.emoji:['◎','∿','⋯'][i%3]);
+      Art.fill(node(b,'span','cs-art'),found?LifeUI.iconTag(key,it.emoji):['◎','∿','⋯'][i%3]);
       node(b,'strong','',found?it.name:(i+1)+' 號'+(r.route?'潮池':'沙丘'));
     });
     if(s.party.length&&!r.found.includes(treasure)&&r.found.length<3){
       const tip=node(side,'div','lf-tip');dog(tip,'lf-dog');node(tip,'span','','小狗在'+['左','中','右'][treasure%3]+'邊聞到了寶物。');
     }
-    node(side,'strong','','隨身網袋 · '+summary(C.bag(r)));
+    LifeUI.goodsLine(node(side,'strong','','隨身網袋 · '),C.bag(r));
     node(side,'p','','返航後才放入背包。關閉可保留探索進度，下次從碼頭接續。');
     button(side,'life-primary cs-home','帶著收穫返家',()=>save(s=>C.act(s,'home'),dock,'已回莊園 · '+summary(C.bag(r))));
   }
@@ -58,7 +62,7 @@ const CoastUI=(()=>{
       if(key==='coast_soup')continue;
       const n=s.coast.book[key]||0;
       const source=it.route?C.routes[it.route]:key==='coast_shell'?C.routes[0]:key==='coast_kelp'?C.routes[1]:'海灘與潮間帶';
-      node(box,'div','lf-info',(n?it.emoji+' '+it.name+' × '+n:'尚未發現')+'　·　'+source);
+      Art.fill(node(box,'div','lf-info cs-entry'),(n?LifeUI.iconTag(key,it.emoji)+' '+it.name+' × '+n:'尚未發現')+'　·　'+source);
     }
     button(box,'cs-back','回碼頭',()=>go(dock));
   }

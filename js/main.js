@@ -404,7 +404,7 @@
 
   // ---------- WASD 走動 + 靠近提示 ----------
   const MODALS = ['moment', 'start-overlay', 'panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay', 'field-overlay', 'fn-sheet'];
-  const modalOpen = () => !!document.querySelector('#meadow[open],.db-window[open]') || Walk.paused || !!document.getElementById('twig-story') || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
+  const modalOpen = () => !!document.querySelector('dialog[open],.cloud-pick,.ask-box') || Walk.paused || !!document.getElementById('twig-story') || !!document.getElementById('spirit-show') || MODALS.some(id => !document.getElementById(id).classList.contains('hidden'));
   const ACTION_LABEL = { sow: '🌱 播種', farm: '🧑‍🌾 務農', harvest: '🌾 收成', fish: '🎣 釣魚', patrol: '⛰️ 巡山冒險', patrolquick: '⛰️ 快速巡山', dogcare: '🐶 陪伴小狗', village: '🏘️ 前往村莊' };
   const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
   // 目前站的位置有哪些可以互動的東西：回傳 { id, title, items:[{label, hint, run}] } 或 null
@@ -1076,7 +1076,8 @@
     });
     SaveUI.watch();
     Game.init();
-    if(!Game.backupOK)UI.toast('備份空間不足，請到'+Meadow.path('save')+'下載存檔。',6000);
+    if(Game.storageRestricted)UI.toast('瀏覽器限制了儲存權限，請到'+Meadow.path('save')+'備份或重試。',6000);
+    else if(!Game.backupOK)UI.toast('備份空間不足，請到'+Meadow.path('save')+'下載存檔。',6000);
     if (Game.recovery) SaveUI.recover();
     else if (Game.rescued) UI.showOverlay('存檔已自動修復', `有一份存檔讀不出來，已改用另一份，目前進度是${Game.dateText()}。\n壞掉的那份有另外保留。如果進度不對，可以到${Meadow.path('save')}還原備份。`);
     const q =new URLSearchParams(location.search);
@@ -1285,17 +1286,22 @@
     }); } catch (e) { console.error('開發者模式啟動失敗（不影響遊戲）', e); }
   }
 
-  function showSlotWarning() {
+  function showSlotWarning(reason) {
     const dialog = document.createElement('dialog');
     dialog.id = 'save-tab-warning';
     dialog.setAttribute('aria-labelledby', 'save-tab-title');
+    dialog.setAttribute('aria-describedby', 'save-tab-detail');
+    dialog.onkeydown = e => e.stopPropagation();
     dialog.oncancel = e => e.preventDefault();
     const title = document.createElement('h2'), text = document.createElement('p');
-    title.id = 'save-tab-title';
+    title.id = 'save-tab-title'; title.tabIndex = -1; title.autofocus = true;
+    text.id = 'save-tab-detail';
     title.textContent = Game.s ? '這一頁已暫停存檔' : '牧場已在另一個分頁開啟';
     text.textContent = Game.s
       ? '為保護進度，這一頁已停止存檔與同步。若有想保留的進度，請先下載備份。關閉其他遊戲分頁後，再讀取最新存檔。'
       : '請回到原分頁繼續遊玩。要改用這一頁，請先關閉原分頁，再讀取最新存檔。';
+    if (reason === 'storage' && Game.s && !Game.recovery)
+      text.textContent = '儲存權限恢復後，發現另一份進度。請先下載這一頁的備份，再關閉其他遊戲分頁，重新讀取存檔。';
     dialog.append(title, text);
     const action = (label, fn) => {
       const b = document.createElement('button');

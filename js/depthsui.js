@@ -7,7 +7,7 @@ const DepthsUI=(()=>{
     D.zones.forEach((z,i)=>{
       const card=node(grid,'div','dp-card '+z.theme);
       node(card,'strong','',z.name+(s.depths?.cleared>i?' ✓':''));
-      node(card,'small','',z.prize.name+' · 已帶回 '+(s.depths?.collection[z.prize.key]||0));
+      Art.fill(node(card,'small'),LifeUI.iconTag(z.prize.key)+z.prize.name+' · 已帶回 '+(s.depths?.collection[z.prize.key]||0));
       const b=button(card,'dp-enter',D.available(s)>i?'出發':'先通過'+(D.zones[i-1]?.name||'苔蘚礦洞'),()=>save(s=>D.act(s,'enter',i),visit));
       b.dataset.zone=i;b.disabled=!D.act(s,'enter',i);
     });
@@ -22,11 +22,13 @@ const DepthsUI=(()=>{
     cells.forEach((cell,i)=>{
       const open=r.open.includes(i),b=button(board,'dp-spot','',()=>play(i));
       b.dataset.rock=i;b.disabled=open||!r.left||r.heat>=2;
-      if(open)node(b,'span','dp-icon',cell.type==='stairs'?'↘':i===chest?'★':'✓');
+      if(open&&r.finds[i]&&Art.icon(Life.goods[r.finds[i]].code)){
+        art(b,Life.goods[r.finds[i]].code,'').alt=Life.goods[r.finds[i]].name;
+      }else if(open)node(b,'span','dp-icon',cell.type==='stairs'?'↘':i===chest?'★':'✓');
       else if(cell.glyph)node(b,'span','dp-glyph',cell.glyph);
       else if(cell.tone)node(b,'span','dp-stone '+cell.tone);
       else art(b,cell.icon||'deco_rock_b','');
-      node(b,'strong','',open?(cell.type==='stairs'?'樓梯':'已採'):cell.label);
+      node(b,'strong','',open?(cell.type==='stairs'?'樓梯':i===chest?'★ 已採':'已採'):cell.label);
     });
     if(s.party.length&&!r.open.includes(chest)&&r.left){
       const tip=node(left,'div','lf-tip');dog(tip,'lf-dog');node(tip,'span','','小狗在'+['左','中','右'][chest%3]+'側聞到寶箱。');
@@ -41,7 +43,7 @@ const DepthsUI=(()=>{
     const stairs=r.open.some(i=>cells[i].type==='stairs');
     if(stairs&&r.left)button(side,'life-primary dp-down','往下一層',()=>play('down'));
     else node(side,'small','',r.floor===3?'已到最深處，撤退可記錄通關。':r.left?'敲開裂痕找樓梯。':'鎬已用完，帶貨撤退吧。');
-    node(side,'strong','','礦袋 · '+D.contents(r.bag));
+    LifeUI.goodsLine(node(side,'strong','','礦袋 · '),r.bag);
     button(side,'dp-home','帶貨撤退',()=>save(s=>D.act(s,'home'),MineUI.view,'已帶回 · '+D.contents(r.bag)));
   }
   return {map,visit};

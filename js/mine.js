@@ -1,10 +1,10 @@
 // 礦袋留在本次行程，只有撤退會移入背包。樓層配置由出發日與時刻固定。
 const Mine=(()=>{
   const goods={};
-  for(const [key,name,code,price] of [
-    ['copper','銅礦','ore_common',16],['coal','煤塊','ore_common',12],['amber','苔綠寶石','gem_dustruby',54],
-    ['fossil','蕨葉化石','deco_rock',40],['ingot','精煉銅錠','ore_rare',48],['pin','森林胸針','gem_dustruby',128]
-  ])goods[key]={name,code,price,emoji:'⛏️',from:['ingot','pin'].includes(key)?'礦洞口的工作桌。':'在巡山步道的苔蘚礦洞帶貨撤退。',use:'可在礦洞口加工原料、擺攤或交給雜貨商。'};
+  for(const [key,name,price] of [
+    ['copper','銅礦',16],['coal','煤塊',12],['amber','苔綠寶石',54],
+    ['fossil','蕨葉化石',40],['ingot','精煉銅錠',48],['pin','森林胸針',128]
+  ])goods[key]={name,code:'mine_'+key,price,emoji:'⛏️',from:['ingot','pin'].includes(key)?'礦洞口的工作桌。':'在巡山步道的苔蘚礦洞帶貨撤退。',use:'可在礦洞口加工原料、擺攤或交給雜貨商。'};
   const recipes={ingot:{copper:1,coal:1},pin:{ingot:1,amber:1}};
   function layout(run){
     const offset=(run.seed+run.floor*5)%6;

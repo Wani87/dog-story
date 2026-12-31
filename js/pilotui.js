@@ -12,6 +12,31 @@ const PilotUI=(()=>{
     const sea=node(scene,'div','cs-sea pi-beach');
     sea.append(DogUI.thumb(id,120,choice===undefined?0:1));
     node(scene,'strong','',joined?def.name:'海豚灣 · 霧裡的領航員');
+    // 初見、當時的回應、母子重逢。回看插圖不重送相遇選擇。
+    const route=choice===1?2:1,frames=[0,route,3];
+    const labels=['霧裡的領航員','防波堤的口哨聲','霧中的船燈','小海豚回家了'];
+    let page=joined?2:choice===undefined?0:1;
+    Art.pic('memo_pilot_sea_'+frames[page]).then(async uri=>{
+      if(!uri||!sea.isConnected)return;
+      const pictures=await Promise.all((joined?frames:[frames[page]]).map(async frame=>{
+        const img=new Image();
+        img.alt=labels[frame];
+        img.src=Art.icon('memo_pilot_sea_'+frame);
+        try{await img.decode();return img}catch{return null}
+      }));
+      if(!sea.isConnected||!pictures[joined?page:0])return;
+      sea.replaceChildren(pictures[joined?page:0]);
+      if(joined&&pictures.every(Boolean)){
+        const next=button(scene,'pi-flip','',()=>{
+          page=(page+1)%frames.length;
+          sea.replaceChildren(pictures[page]);
+          update();
+        });
+        const update=()=>{next.textContent='看下一張 · '+labels[frames[(page+1)%frames.length]]};
+        sea.setAttribute('aria-live','polite');
+        update();
+      }
+    });
     node(side,'p','','海上起了霧。岸邊一隻白狗抖了抖胸前的銅鈴，叮、叮……叮！正是你在海豚灣聽見的曲子。');
     if(choice===undefined&&!joined){
       node(side,'p','','霧中還有一個小小的聲音。白狗急得用爪子拍了拍船舷。');

@@ -14,6 +14,20 @@ const LifeUI=(()=>{
     const src=Art.icon(key);if(src)e.src=src;else Art.pic(key).then(url=>{if(url&&e.isConnected)e.src=url});
     return e;
   }
+  // 同一物品從探索到上架都讀同一份代號，缺圖時保留原文字或符號。
+  function iconTag(key,fallback=''){
+    const {code}=Life.goods[key];
+    return '[['+code+'|'+fallback+']]';
+  }
+  function goodsLine(el,items,inventory){
+    const entries=Object.entries(items);
+    if(!entries.length)el.append('空');
+    for(const [i,[k,n]] of entries.entries()){
+      if(i)el.append(inventory?'　':'、');
+      const amount=inventory?' '+(inventory[k]||0)+' / '+n:' × '+n;
+      Art.fill(node(el,'span','lf-amount'),iconTag(k)+Life.goods[k].name+amount);
+    }
+  }
   function dog(parent,cls){
     const id=Game.s.party[0];if(!id)return;
     const pet=node(parent,'span',cls);pet.append(DogUI.thumb(id,64));return pet;
@@ -79,5 +93,5 @@ const LifeUI=(()=>{
       if(World.canMove()&&Life.daylight(Game.s))open('花圃手帳',GardenUI.view(),true);
     };
   }
-  return {node,button,art,dog,open,bind};
+  return {node,button,art,iconTag,goodsLine,dog,open,bind};
 })();

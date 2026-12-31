@@ -394,7 +394,13 @@ const DogUI = (() => {
       if (!s.dogs.length) { UI.toast('還沒有小狗可以陪伴，白天去遇見牠們吧'); res(); return; }
       let sel = (startId && Dogs.owned(s, startId)) ? startId : (s.activeDogId || s.dogs[0].id);
       let busy = false, dogWrap = null, dogImg = null, stats = null, alive = true;
-      const finish = () => { alive = inCare = false; close(); res(); };
+      let cancelDrag;
+      const endGestures = () => {
+        cancelDrag?.();
+        clearTimeout(bellyTimer);
+        if (bellyOn) dogWrap?._bellyEnd?.();
+      };
+      const finish = () => { endGestures(); alive = inCare = false; close(); res(); };
       inCare = true;
       const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -416,7 +422,7 @@ const DogUI = (() => {
 
       // 丟球：換成丟球畫面，玩完回到這裡
       async function toss() {
-        if (busy || Game.isNight()) return; busy = true;
+        if (busy || Game.isNight()) return; endGestures(); busy = true;
         const done = await Toss.play(sel); if (done === undefined) return finish();      // 按了脫困：整個關掉
         if (done) await playful(sel, 'react_chased', 0.35);
         busy = false; if (alive) render();
@@ -462,39 +468,56 @@ const DogUI = (() => {
       }
 
       async function interact(feed, iconHtml) {
+        if (busy || !alive || s !== Game.s || !Game.canWrite()) return;
         const d = Dogs.owned(s, sel);
-        if (busy) return;
+        if (!d || !(s.inventory[feed.key] > 0)) return;
         if (!Game.canSpend()) { UI.toast('時間不夠了'); return; }
         const gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)), ignore = !!feed.ignoreCap, msg = `🍖 吃了${feed.label}！`;
         if (!ignore && Dogs.remainingToday(s, sel) <= 0) { UI.toast('今天已經玩得很開心了，明天再來吧'); return; }
         if (d.trust >= 100) { if (!await Moments.trust(sel)) UI.toast('信賴度已滿！'); return; }
         busy = true;
-        s.inventory[feed.key]--; if (s.inventory[feed.key] <= 0) delete s.inventory[feed.key];
+        endGestures();
+        // 動畫被背景回收時，食物、相處天數、信賴與時間必須已經一起存好。
         const before = Math.floor(d.trust / 10);
-        const g = Dogs.gainTrust(s, sel, gain, ignore);
-        Dogs.together(s, sel);
-        Game.save();
+        let g;
+        const result = await Life.commit(Life.ticket(), state => {
+          const inventory = Life.stock(state.inventory, {[feed.key]: -1});
+          if (!inventory || !Game.canSpend()) return;
+          const patch = {inventory, dogs: state.dogs.map(x => x === d ? {...x} : x),
+            dogDaily: {...state.dogDaily}, grew: [...(state.grew || [])]};
+          const next = {...state, ...patch};
+          g = Dogs.gainTrust(next, sel, gain, ignore);
+          Dogs.together(next, sel);
+          return {patch, hours: CONFIG.ACTION_HOURS};
+        });
+        if (!alive || s !== Game.s || !Game.canWrite()) return;
+        if (result !== 'ok') {
+          busy = false;
+          UI.toast(result === 'fail' ? '存檔失敗，餵食已還原' : '這次沒有餵食，請再試一次');
+          return;
+        }
         const p = World.dogPos(sel);
         World.dogJump(sel, 1.6); Sound.play('bark',sel,'pet');
         World.pop('💖', p.x, p.z, 1.6, 0.8);
-        const up = Math.floor(d.trust / 10) > before;
+        const up = Math.floor(Dogs.owned(s, sel).trust / 10) > before;
         UI.toast(`${msg} 信賴度 +${g}` + (up ? '　✨ 能力提升了！' : ''));
-        refreshStats();
+        render();  // 動畫期間也顯示已提交的時間與餘量
         await animEat(iconHtml);
-        if (!alive) return;
-        await Moments.trust(sel); if (!alive) return;
-        Game.spendHours();
-        Game.emit('inv');
+        if (!alive || s !== Game.s || !Game.canWrite()) return;
+        await Moments.trust(sel);
+        if (!alive || s !== Game.s || !Game.canWrite()) return;
         busy = false;
         if (Game.s.hour >= CONFIG.DAY_END) return finish();
-        render();
       }
 
       // 拖曳：node 被拖到小狗身上放開才算。hand=true 時改成「在小狗身上來回滑動」
       function makeDrag(node, iconHtml, opts) {
         node.style.touchAction = 'none';
         node.addEventListener('pointerdown', e => {
-          if (busy || (e.button && e.button !== 0)) return;
+          if (busy || cancelDrag || !alive || !node.isConnected || s !== Game.s || !Game.canWrite() || e.button !== 0) return;
+          const ticket = Life.ticket();
+          const current = ev => ev.pointerId === e.pointerId;
+          const valid = () => alive && Life.current(ticket) && node.isConnected && !$('panel').classList.contains('hidden');
           e.preventDefault();
           const ghost = el('div', 'drag-ghost'); ghost.innerHTML = iconHtml; document.body.appendChild(ghost);
           const place = ev => { ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; };
@@ -503,6 +526,8 @@ const DogUI = (() => {
           try { node.setPointerCapture(e.pointerId); } catch (_) {}
           let last = { x: e.clientX, y: e.clientY }, rub = 0, patted = false, nextHeart = 70;
           const move = ev => {
+            if (!current(ev)) return;
+            if (!valid() || (opts.hand && !Game.canWrite())) return cancel();
             place(ev);
             const inside = over(ev);
             dogWrap.classList.toggle('hover', inside);
@@ -515,23 +540,33 @@ const DogUI = (() => {
             } else if (opts.hand) dogWrap.classList.remove('happy');
             last = { x: ev.clientX, y: ev.clientY };
           };
-          const end = ev => {
-            node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', cancel);
+          const end = () => {
+            cancelDrag = null;
+            for (const event of ['blur','pagehide','orientationchange','resize']) window.removeEventListener(event, cancel);
+            for (const event of ['visibilitychange','freeze']) document.removeEventListener(event, cancel);
+            node.removeEventListener('lostpointercapture', lost);
+            node.removeEventListener('pointermove', move); node.removeEventListener('pointerup', up); node.removeEventListener('pointercancel', lost);
             ghost.remove(); node.classList.remove('dragging'); dogWrap.classList.remove('hover', 'happy'); if (opts.hand) bellyDown();
-            return ev;
           };
           const up = ev => {
-            end(ev);
+            if (!current(ev)) return;
+            end();
+            if (!valid() || !Game.canWrite()) return;
             if (opts.hand) { if (patted) playful(sel, 'react_licked', 0.3); if (!patted && over(ev) && rub > 0) UI.toast('再多摸一會兒～'); return; }
             if (over(ev)) opts.drop(); else if (opts.hint) UI.toast(opts.hint);
           };
-          const cancel = ev => end(ev);
-          node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', cancel);
+          const cancel = () => end();
+          const lost = ev => { if (current(ev)) cancel(); };
+          cancelDrag = cancel;
+          for (const event of ['blur','pagehide','orientationchange','resize']) window.addEventListener(event, cancel);
+          for (const event of ['visibilitychange','freeze']) document.addEventListener(event, cancel);
+          node.addEventListener('lostpointercapture', lost);
+          node.addEventListener('pointermove', move); node.addEventListener('pointerup', up); node.addEventListener('pointercancel', lost);
         });
       }
 
       function render() {
-        bellyOn = false; clearTimeout(bellyTimer);
+        endGestures();
         const d = Dogs.owned(s, sel), def = DOG_BY_ID[sel];
         const box = el('div', 'care care2');
         box.appendChild(el('h2', '', (Game.isNight() ? '🌙' : '☀️') + ' 互動時間　' + Game.clockText()));
@@ -583,6 +618,8 @@ const DogUI = (() => {
         box.appendChild(main);
         const c = el('button', 'ok', '結束陪伴'); c.onclick = () => { if (!busy) finish(); }; box.appendChild(c);
         open(box);
+        const active = tabs.querySelector('.on');
+        if (active) tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
       }
       render();
     });

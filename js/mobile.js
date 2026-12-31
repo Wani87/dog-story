@@ -47,7 +47,7 @@ const Mobile = (() => {
     base.addEventListener('pointerdown', e => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { base.setPointerCapture(id); } catch (x) { /* 沒有也能用 */ } base.classList.add('on'); move(e); });
     base.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
     ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(k => base.addEventListener(k, end));
-    window.addEventListener('resize', () => { if (World.area==='ranch' && id!==null) end(); });
+    for (const event of ['resize','pagehide']) window.addEventListener(event, () => { if (id!==null) end(); });
     window.addEventListener('blur', () => end()); document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
   }
 
@@ -60,12 +60,13 @@ const Mobile = (() => {
     ['pointerup', 'pointercancel'].forEach(k => window.addEventListener(k, e => { P.delete(e.pointerId); if (pinched && P.size < 2) { pinched = false; saveScale(); } }));
     // 轉向之後指尖座標與縮放基準都已改變。這一輪放手不點選，也不沿用轉向前的指距。
     const interrupt=()=>{
-      if(World.area!=='ranch'||!P.size)return;
+      if(!P.size)return;
       if(pinched)saveScale();
       P.clear();pinched=false;moved=true;
     };
     window.addEventListener('resize',interrupt);
     window.addEventListener('blur',interrupt);
+    window.addEventListener('pagehide',interrupt);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});
     // 畜牧區的拖曳由遊戲處理，避免瀏覽器把下一次點動物當成停止滑動。
     g.addEventListener('touchmove', e => {

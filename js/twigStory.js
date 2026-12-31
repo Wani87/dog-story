@@ -59,6 +59,7 @@ const TwigStory = (() => {
     const {done,available} = status(d), replay = n < done;
     if (!replay && (n !== done || !available)) return;
     const dialog = document.createElement('dialog');
+    if(who==='isle_lantern')dialog.classList.add('pilot-tale');
     dialog.id='twig-story'; dialog.setAttribute('aria-labelledby','twig-heading');
     dialog.innerHTML='<header><small></small><button type="button">先收起</button></header><h2 id="twig-heading"></h2><section aria-hidden="true"></section><p aria-live="polite"></p><footer></footer>';
     const find = q => dialog.querySelector(q);
@@ -128,7 +129,9 @@ const TwigStory = (() => {
           try { await art.decode(); } catch { return; }
           if(!scene.isConnected || scene.firstElementChild!==anchor)return;
           scene.dataset.scene=card;
-          scene.replaceChildren(...[badge,reaction].filter(Boolean));
+          // 領航犬的手勢和動作已畫在圖內。缺圖時仍保留原來的提示。
+          if(who==='isle_lantern')scene.replaceChildren();
+          else scene.replaceChildren(...[badge,reaction].filter(Boolean));
           scene.classList.add('story-plate');
           if(who===id && n===2 && last){
             const pal=Pals.of(s,id).find(p=>p.n>=PALS.NEED);

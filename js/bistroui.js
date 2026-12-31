@@ -23,6 +23,10 @@ const BistroUI=(()=>{
             const r=Bistro.combine(first,k);
             if(r&&!Kitchen.check(s,r.id))choose(r);
           });
+          if(/^(ranch_|coast_|apiary_)/.test(k)){
+            const it=Village.itemInfo(k);
+            Art.fill(b,'[['+it.code+'|'+it.emoji+']] '+b.textContent);
+          }
           b.setAttribute('aria-pressed',String(k===first));
           if(first&&k!==first){
             const r=Bistro.combine(first,k),reason=Kitchen.check(s,r.id);

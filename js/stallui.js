@@ -46,7 +46,9 @@ const StallUI=(()=>{
       const list=node(root,'div','lf-grid two');
       for(const key of Stall.choices(s)){
         const b=button(list,'st-item','',()=>go(pricing(i,key)));b.dataset.key=key;
-        node(b,'strong','',info(key).name+' × '+s.inventory[key]);node(b,'div','',Stall.base(key)+' 金幣');
+        const it=info(key),label=node(b,'strong','',it.name+' × '+s.inventory[key]);
+        if(/^(ranch_|mine_|coast_|garden_)/.test(it.code))Art.fill(label,'[['+it.code+'|'+it.emoji+']] '+label.textContent);
+        node(b,'div','',Stall.base(key)+' 金幣');
       }
       if(!list.childElementCount)node(root,'p','','背包裡沒有可上架的商品。');
     };

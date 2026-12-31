@@ -1,6 +1,8 @@
 const GardenUI=(()=>{
   const {node,button,dog}=LifeUI,G=Garden;
   function flower(box,id){
+    const code='garden_flower_'+id;
+    if(Art.icon(code))return LifeUI.art(box,code,'gd-flower');
     const f=node(box,'span','gd-flower');
     f.style.setProperty('--petal',['#fffdf5','#f05a5b','#ff9ec2','#ffd33d','#83baf5','#b58aeb'][id]);
     const count=id<3?8:5;
@@ -23,7 +25,9 @@ const GardenUI=(()=>{
         const cell=button(beds,'gd-bed','',()=>go(view(i)));
         cell.dataset.bed=i;cell.setAttribute('aria-pressed',String(i===sel));
         if(i===sel)cell.dataset.focus='';
-        if(b?.ready)flower(cell,b.id);else node(cell,'span','gd-sprout',b?'🌱':'＋');
+        if(b?.ready)flower(cell,b.id);
+        else if(b&&Art.icon('garden_sprout'))LifeUI.art(cell,'garden_sprout','gd-flower');
+        else node(cell,'span','gd-sprout',b?'🌱':'＋');
         node(cell,'span','',(i+1)+' '+(b?G.name(b.id):'空地'));
         node(cell,'small','',locked(i)?'育種中':b?(b.ready?'盛開':'明早開花'):'可種植');
         if(s.party.length&&ready[i])cell.classList.add('gd-pair');
@@ -48,6 +52,7 @@ const GardenUI=(()=>{
         const picks=node(box,'div','lf-grid two');
         G.tones.forEach((_,id)=>{
           const b=act(G.name(id)+' '+(id%3===2?'×'+g.seeds[id]:'免費'),'plant',id,'明早就會開花。',id%3===2&&!g.seeds[id]);
+          Art.fill(b,'[[garden_flower_'+id+'|]]'+b.textContent);
           picks.append(b);
         });
       }else{
@@ -64,7 +69,8 @@ const GardenUI=(()=>{
               act('留種 · '+G.name(a.id),'keep',j,'明早可取得原色種子。');
             }
             const wreath=a.id%3===2||b.id%3===2;
-            act(wreath?'編花圈':'紮花束','craft',j,'已放進背包，兩株明早重新開花。');
+            const make=act(wreath?'編花圈':'紮花束','craft',j,'已放進背包，兩株明早重新開花。');
+            Art.fill(make,LifeUI.iconTag(wreath?'wreath':'posy')+make.textContent);
           });
           node(box,'small','',choices?'剪花後明早重開，今晚無法供蜜。':'等旁邊的花一起盛開，就能配對或做花束。');
           act('移回種子袋','clear',-1,'已收回種子。');

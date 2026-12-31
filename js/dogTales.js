@@ -719,6 +719,12 @@ const DogTales = (() => {
     husky_scarf: {0:'cs_0',1:'cs_0',2:'cs_1',3:[null,'d_4'],4:['d_2','d_3'],5:'cs_2',6:'cs_3',7:['cs_4','cs_5'],8:'cs_6',11:['et_0',null]}
   };
   function card(id,n,page,decor,habit){
+    // 領航犬第一個選擇跨到第二章開頭，第二個選擇則留在終章。
+    if(id==='isle_lantern'){
+      const hand=decor===1?1:0, greeting=habit===1?1:0;
+      const slots=[[0,1,2,3+hand],[hand,2,3,4+greeting],[0,1,2,3+greeting]];
+      return 'memo_pilot'+(n+1)+'_'+slots[n][page];
+    }
     const revised=revisedCards[id]?.[n*4+page];
     const fix=Array.isArray(revised)?revised[n*4+page>=7?habit:decor]:revised;
     if(fix)return 'memo_fix'+fix;
