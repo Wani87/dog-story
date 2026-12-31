@@ -140,10 +140,11 @@ const VillageUI = (() => {
       if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚、畜產品）'));
       sk.forEach(k => {
         const have = s.inventory[k], price = Village.sellPrice(k, npcId);
-        const item=Village.itemInfo(k), name=I(item.code,item.emoji)+' '+item.name;
+        const item=Village.itemInfo(k), made=k.startsWith('made_'), name=(made?'':I(item.code,item.emoji)+' ')+item.name;
         const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　<span class="v-sale-price">🪙${price}</span>`));
         const {held,free}=Requests.stock(s,k);
         row.dataset.sell=k;
+        if(made)Art.product(row.firstChild,k);
         if(held){
           row.classList.add('v-held');
           row.firstChild.append(el('small','reserve-count','委託預留 '+held+' · 可賣 '+free));
@@ -358,6 +359,12 @@ const VillageUI = (() => {
       const isShop = !!NPCS[id].shop, isSmith = !!NPCS[id].smith;
       if (q) box.appendChild(el('div', 'req-line', `📜 委託：${Requests.ask(q)}\n${Requests.need(Game.s, q)}　回禮：${Requests.reward(q)}　${Requests.left(Game.s, q) > 1 ? `還有 ${Requests.left(Game.s, q)} 天` : '今天為止'}`));
       const opts = [];
+      const festival=Fairs.current(Game.s),fair=Game.s.fairs?.[Game.s.month-1];
+      if(festival.host===id){
+        if(Fairs.ready(Game.s))opts.push({label:'參加'+festival.name,value:'townFestival',cls:'main'});
+        else if(Fairs.done(Game.s))box.appendChild(el('div','v-bubble',festival.tales[fair.choice]));
+        else if(Game.s.day<10)box.appendChild(el('div','v-clue',festival.name+' · 6 至 9 日晚上六點到八點，我會在廣場等你。'));
+      }
       if (q) opts.push({ label: qok ? (q.key ? `📜 交給${NPCS[id].name}` : `📜 讓${NPCS[id].name}看看小狗`) : '📜 還沒湊齊', value: 'req', disabled: !qok, cls: 'main' });
       if (st) { box.appendChild(el('div', 'req-line', `[[icon_memory|📖]] ${st.title}：${st.ask}${st.ready ? '' : `\n${st.hint}`}`)); opts.splice(q ? 1 : 0, 0, { label: `[[icon_memory|📖]] ${st.title}`, value: 'story', disabled: !st.ready }); }
       opts.push({ label: '📖 用山產換傳奇小狗消息', value: 'clue' });
@@ -374,6 +381,7 @@ const VillageUI = (() => {
         if(before!==Game.s.villageDays?.[v])visited.add(v);
         continue;
       }
+      if(v==='townFestival'){close();FairsUI.show();return}
       if (v === 'story') await story(id);
       if (v === 'req') await deliver(id, q);
       if (v === 'clue') await clueTrade(id);

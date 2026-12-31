@@ -316,9 +316,9 @@ body.touch #actions button.sleep { grid-column: 1 / -1; }
 .dex-tabs button { border: 0; border-radius: 12px; padding: 8px 20px; min-height: 40px; background: #e9d9b8; color: #5a4630; font-weight: 700; } .dex-tabs button.on { background: #7a5232; color: #fff8e8; }
 .ttl-cat { margin: 12px 0 6px; color: #5a4630; }
 .ttl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
-.ttl-card { display: flex; align-items: center; gap: 8px; background: #fff8e8; border: 2px solid #e2cfa4; border-radius: 12px; padding: 6px 10px; min-height: 52px; } .ttl-card.on { border-color: #b06a00; background: #ffeec2; } .ttl-card.locked { opacity: .6; background: #efe4cb; }
-.ttl-txt { flex: 1; display: flex; flex-direction: column; font-size: 12px; color: #8a7556; } .ttl-txt b { font-size: 14px; color: #5a4630; }
-.ttl-card button { border: 0; border-radius: 10px; padding: 6px 12px; min-height: 36px; background: #7a5232; color: #fff8e8; font-weight: 700; } .ttl-card button.on { background: #c9b48a; color: #5a4630; }
+.ttl-card { display: flex; align-items: center; gap: 8px; background: #fff8e8; border: 2px solid #e2cfa4; border-radius: 12px; padding: 6px 10px; min-height: 52px; } .ttl-card.on { border-color: #b06a00; background: #ffeec2; } .ttl-card.locked { background: #f3ead6; border-color:#e7dabc; }
+.ttl-txt { flex: 1; display: flex; flex-direction: column; font-size: 13px; color: #705738; } .ttl-txt b { font-size: 14px; color: #5a4630; }
+.ttl-card button { border: 0; border-radius: 10px; padding: 6px 12px; min-height: 44px; background: #7a5232; color: #fff8e8; font-weight: 700; } .ttl-card button.on { background: #c9b48a; color: #5a4630; }
 .fish-legend { text-align: center; background: #efe4cb; color: #6b5638; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; } .fish-legend.on { background: #7a5232; color: #ffe08a; font-weight: 800; font-size: 17px; }
 .fish-pic { width: 72px; height: 72px; object-fit: contain; flex: none; } .fish-pic.emo { font-size: 48px; text-align: center; }
 .fish-rar { color: #fff; border-radius: 8px; padding: 1px 7px; margin-left: 6px; font-size: 11px; font-weight: 600; }

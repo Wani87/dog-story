@@ -352,3 +352,49 @@ span.gd-flower::after{content:"";position:absolute;inset:34%;background:#ffbe28;
 #meadow .process-note{display:block;line-height:1.45;margin:5px 0 9px}
 #meadow .process-nav{margin-bottom:8px}
 #meadow .process-nav button[aria-pressed=true]{background:#355d46;color:white}
+
+/* 村莊節慶、山海密徑和收藏簿 */
+#meadow .fair-host{padding:12px;background:#f7e6bd;line-height:1.6}
+#meadow .fair-host strong{display:block;margin-bottom:4px;color:#774025}
+.fair-host .st-face{width:62px;height:62px}
+#meadow .fair-choices button{min-width:0;padding:9px 3px;font-size:14px}
+#meadow .fair-choices .ico{display:block;width:min(72px,100%);height:auto;margin:0 auto 5px}
+#meadow .fair-card,.trail-card,.craft-stamp{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;gap:4px;padding:10px 5px;border:1px solid #dec292;border-radius:14px;background:#fff9e9;line-height:1.42;text-align:center}
+#meadow button.fair-card,.craft-stamp.collected{background:#e7f2d7;border-color:#91ae6a;color:#34512c}
+#meadow .fair-card.this-month{border:2px solid #bd7224;background:#fff0bf}
+#meadow .fair-token,#meadow .craft-stamp .ico{width:48px;height:48px;margin:0}
+#meadow .fair-join{width:100%;margin:0 0 10px}
+#meadow .craft-stamp:not(.collected) .ico{opacity:.65;filter:grayscale(.65)}
+#meadow .process-item .ico,#meadow h3 .ico{width:32px;height:32px;margin-right:4px}
+#meadow .process-item strong{display:flex;align-items:center;justify-content:center;line-height:1.3}
+#meadow .trail-open,#meadow .fair-today{background:#e1efdc;color:#355137;border:1px solid #95b788}
+.trail-card{gap:6px;padding:10px 4px}
+.trail-card>div{display:flex;align-items:center;gap:4px;color:#795836;font-size:13px}
+.trail-card .trail-found{color:#325d46;font-weight:700}
+#meadow .trail-card .ico{width:24px;height:24px}
+#meadow .trail-card button{padding:6px 10px;margin:0}
+.trail-scene{display:grid;grid-template-columns:1fr 1fr;height:clamp(84px,25vh,170px);overflow:hidden;border-radius:14px;margin-bottom:10px}
+.trail-scene>div,.trail-grid{background-color:#375857;background-image:var(--cave-image,none);background-size:cover;background-position:center}
+.trail-grid{display:grid;align-self:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:10px;border-radius:16px;width:100%;max-width:360px;justify-self:center;box-sizing:border-box}
+.trail-grid.sea{grid-template-columns:repeat(4,minmax(0,1fr))}
+#meadow .trail-grid button{font-size:20px;font-weight:bold;min-width:0;min-height:44px;line-height:1;padding:0;margin:0;height:clamp(44px,10vh,68px);background:#fff8df;color:#2f5767;border:2px solid #f3d490;opacity:1;border-radius:12px}
+#meadow .trail-grid button:where(:disabled){background:#bedbdfde;color:#345260;box-shadow:none;border-color:#a1c7c5}
+#meadow .trail-grid img{display:block;object-fit:contain;margin:auto;width:88%;height:88%;pointer-events:none}
+#meadow .trail-grid.mine button,#meadow .trail-grid .reef{background:#374350ed;border-color:#857e7a;color:#fff3d3}
+#meadow .trail-grid.mine .lit,#meadow .trail-grid .target{background:#ffe39d;color:#824008;border-color:#ffbc37;box-shadow:0 0 12px #ffcc4caa}
+#meadow .trail-grid .boat{background:#9de5f4;color:#1a4d5a;border-color:#fff;box-shadow:0 0 0 2px #1d6472}
+#meadow .trail-grid .passed{background:#bbd7a3;color:#264621}
+#meadow .trail-grid button:focus-visible,#meadow .trail-grid.mine .suggest{outline:3px solid white;outline-offset:0;box-shadow:0 0 0 5px #096b70}
+.trail-status{color:#345c3a}
+@media(max-width:370px){
+  #meadow .trail-card>div{font-size:12px;gap:2px}
+  #meadow .trail-card .ico{width:18px;height:18px}
+  #meadow .fair-token,.fair-host .st-face{width:40px;height:40px}
+  #meadow .process-item{padding-inline:4px}
+  #meadow .process-item .ico{width:25px;height:25px}
+}
+@media(max-height:300px){
+  #meadow.life-sheet .life-note:not(:empty){font-size:12px;max-height:30px;overflow:auto}
+  #meadow .trail-grid{gap:4px;padding:6px}
+  #meadow .trail-grid button{height:40px;min-height:40px}
+}

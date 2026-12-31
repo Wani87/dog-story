@@ -3075,8 +3075,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const gap = now - lastFrame; lastFrame = now;
     const dex = document.querySelector('#panel:not(.hidden) .dex');
     const idle = now-lastInput > 15000 && !heroMoving && !actors.hero.target && World.canMove?.();
-    const quiet = !Busy.is() && (dex || idle);
-    const skip = quiet && now-lastDraw < (dex ? 200 : 65);
+    // 手帳蓋住場景時保留模擬、計時與輸入，只降低背景 WebGL 重繪頻率。
+    const reading = dex || document.getElementById('meadow')?.open;
+    const quiet = !Busy.is() && (reading || idle);
+    const skip = quiet && now-lastDraw < (reading ? 200 : 65);
     if (!skip) lastDraw = now;
     if (!quiet) adapt(gap, now);
     step(Math.min(clock.getDelta(), 0.1), skip);

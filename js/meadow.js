@@ -122,6 +122,7 @@ const Meadow=(()=>{
    add(d,'h3',Game.dateText()+' · '+Game.clockText(s));
    const urgent=Requests.ensure(s).list.filter(q=>Requests.left(s,q)<=2).sort((a,b)=>a.until-b.until);
    for(const q of urgent)link(d,(Requests.left(s,q)===1?'今天到期':'明天到期')+' · '+NPCS[q.npc].name+' · '+(Requests.ready(s,q)?'可交件':Requests.need(s,q)),()=>$('btn-req').click());
+   link(d,'四季節慶 · '+Fairs.notice(s),FairsUI.show).classList.add('fair-today');
    const r=s.ranch,h=s.hive;
    const barn='畜舍 · '+(!r?'尚未領養':(r.care?'已照顧 '+r.care.count+' 隻':'待照顧 '+r.herd.length+' 隻')+' · 可領 '+Ranch.total(r.basket)+' 份');
    const hive='蜂箱 · '+(!h?'尚未選蜜源':h.age===3?'優質蜜可採收':h.age===2?'可採蜜，等一天可升級':'成熟度 '+h.age+'/3')+(h&&h.age<3&&!Hive.count(s,h.source)?' · 缺少盛開蜜源':'');
@@ -189,7 +190,7 @@ const Meadow=(()=>{
      if(a==='village'){
        for(const [id,n] of Object.entries(NPCS)){
          const loc={x:World.VILLAGE_OFF.x+n.place[0],z:World.VILLAGE_OFF.z+n.place[1]};
-         const active=Requests.of(s,id)||Story.list(s).some(q=>q.npc===id)||(id==='farmer'&&VillageDays.options(s).some(v=>!s.villageDays?.[v.value]?.day));
+         const active=Fairs.ready(s)&&Fairs.current(s).host===id||Requests.of(s,id)||Story.list(s).some(q=>q.npc===id)||(id==='farmer'&&VillageDays.options(s).some(v=>!s.villageDays?.[v.value]?.day));
          if(active&&Orchard.hints)pin(id,loc,'💬',()=>document.querySelector('[data-npc="'+id+'"]').click());
          api.decor?.(s,id,loc,pin);
        }
@@ -753,15 +754,18 @@ const Meadow=(()=>{
  function milestones(){
    const s=Game.s,d=sheet('牧場里程碑'),m=data(s);
    const total=Object.values(m.crops).reduce((t,v)=>t+v[1],0);
-   for(const [title,value,max] of [
+   Keepsakes.links(d,s);
+   for(const [title,value,max,hint] of [
      ['初次相遇',s.dogs.length,1],['牧犬大家庭',s.dogs.length,DOGS.length],
      ['收成百份',total,100],['十二種作物',Object.values(m.crops).filter(v=>v[1]).length,12],
      ['村莊四季',VillageDays.events.filter(e=>s.villageDays?.[e.id]?.day).length,4],
      ['最好的朋友',s.dogs.filter(d=>!Dogs.growth(d).next).length,1],
      ['魚類收藏',FISH.filter(f=>s.fishLog?.[f.id]?.n).length,FISH.length],
-     ['十連勝',s.flags.legendRod?10:s.streak,10]
+     ['十連勝',s.flags.legendRod?10:s.streak,10],
+     ...Keepsakes.goals.map(g=>[g.name,g.value(s),g.max,g.hint])
    ]){
      const card=add(d,'article');add(card,'b',(value>=max?'🏆 ':'')+title+' · '+Math.min(value,max)+' / '+max);
+     if(hint)add(card,'small',hint).style.display='block';
      const meter=add(card,'progress');meter.max=max;meter.value=value;meter.setAttribute('aria-label',title);
    }
    add(d,'small','作物統計從本次更新後開始。');link(d,'查看稱號',()=>DogUI.dex(()=>{},'title'));

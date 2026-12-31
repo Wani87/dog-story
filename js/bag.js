@@ -98,7 +98,7 @@ const BagUI = (() => {
   }
   const kind0 = o => o.kind === 'gear' && o.tag;      // 格子角落的小字：裝備顯示等級，其他顯示數量
   const pic = (o, cls) => { const u = Art.icon(o.code);
-    if(!u&&o.code?.startsWith('kitchen_crop_')){
+    if(!u&&o.code?.startsWith('made_')){
       const slot=el('span',cls+' emo',o.emoji);
       Art.pic(o.code).then(src=>{
         if(!src||!slot.isConnected)return;
@@ -156,9 +156,8 @@ const BagUI = (() => {
     items.forEach(o => {
       const b = el('button', 'bag-cell' + (o.key === cur ? ' on' : '')); b.style.setProperty('--r', RAR[o.rarity] || RAR['普通']); b.title = o.name; b.setAttribute('aria-label', `${o.name} ${kind0(o) || o.n + ' 個'}`);
       if(o.key.startsWith('ranch_')||o.key.startsWith('apiary_'))b.classList.add('ranch-good');
-      else if(/^(mine_|coast_|garden_)/.test(o.code))b.classList.add('bag-find');
+      else if(/^(mine_|coast_|garden_|made_)/.test(o.code))b.classList.add('bag-find');
       b.dataset.item=o.key;
-      if(o.key.startsWith('made_'))b.append(el('span','bag-reserved',o.name.replace('優質','').slice(-2)));
       if(o.request){
         const tag=o.request.held?'留 '+o.request.held:'委託';
         b.append(el('span','bag-reserved',tag));

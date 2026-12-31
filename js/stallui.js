@@ -20,13 +20,12 @@ const StallUI=(()=>{
         const b=button(list,'process-item','',()=>go(confirm));
         b.dataset.make=id;b.disabled=free<g.n;
         const label=node(b,'strong','',g.name);
-        if(group)Art.fill(label,'[['+it.code+'|'+it.emoji+']] '+g.name);
-        else Art.kitchenCrop(label,g.key);
+        Art.product(label,id);
         node(b,'span','',it.name+' '+free+' / '+g.n);
         if(held)node(b,'small','reserve-count','委託預留 '+held);
         node(b,'small','','售 '+g.price+' · 多賺 '+g.extra);
         function confirm({root,go,save}){
-          node(root,'h3','',g.name+' × 1');
+          Art.product(node(root,'h3','',g.name+' × 1'),id);
           node(root,'p','lf-info','使用 '+it.name+' × '+g.n+'，完成後可用 '+(free-g.n)+' 份。');
           node(root,'p','','原料可賣 '+(g.price-g.extra)+' 金幣，加工後可賣 '+g.price+' 金幣，多賺 '+g.extra+' 金幣。');
           button(root,'life-primary process-confirm','確認加工 · 1 小時',()=>save(state=>Processing.make(state,id),workshop(group),g.name+' 已放入背包。'));
@@ -52,7 +51,8 @@ const StallUI=(()=>{
       node(root,'h3','','今晚已收攤 · 收入 '+r.receipt.reduce((n,x)=>n+x.amount,0)+' 金幣');
       for(const x of r.receipt){
         const row=node(root,'p','lf-info st-result'+(x.sold?' st-sold':''));
-        node(row,'span','',info(x.key).name+(x.bonus?' · 訂單 +10':'')+(x.repeat?' · 熟客 +5':''));
+        const name=node(row,'span','',info(x.key).name+(x.bonus?' · 訂單 +10':'')+(x.repeat?' · 熟客 +5':''));
+        if(Processing.goods[x.key])Art.product(name,x.key);
         node(row,'strong','',x.sold?'成交 +'+x.amount+' 金幣':'未售出，已退回背包');
       }
       node(root,'small','','明晚可以重新擺攤。');
@@ -67,7 +67,7 @@ const StallUI=(()=>{
       const it=info(item.key);
       const src=Art.icon(it.code);
       if(item.key.startsWith('wear_'))FineryUI.badge(b,item.key);
-      else if(it.code.startsWith('kitchen_crop_'))Art.kitchenCrop(b,it.key);
+      else if(Processing.goods[item.key])Art.product(b,item.key,'st-product');
       else if(src){const im=node(b,'img');im.alt='';im.src=src}
       else node(b,'span','st-icon',it.emoji);
       node(b,'strong','',it.name);node(b,'span','st-tag',Stall.price(item.key,item.level)+' 金幣');
@@ -93,7 +93,7 @@ const StallUI=(()=>{
         const it=info(key),label=node(b,'strong','',it.name+' × '+free);
         // 選貨與貨架按同一商品代號取圖，找不到時保留名稱及數量。
         const src=Art.icon(it.code);
-        if(it.code.startsWith('kitchen_crop_'))Art.kitchenCrop(label,it.key);
+        if(Processing.goods[key])Art.product(label,key);
         else if(src){
           const img=new Image();img.className='ico';img.alt='';
           img.onerror=()=>img.remove();img.src=src;label.prepend(img);
@@ -109,7 +109,8 @@ const StallUI=(()=>{
   function pricing(i,key){
     return function choose({root,s,go,save}){
       const box=node(root,'div','lf-stack');
-      node(box,'h3','',info(key).name+' · 選擇售價');
+      const heading=node(box,'h3','',info(key).name+' · 選擇售價');
+      if(Processing.goods[key])Art.product(heading,key);
       ['原價','加價 15%','加價 35%'].forEach((text,level)=>{
         const b=button(box,'st-price',text+'　'+Stall.price(key,level)+' 金幣　'+(Stall.buys(s,{key,level})?'有興趣':'嫌貴'),
           ()=>save(s=>Stall.act(s,'put',i,key,level),view,'已上架，點擊商品可以下架。'));

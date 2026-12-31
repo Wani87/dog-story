@@ -1,5 +1,7 @@
 const DogBoardView=(()=>{
-  let dialog, list, meta, owner, lastMonth, lastRev, lastDay, entry;
+  let dialog, list, meta, owner, lastMonth, lastRev, lastDay;
+  // 入口屬於當次圖鑑，關閉後不要從留言板保留整個圖鑑和縮圖。
+  const currentButton=()=>document.querySelector('#panel-body .db-entry');
   let composer;
   function node(tag,cls,text){
     const el=document.createElement(tag);
@@ -7,17 +9,17 @@ const DogBoardView=(()=>{
     if(text!==undefined)el.textContent=text;
     return el;
   }
-  function badge(s){
+  function badge(s,entry=currentButton()){
     if(!entry)return;
     const unread=s.dogBoard?.revision>s.dogBoard?.seenRevision;
     entry.classList.toggle('db-new',unread);
     entry.setAttribute('aria-label','小狗留言板'+(unread?'，有新留言':''));
   }
   function button(s){
-    entry=node('button','dog-board db-entry','小狗留言板');
+    const entry=node('button','dog-board db-entry','小狗留言板');
     entry.append(node('span','','看小狗的心聲  ›'));
     entry.onclick=()=>open(Game.s);
-    badge(s);
+    badge(s,entry);
     return entry;
   }
   function render(s){
@@ -143,7 +145,7 @@ const DogBoardView=(()=>{
       window.visualViewport?.removeEventListener('resize',fit);
       window.visualViewport?.removeEventListener('scroll',fit);
       dlg.remove();
-      if(dialog===dlg){owner=dialog=list=meta=composer=null;if(entry?.isConnected)entry.focus({preventScroll:true})}
+      if(dialog===dlg){owner=dialog=list=meta=composer=null;currentButton()?.focus({preventScroll:true})}
     };
     document.body.append(dlg);
     dlg.showModal();

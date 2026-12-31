@@ -5,7 +5,7 @@
 //   { id: '唯一代號', cat: '分類', name: '稱號名稱', hint: '尚未獲得時顯示的條件提示', secret: true（選填，未獲得時名稱與提示都不顯示）,
 //     have: s => 條件成立時回傳 true }
 // 分類順序在 TITLE_CATS。釣魚稱號（每種魚三級＋魚類毀滅者）由 fishlog.js 的 FISH_TITLES 自動產生，不用手寫。
-const TITLE_CATS = ['釣魚', '稀世'];
+const TITLE_CATS = ['牧場生活', '釣魚', '稀世'];
 const TITLE_DEFS = [
   { id:'pool', cat:'稀世', name:'沉潭聽鱗人', hint:'水潭神龕供奉傳說魚 10 尾', secret:true, have:s=>s.shrines?.pool>=10 },
   { id:'peak', cat:'稀世', name:'古杉守犬人', hint:'深山神龕供奉星莓 40 顆', secret:true, have:s=>s.shrines?.peak>=40 },
@@ -48,14 +48,43 @@ const TitleDexUI = (() => {
         const seen = !t.fish || FishLog.get(s, t.fish.id).n;       // 沒釣過的魚不洩漏名字
         const txt = el('div', 'ttl-txt');
         txt.appendChild(el('b', '', own ? '🏆 ' + t.name : t.secret ? '🔒 ？？？？' : '🔒 ' + (seen ? t.name : '？？？？')));
-        txt.appendChild(el('span', '', own ? (t.hint || '') : t.secret ? '？？？' : (seen ? t.hint : '釣到這種魚後才看得到條件')));
+        const progress=t.value&&!own?' · '+t.value(s)+' / '+t.max:'';
+        txt.appendChild(el('span', '', own ? (t.hint || '') : t.secret ? '？？？' : (seen ? t.hint+progress : '釣到這種魚後才看得到條件')));
         if (ShrineStories.tales[t.id] && t.have(s)) {
           const story = el('button', 'shrine-replay', '讀' + ShrineStories.tales[t.id].name + '的故事');
           story.onclick = () => ShrineStories.read(t.id);
           txt.appendChild(story);
         }
         row.appendChild(txt);
-        if (own) { const b = el('button', on ? 'on' : '', on ? '卸下' : '佩戴'); b.onclick = () => { Titles.wear(s, on ? null : t.id); redraw(); }; row.appendChild(b); }
+        if (own) {
+          const b = el('button', on ? 'on' : '', on ? '卸下' : '佩戴');
+          b.onclick=async()=>{
+            if(!box.isConnected||box.inert||s!==Game.s)return;
+            const scroll=document.getElementById('panel-box'),y=scroll.scrollTop;
+            box.inert=true;
+            let result;
+            try{
+              result=await Game.commit(state=>{
+                if(state!==s||!Titles.owned(state,t))return;
+                const flags=state.flags;
+                state.flags={...flags};
+                if(on)delete state.flags.title;else state.flags.title=t.id;
+                return ()=>{state.flags=flags};
+              });
+            }finally{box.inert=false}
+            if(!box.isConnected||s!==Game.s)return;
+            if(result!=='ok'){
+              let note=txt.querySelector('[role=status]');
+              if(!note){
+                note=el('span','ttl-error');note.setAttribute('role','status');txt.appendChild(note);
+              }
+              note.textContent='無法儲存，稱號維持原樣。';
+              return;
+            }
+            redraw();scroll.scrollTop=y;
+          };
+          row.appendChild(b);
+        }
         grid.appendChild(row);
       });
       box.appendChild(grid);

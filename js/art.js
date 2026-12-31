@@ -1,6 +1,18 @@
 // 美術檔（js/art/*.js）載入後會呼叫 ART_PART(檔名, 內容)
 const ART_LOADED = {};
-function ART_PART(name, data) { ART_LOADED[name] = data; }
+// 分包只在載入時登記一次。重複代號沿用最先載入的圖，魚類仍優先用專屬縮圖。
+const ART_ICONS=new Map();
+let artRevision=0;
+function ART_PART(name, data) {
+  const replace=Object.hasOwn(ART_LOADED,name);
+  ART_LOADED[name] = data;
+  ++artRevision;
+  if(replace)ART_ICONS.clear();
+  for(const part of replace?Object.values(ART_LOADED):[data]){
+    for(const k in part.icons)if(!ART_ICONS.has(k))ART_ICONS.set(k,part.icons[k]);
+    for(const k in part.drop)if(!ART_ICONS.has(k))ART_ICONS.set(k,part.drop[k][0]);
+  }
+}
 // 美術接入：把 art_data.js（由 tools/build_art.py 從美術資料夾產生）的圖註冊成同名的 Sprite Sheet，覆蓋 Assets 的佔位圖。
 // 流程：preload()（載入圖片，非同步）→ Assets.init()（畫佔位圖）→ apply()（用美術覆蓋）。沒有美術的項目會保留佔位圖。
 const Art = (() => {
@@ -52,7 +64,7 @@ const Art = (() => {
     if (files[name]) return files[name];
     return files[name] = new Promise((res, rej) => {
       if (ART_LOADED[name]) return res(name);
-      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"dog-isle_lantern":"20261231a","gait-isle_lantern":"20261231a","life-isle_lantern":"20261231a","night-isle_lantern":"20261231a","meadow_dishes":"20261231c","meadow_garden":"20261231c","meadow_ranch":"20261231c","meadow_treasure":"20261231a","memo_pilot1":"20261231a","memo_pilot2":"20261231a","memo_pilot3":"20261231a","memo_pilot_sea":"20261231a","home2b":"20261227l","decor":"20261227l","brook":"20261227p","dog-divine_cedar":"20261226j","dog-divine_lotus":"20261226j","gait-divine_cedar":"20261226j","gait-divine_lotus":"20261226j","life-divine_cedar":"20261226j","life-divine_lotus":"20261226j","meadow_prop":"20261227k","meadow_story":"20261227k","meadow_title":"20261227k","night-divine_cedar":"20261226j","night-divine_lotus":"20261226j","promise_crops":"20261227k","secret1":"20261226i","spirit1":"20261226j","spring":"20261227k","ui_icons":"20261231c","wd1":"20261226j","brook_scene_0":"20261227p","brook_scene_1":"20261227p","brook_scene_2":"20261227p","brook_scene_3":"20261227p","brook_scene_4":"20261227p","brook_scene_5":"20261227p","brook_scene_6":"20261227p","brook_scene_7":"20261227p","brook_scene_8":"20261227p","brook_scene_9":"20261227p","brook_scene_10":"20261227p","brook_scene_11":"20261227p","spring_story_0":"20261227p","spring_story_1":"20261227p","spring_story_2":"20261227p","spring_story_3":"20261227p","spring_story_4":"20261227p","spring_story_5":"20261227p","spring_story_6":"20261227p","spring_story_7":"20261227p","spring_story_8":"20261227p","meadow_title_0":"20261227p","meadow_title_1":"20261227p","meadow_title_2":"20261227p","meadow_title_3":"20261227p","spring_home":"20261227p","spring_giant":"20261227p","outfit_autumn_play":"20261227q","outfit_cedar_play":"20261227q","outfit_dragon_koi_play":"20261227q","outfit_inn_red_play":"20261227q","outfit_koi_robe_play":"20261227q","outfit_legend_shepherd_play":"20261227q","outfit_moon_guard_play":"20261227q","outfit_rainbow_walk_play":"20261227q","outfit_spring_play":"20261227q","outfit_star_cape_play":"20261227q","outfit_summer_play":"20261227q","outfit_tide_play":"20261227q","outfit_winter_play":"20261227q","play_bg_autumn":"20261227q","play_bg_spring":"20261227q","play_bg_summer":"20261227q","play_bg_winter":"20261227q","cave_objects":"20261231c","cave_scenes":"20261231c","kitchen_bench":"20261231c","kitchen_ingredients":"20261231c","memo_shrine_peak":"20261231c","memo_shrine_pool":"20261231c","park_autumn":"20261231c","park_spring":"20261231c","park_summer":"20261231c","park_ui":"20261231c","park_winter":"20261231c","shore_dock":"20261231c","shore_objects":"20261231c","shore_scenes":"20261231c"}[name] || (/^memo_(fix|route)/.test(name)?'20261228a':/^(memo_|twig_plain|story_shiba)/.test(name)?'20261227r':'20261226f')); el.async = true;
+      const el = document.createElement('script'); el.src = 'js/art/' + name + '.js?v=' + ({"made_goods":"20261231e","dog-isle_lantern":"20261231a","gait-isle_lantern":"20261231a","life-isle_lantern":"20261231a","night-isle_lantern":"20261231a","meadow_dishes":"20261231c","meadow_garden":"20261231c","meadow_ranch":"20261231c","meadow_treasure":"20261231a","memo_pilot1":"20261231a","memo_pilot2":"20261231a","memo_pilot3":"20261231a","memo_pilot_sea":"20261231a","home2b":"20261227l","decor":"20261227l","brook":"20261227p","dog-divine_cedar":"20261226j","dog-divine_lotus":"20261226j","gait-divine_cedar":"20261226j","gait-divine_lotus":"20261226j","life-divine_cedar":"20261226j","life-divine_lotus":"20261226j","meadow_prop":"20261227k","meadow_story":"20261227k","meadow_title":"20261227k","night-divine_cedar":"20261226j","night-divine_lotus":"20261226j","promise_crops":"20261227k","secret1":"20261226i","spirit1":"20261226j","spring":"20261227k","ui_icons":"20261231c","wd1":"20261226j","brook_scene_0":"20261227p","brook_scene_1":"20261227p","brook_scene_2":"20261227p","brook_scene_3":"20261227p","brook_scene_4":"20261227p","brook_scene_5":"20261227p","brook_scene_6":"20261227p","brook_scene_7":"20261227p","brook_scene_8":"20261227p","brook_scene_9":"20261227p","brook_scene_10":"20261227p","brook_scene_11":"20261227p","spring_story_0":"20261227p","spring_story_1":"20261227p","spring_story_2":"20261227p","spring_story_3":"20261227p","spring_story_4":"20261227p","spring_story_5":"20261227p","spring_story_6":"20261227p","spring_story_7":"20261227p","spring_story_8":"20261227p","meadow_title_0":"20261227p","meadow_title_1":"20261227p","meadow_title_2":"20261227p","meadow_title_3":"20261227p","spring_home":"20261227p","spring_giant":"20261227p","outfit_autumn_play":"20261227q","outfit_cedar_play":"20261227q","outfit_dragon_koi_play":"20261227q","outfit_inn_red_play":"20261227q","outfit_koi_robe_play":"20261227q","outfit_legend_shepherd_play":"20261227q","outfit_moon_guard_play":"20261227q","outfit_rainbow_walk_play":"20261227q","outfit_spring_play":"20261227q","outfit_star_cape_play":"20261227q","outfit_summer_play":"20261227q","outfit_tide_play":"20261227q","outfit_winter_play":"20261227q","play_bg_autumn":"20261227q","play_bg_spring":"20261227q","play_bg_summer":"20261227q","play_bg_winter":"20261227q","cave_objects":"20261231c","cave_scenes":"20261231c","kitchen_bench":"20261231c","kitchen_ingredients":"20261231c","memo_shrine_peak":"20261231c","memo_shrine_pool":"20261231c","park_autumn":"20261231c","park_spring":"20261231c","park_summer":"20261231c","park_ui":"20261231c","park_winter":"20261231c","shore_dock":"20261231c","shore_objects":"20261231c","shore_scenes":"20261231c"}[name] || (/^memo_(fix|route)/.test(name)?'20261228a':/^(memo_|twig_plain|story_shiba)/.test(name)?'20261227r':'20261226f')); el.async = true;
       el.onload = () => ART_LOADED[name] ? res(name) : el.onerror();
       el.onerror = () => { el.remove(); delete files[name]; if (tries > 1) setTimeout(() => script(name, tries - 1).then(res, rej), 600); else rej(new Error('載入失敗：' + name)); };
       document.head.appendChild(el);
@@ -168,6 +180,7 @@ const Art = (() => {
   const shorePart=code=>/^shore_(dock|night|boat|wreck)$/.test(code)?'shore_dock':
     /^shore_(beach|reef|grove|pirate|bay)$/.test(code)?'shore_scenes':'shore_objects';
   const activityPart=code=>/^park_(?:bush_)?(spring|summer|autumn|winter)$/.test(code)?code.replace('bush_',''):
+    /^made_/.test(code)?'made_goods':
     /^kitchen_crop_/.test(code)?'kitchen_ingredients':
     /^kitchen_(room|board|knife|pot|pan|cake|ladle)$/.test(code)?'kitchen_bench':
     /^icon_(ambient(_off)?|pier)$/.test(code)?'park_ui':null;
@@ -249,7 +262,22 @@ const Art = (() => {
   // 道具圖示（如果 art_drop 有放）：回傳 data URI 或 null，給之後背包／商店介面使用
   // 魚類圖鑑、背包、交易及料理都用同一份魚種縮圖，不受森林載入順序影響。
   const icon = code => (/^fish_/.test(code) && ART_LOADED.ui_icons?.icons?.['ui_'+code]) ||
-    find(d => (d.icons && d.icons[code]) || (d.drop && d.drop[code] && d.drop[code][0]));
+    ART_ICONS.get(code) || null;
+  // 加工成品延遲到第一次顯示時載入，斷線或切頁保留文字。
+  function product(parent,key,cls='ico'){
+    const img=new Image();img.alt='';img.className=cls;
+    img.onerror=()=>img.remove();
+    const src=icon(key);
+    if(src)img.src=src;
+    else{
+      img.hidden=true;
+      pic(key).then(url=>{
+        if(!img.isConnected||!url)return img.remove();
+        img.src=url;img.hidden=false;
+      });
+    }
+    parent.prepend(img);
+  }
   // 餐館專用。先保留圖位或砧板上的名稱，解碼後就地替換，不影響兩種食材的順序。
   async function kitchenCrop(parent,code,boardLabel=''){
     const img=new Image();
@@ -372,7 +400,7 @@ const Art = (() => {
   }
   // 設定元素文字並換圖。內容沒變就不重做（HUD 會一直呼叫）；多載入一包美術後會再做一次
   function fill(el, text) {
-    const key = Object.keys(ART_LOADED).length + '|' + text; if (el._art === key && el.firstChild) return el;
+    const key = artRevision + '|' + text; if (el._art === key && el.firstChild) return el;
     el._art = key; el.replaceChildren(nodes(String(text))); return el;
   }
   // 把已經在頁面上的文字換圖（index.html 裡的按鈕、innerHTML 產生的內容）
@@ -406,5 +434,5 @@ const Art = (() => {
   function readyImgs(more = charms()) { return Promise.all([...new Set(Object.values(EMOJI).concat(more))].map(c => { const u = !imgs[c] && uriOf(c); if (!u) return null; const m = imgs[c] = new Image(); m.src = u; return m.decode().catch(() => null); })); }
   // 餐館成品僅供介面用，第一次開餐館才載入。沿用 script 的共用請求與失敗重試。
   const needDishes = () => script('meadow_dishes').then(() => true, () => false);
-  return { title, pic, kitchenCrop, needDishes, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
+  return { title, pic, product, kitchenCrop, needDishes, watchLabels, EMOJI, split, fill, dress, img, readyImgs, preload, apply, need, needSeason, needWinter, have, needDog, needNight, needPoses, needReact, bigIcon, dogReady, used, DOG_MAP, todo, icon, ico, avatar, SLOTS };
 })();

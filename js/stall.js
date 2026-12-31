@@ -2,7 +2,7 @@
 const Processing=(()=>{
   const goods=Object.create(null);
   function add(id,key,name,emoji,n,extra,group,premium=false){
-    const code=group===0?'kitchen_'+key:key;
+    const code='made_'+id;
     goods['made_'+id]={name,emoji,code,n,key,extra,group,premium,
       get price(){return Village.sellPrice(key)*n+extra},
       get from(){return '白天在農產加工房用'+Village.itemInfo(key).name+' ×'+n+' 製作。'},
@@ -18,7 +18,7 @@ const Processing=(()=>{
     const g=goods[id];
     if(!g||!Life.daylight(s)||Requests.available(s,g.key)<g.n)return;
     const inventory=Life.stock(s.inventory,{[g.key]:-g.n,[id]:1});
-    if(inventory)return {patch:{inventory},hours:1};
+    if(inventory)return {patch:{inventory,craftBook:{...s.craftBook,[id]:true}},hours:1};
   }
   return {goods,make};
 })();
@@ -61,15 +61,22 @@ const Stall=(()=>{
   }
   const empty=s=>({day:Life.day(s),slots:[null,null,null],closed:false,receipt:[]});
   function restore(s){
+    if(s.craftBook!==undefined&&(!s.craftBook||Array.isArray(s.craftBook)||typeof s.craftBook!=='object'||
+       Object.entries(s.craftBook).some(([k,v])=>!Processing.goods[k]||v!==true)))throw Error('加工收藏有誤');
     const counts=s.stallVisits;
     if(counts!==undefined&&(!Array.isArray(counts)||counts.length!==tastes.length||!counts.every(v=>Life.valid(v,3))))throw Error('商店熟客紀錄有誤');
-    const r=s.stall;if(r===undefined)return;
+    const r=s.stall;
+    // 舊檔可由現存庫存、上架商品和當晚收據補登。已消失的歷史交易無從推算。
+    const remember=k=>{if(Processing.goods[k])(s.craftBook??={})[k]=true};
+    for(const k of Object.keys(s.inventory))if(s.inventory[k]>0)remember(k);
+    if(r===undefined)return;
     const good=x=>x&&typeof x.key==='string'&&base(x.key)>0&&Life.valid(x.level,2);
     if(r?.day!==Life.day(s)||!Array.isArray(r.slots)||r.slots.length!==3||typeof r.closed!=='boolean'||
        !r.slots.every(x=>x===null||!r.closed&&good(x))||!Array.isArray(r.receipt)||
        r.receipt.length>3||r.closed!==!!r.receipt.length||
        !r.receipt.every(x=>good(x)&&typeof x.sold==='boolean'&&Life.valid(x.amount)))
       throw Error('農莊商店資料有誤');
+    for(const x of [...r.slots,...r.receipt])if(x)remember(x.key);
   }
   function act(s,op,i,key,level){
     const old=s.stall||empty(s);

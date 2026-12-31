@@ -40,6 +40,7 @@ const CoastUI=(()=>{
       return;
     }
     PilotUI.entry(left,s,go);
+    TrailsUI.entry(left,s,go,'sea');
     C.routes.forEach((name,i)=>{
       if(i>=2)return IslesUI.route(side,s,save,island,i);
       const b=button(side,'cs-sail',name+' · '+(i?'海帶與海瓜子':'日光貝與海瓜子'),()=>save(s=>C.act(s,'sail',i),island));

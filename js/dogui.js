@@ -27,8 +27,12 @@ const DogUI = (() => {
     const o = Object.keys(WORK_NAME).filter(k => st[k]).map(k => WORK_NAME[k] + ' +' + +(st[k]*100).toFixed(2) + '%');
     return o.join('　') || '—';
   }
-  function open(html) { forget(); $('panel-body').innerHTML = ''; $('panel-body').appendChild(html); $('panel').classList.remove('hidden'); }
-  function close() { forget(); $('panel').classList.add('hidden'); }
+  function open(html) { forget(); $('panel-box').onscroll=null; $('panel-body').replaceChildren(html); $('panel').classList.remove('hidden'); }
+  function close() {
+    forget(); $('panel').classList.add('hidden');
+    $('panel-box').onscroll=null;
+    $('panel-body').replaceChildren();
+  }
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
 
   // ---------- 野生小狗事件 ----------

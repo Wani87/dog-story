@@ -31,6 +31,7 @@ const MineUI=(()=>{
       node(left,'p','','三層礦洞共用六鎬。敲裂痕找樓梯，或留下找礦石。關閉可續探，撤退才把礦袋帶回。');
       button(left,'life-primary mn-start','進入礦洞 · 1 小時',()=>save(s=>Mine.act(s,'start'),view)).disabled=!Life.daylight(s);
       button(left,'dp-map','深層礦圖 · '+Depths.available(s)+' / '+Depths.zones.length,()=>go(DepthsUI.map));
+      TrailsUI.entry(left,s,go,'mine');
       node(side,'h3','','洞口工作桌');
       for(const [k,cost] of Object.entries(Mine.recipes)){
         LifeUI.goodsLine(node(side,'small'),cost,s.inventory);
