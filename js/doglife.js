@@ -361,6 +361,7 @@ const DogLife = (() => {
   // ---------- 排程 ----------
   function start(a, name, gen) { end(a); a.doing = name; a.job = gen; a.job.next(); }
   function end(a) {
+    a.company=null;
     delete a.duet;
     if (a.job) { const j = a.job; a.job = null; j.return(); }
     if (a.with) {
@@ -516,14 +517,85 @@ const DogLife = (() => {
     }
     if (night) start(a, 'sleep', sleepNight(a)); else { const k = choose(a); if (!perform(a, k)) perform(a, 'look'); }
   }
-  // 隊長尋寶時的反應（隨行的狗由 world.js 控制，這裡只給姿勢）：離寶物越近越激動，見 Wild.huntTier
+
+  // 只記住這次遊玩一起走過的路。換檔後的小狗物件不會繼承舊記憶。
+  const walks=new WeakMap();
+  function remember(s,place){
+    if(!['forest','village','ranch'].includes(place))return;
+    for(const id of s.party){
+      const d=Dogs.owned(s,id);
+      if(!d)continue;
+      const m=walks.get(d)||{};
+      m[place]=(m[place]||0)+1;
+      walks.set(d,m);
+    }
+  }
+  function invitation(s,d){
+    const h=habit(d),m=walks.get(d)||{},sky=Meadow.weather(s);
+    const place=Object.keys(m).filter(k=>k!=="quietDay").sort((a,b)=>m[b]-m[a])[0];
+    if(s.party.includes(d.id)&&d.trust>=100&&m.quietDay!==Wild.dayKey(s)){
+      const line=sky==='雪'?'把鼻尖藏進你掌心，想和你一起看雪':sky==='雨'?'貼著你的腳踝，想陪你聽一會兒雨聲':'輕輕把下巴擱在你手上，想陪你坐一會兒';
+      return {...h,action:'quiet',name:'最好的朋友',line};
+    }
+    const memory={forest:'又朝森林小徑望了望',village:'還記得村口的香味',ranch:'聽見羊叫就望向畜舍'};
+    const prefix=Surprise.celebrating(s,d.id)?'今天是相遇紀念日':place&&m[place]>=2?memory[place]:
+      sky==='雪'?'鼻尖沾著雪':sky==='雨'?'甩甩耳朵上的雨水':s.hour>=16?'踩著長長的影子':'';
+    return prefix?{...h,line:prefix+'，'+h.line}:h;
+  }
+  function quiet(s,d,a){
+    const m=walks.get(d)||{};
+    m.quietDay=Wild.dayKey(s);walks.set(d,m);
+    a.company={kind:'quiet',t:0,duration:10};
+    a.idleT=1;
+    emo(a,'fx_heart',2);
+  }
+  // 跟隨、尋寶和玩家移動優先。只在停穩時借用已有的動作貼圖。
+  function company(a,dt,hp){
+    const c=a.company;
+    if(!c)return false;
+    const t=c.t+=dt;
+    if(t>=c.duration){a.company=null;a.act=null;return false}
+    const other=c.pal;
+    if(other&&other.company?.pal!==a){a.company=null;a.act=null;return false}
+    const target=other?P(other):hp;
+    face(a,target);
+    let pose;
+    if(c.kind==='quiet')pose=t<1.6?tilt(t):t<8?SLEEP(t):{p:'tail',f:swap(t,4),alt:wagging(t)};
+    else if(c.kind==='together'){
+      const beat=t-(c.second ? .65 : 0);
+      pose=beat<0?tilt(t):beat<1.6?{p:'stretch',f:swap(beat,1.4),alt:sitting(t)}:
+        beat<3?{p:'tail',f:swap(beat,4),alt:wagging(t)}:SLEEP(t);
+    }else if(c.kind==='nap')pose=SLEEP(t);
+    else if(c.kind==='snow')pose=t<1.3?tilt(t):{p:'sniff',f:swap(t,2),alt:sitting(t)};
+    else pose={p:c.kind,f:swap(t,c.kind==='tail'?4:1.3),alt:sitting(t)};
+    a.act=resolve(a,pose);
+    return true;
+  }
+  function settle(a,list){
+    const s=Game.s,sky=Meadow.weather(s);
+    const b=list.find(b=>b!==a&&!b.target&&!b.company&&!b.act&&!b.bounce&&dist(a,b)<2.6&&friends(a,b));
+    if(b){
+      a.company={kind:'together',pal:b,t:0,duration:7};
+      b.company={kind:'together',pal:a,second:true,t:0,duration:7};
+      a.idleT=b.idleT=1;
+      emo(a,'fx_heart',1.6);
+      return;
+    }
+    const pose={diligent:'alert',keen:'sniff',greedy:'lie',lucky:'tail'}[a.trait]||'look';
+    const kind=sky==='雨'?'lie':sky==='雪'?'snow':s.hour>=11&&s.hour<15?'nap':
+      a.lastPose===pose?habit({id:a.dogId,trait:a.trait}).pose:pose;
+    a.lastPose=kind;
+    a.company={kind,t:0,duration:kind==='nap'?6:3.6};
+    a.idleT=1;
+  }
+  // 隊長尋寶時的反應，見 Wild.huntTier。
   function huntPose(a, tier) {
     const t = a.t, c = tier === 1 ? tilt(t) : tier === 2 ? { p: 'sniff', f: swap(t, 2.6), alt: { f: WALK, rot: -0.06 * a.facing } } : tier === 3 ? { p: 'alert', f: swap(t, 4), alt: { f: WALK, y: Math.abs(Math.sin(t * 12)) * 0.05 } }
       : { p: 'dig', f: swap(t, 7), y: Math.abs(Math.sin(t * 11)) * 0.03, alt: { f: WALK, rot: Math.sin(t * 26) * 0.04 } };
     return resolve(a, c);
   }
   return {
-    huntPose, divineAct, habit,
+    huntPose, divineAct, habit, remember, invitation, quiet, company, settle,
     ACTS, REACT, event, mate, resetEvents() { for (const k in last) delete last[k]; }, update, end, perform, loves, gait, tex, uris, init(w) { W = w; }, frame(dt) { clock += dt; },
     attend(a) { if (a.job || a.dogId) { start(a, 'attend', attend(a)); } },
     names: () => Object.entries(ACTS).map(([k, A]) => [k, A.name])

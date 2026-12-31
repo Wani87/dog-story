@@ -19,11 +19,22 @@ const Finery=(()=>{
         throw Error('犬飾或夥伴資料有誤');
     }
   }
-  function act(s,op,key,id){
+  // 僅在製作這件蝴蝶結時指定優質羊毛的份數，不改成品與佩戴資料。
+  function cost(key,plus=0){
+    const r=Object.hasOwn(recipes,key)&&recipes[key];
+    if(!r)return;
+    if(plus===0)return r.cost;
+    if(key!=='wear_bow'||!Number.isInteger(plus)||plus<1||plus>r.cost.ranch_sheep)return;
+    const plain=r.cost.ranch_sheep-plus;
+    return plain?{ranch_sheep:plain,ranch_sheep_plus:plus}:{ranch_sheep_plus:plus};
+  }
+  function act(s,op,key,id,plus=0){
     const r=Object.hasOwn(recipes,key)&&recipes[key];
     if(op==='craft'&&r&&Life.daylight(s)){
+      const materials=cost(key,plus);
+      if(!materials)return;
       const changes={[key]:1};
-      for(const [item,n] of Object.entries(r.cost))changes[item]=-n;
+      for(const [item,n] of Object.entries(materials))changes[item]=-n;
       const inventory=Life.stock(s.inventory,changes);
       if(inventory)return {patch:{inventory},hours:1};
     }
@@ -35,6 +46,6 @@ const Finery=(()=>{
     const inventory=Life.stock(s.inventory,delta);
     if(inventory)return {patch:{dogWear,inventory}};
   }
-  return {recipes,goods,restore,act};
+  return {recipes,goods,restore,cost,act};
 })();
 Life.register(Finery);

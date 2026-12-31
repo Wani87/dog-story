@@ -51,7 +51,35 @@ const Requests = {
   of(s, npc) { return this.ensure(s).list.find(q => q.npc === npc) || null; },
   // 帶來的小狗裡符合的那一隻
   dogFor(s, q) { return s.party.find(id => { const d = Dogs.owned(s, id); return d && (q.trust ? d.trust >= q.trust : DOG_BY_ID[id].season === q.season); }) || null; },
-  ready(s, q) { return q.key ? (s.inventory[q.key] || 0) >= q.n : !!this.dogFor(s, q); },
+  // 不搬動背包。每次按期限分配，同日維持收到順序；舊委託沒有 released 時也會預留。
+  stock(s,key) {
+    const have=s.inventory[key]||0, today=this.day(s);
+    let free=have;
+    const entries=(Array.isArray(s.req?.list)?s.req.list:[])
+      .filter(q=>key&&q?.key===key&&Number.isSafeInteger(q.n)&&q.n>0&&q.until>=today)
+      .sort((a,b)=>a.until-b.until)
+      .map(q=>{
+        const held=q.released===true?0:Math.min(q.n,free);
+        free-=held;
+        return {q,held};
+      });
+    return {have,free,held:have-free,entries};
+  },
+  available(s,key) { return this.stock(s,key).free; },
+  // 已解除的委託仍能手動交件，但不可挪用其他委託的份額。
+  portion(s,q) {
+    const {free,entries}=this.stock(s,q.key);
+    const item=entries.find(e=>e.q===q);
+    if(!item)return s.req?.list?.includes(q)?0:Math.min(free,q.n);
+    return q.released===true?Math.min(free,q.n):item.held;
+  },
+  setReserved(s,q,on) {
+    if(!q?.key||!s.req?.list?.includes(q)||this.left(s,q)<1||typeof on!=='boolean')return;
+    const previous=q.released;
+    if(on)delete q.released;else q.released=true;
+    return ()=>{if(previous===undefined)delete q.released;else q.released=previous};
+  },
+  ready(s, q) { return q.key ? this.portion(s,q) >= q.n : !!this.dogFor(s, q); },
   readyCount(s) { return this.ensure(s).list.filter(q => this.ready(s, q)).length; },
   left(s, q) { return q.until - this.day(s) + 1; },
   // 交件：回傳 { gold, gift, clue 傳說犬 id, extra＝消息是額外聽到的, dog 帶來的小狗 }，還沒湊齊就是 null
@@ -70,6 +98,6 @@ const Requests = {
   itemText(k) { const it = Village.itemInfo(k); return `[[${it.code}|${it.emoji}]]${k === 'treat' ? '高級狗零食' : it.name}`; },
   ask(q) { return REQ_DEFS[q.npc].line[q.line || 0].replace('{n}', q.n).replace(/{物}/g, q.key ? Village.itemInfo(q.key).name : '').replace(/{季}/g, q.season === undefined ? '' : CONFIG.SEASONS[q.season]); },
   // 進度：「番茄 2/5」「隊伍裡有春天的小狗」
-  need(s, q) { return q.key ? `${this.itemText(q.key)} ${Math.min(q.n, s.inventory[q.key] || 0)}/${q.n}` : q.trust ? `隨行隊伍裡有信賴度 ${q.trust} 以上的小狗` : `隨行隊伍裡有${CONFIG.SEASONS[q.season]}天的小狗`; },
+  need(s, q) { return q.key ? `${this.itemText(q.key)} ${this.portion(s,q)}/${q.n}` : q.trust ? `隨行隊伍裡有信賴度 ${q.trust} 以上的小狗` : `隨行隊伍裡有${CONFIG.SEASONS[q.season]}天的小狗`; },
   reward(q) { return q.gold ? `🪙${q.gold}` : q.clue ? '📖 一則傳說小狗消息' : `${this.itemText(q.gift[0])} ×${q.gift[1]}`; }
 };

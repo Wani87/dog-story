@@ -149,7 +149,7 @@ const VillageDays=(()=>{
       if(target!==s||a?.day)return;
       const b={...a},key='crop_'+value,qty=s.inventory[key];
       if(step===0){
-        if(a||!e.crops.includes(value)||!Number.isSafeInteger(qty)||qty<e.n||
+        if(a||!e.crops.includes(value)||!Number.isSafeInteger(qty)||qty<e.n||s.req?.list?.length&&Requests.available(s,key)<e.n||
            (e.id!=='soup'&&events[Wild.season(s)]!==e))return;
         b.crop=value;s.inventory[key]-=e.n;
       }else if(step===1&&a&&a.choice==null&&[0,1].includes(value))b.choice=value;
@@ -169,7 +169,10 @@ const VillageDays=(()=>{
     const e=events.find(x=>x.id===id),s=Game.s,a=s.villageDays?.[id];
     if(!e)return;
     const step=!a?0:a.choice==null?1:2;
-    const opts=step===0?e.crops.map(c=>({label:CROPS[c].name+' ×'+e.n+'（持有 '+(s.inventory['crop_'+c]||0)+'）',value:c,disabled:!(s.inventory['crop_'+c]>=e.n)})):
+    const opts=step===0?e.crops.map(c=>{
+      const {free,held}=Requests.stock(s,'crop_'+c);
+      return {label:CROPS[c].name+' ×'+e.n+'（可用 '+free+(held?'，委託預留 '+held:'')+'）',value:c,disabled:free<e.n};
+    }):
       step===1?e.choices.map((label,i)=>({label,value:i})):[{label:a.day?'讀完了':'收進相簿',value:true}];
     const value=await UI.choose('[[avatar:farmer|]] 農婦奶奶 · '+(step+1)+'/3\n'+e.title+'\n'+[e.start,e.middle,e.ends[a?.choice]][step]+(step===0?'\n任選一種交付\n'+e.crops.map(k=>Meadow.source('crop_'+k)).join('\n')+'':''),opts,'下次再來');
     if(value==null||a?.day||s!==Game.s)return;

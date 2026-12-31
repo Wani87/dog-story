@@ -479,7 +479,7 @@ const DogUI = (() => {
       async function interact(feed, iconHtml) {
         if (busy || !alive || s !== Game.s || !Game.canWrite()) return;
         const d = Dogs.owned(s, sel);
-        if (!d || !(s.inventory[feed.key] > 0)) return;
+        if (!d || !Requests.available(s,feed.key)) return;
         if (!Game.canSpend()) { UI.toast('時間不夠了'); return; }
         const gain = Math.ceil(feed.gain * (d.trait === 'greedy' ? 1.5 : 1)), ignore = !!feed.ignoreCap, msg = `🍖 吃了${feed.label}！`;
         if (!ignore && Dogs.remainingToday(s, sel) <= 0) { UI.toast('今天已經玩得很開心了，明天再來吧'); return; }
@@ -490,6 +490,7 @@ const DogUI = (() => {
         const before = Math.floor(d.trust / 10);
         let g;
         const result = await Life.commit(Life.ticket(), state => {
+          if(!Requests.available(state,feed.key))return;
           const inventory = Life.stock(state.inventory, {[feed.key]: -1});
           if (!inventory || !Game.canSpend()) return;
           const patch = {inventory, dogs: state.dogs.map(x => x === d ? {...x} : x),
@@ -610,12 +611,15 @@ const DogUI = (() => {
         const opts = Dogs.feedOptions(s, sel);
         if (!opts.length) foods.appendChild(el('div', 'sub', '背包裡沒有可以餵的東西（作物、魚、山產）'));
         opts.forEach(o => {
-          const it = el('div', 'care-item');
+          const it = el('div', 'care-item');it.dataset.food=o.key;
           const ico = el('span', 'ci-ico'); const m = /^(.*?)\s(.*)$/.exec(o.label);
           Art.fill(ico, m ? m[1] : o.label);
-          const t = el('span', 'ci-t'); Art.fill(t, `${m ? m[2] : ''} ×${o.n}（+${o.gain}）`);
+          const {held,free}=Requests.stock(s,o.key);
+          const t = el('span', 'ci-t'); Art.fill(t, `${m ? m[2] : ''} ×${free}（+${o.gain}）`);
           it.appendChild(ico); it.appendChild(t);
-          makeDrag(it, ico.innerHTML, { drop: () => interact(o, ico.innerHTML), hint: '把食物拖到小狗身上放開' });
+          if(held)t.appendChild(el('small','reserve-count','委託預留 '+held));
+          if(!free)it.setAttribute('aria-disabled','true');
+          else makeDrag(it, ico.innerHTML, { drop: () => interact(o, ico.innerHTML), hint: '把食物拖到小狗身上放開' });
           foods.appendChild(it);
         });
         right.appendChild(foods);

@@ -464,7 +464,7 @@ const HomeUI = (() => {
       if (!mat) { const L = [...reachable()]; say('還沒有睡墊，在屋裡走走'); yield* walk(L[Math.floor(Math.random() * L.length)].split(',').map(Number)); yield* stay(R(1.5, 3), () => { a.pose = null; }); } else yield* stay(1, () => { a.pose = null; });
     }
   }
-  function rethink(a = S.dog, want = null) { if (!a) return; release(a); a.path = null; a.goal = null; a.rest = null; a.meal = null; a.den = null; a.z = 0; a.pose = null; a.doing = null; a.want = want; cur = a; a.brain = a.real ? LIFE.live(a) : mind(); a.brain.next(); }
+  function rethink(a = S.dog, want = null) { if (!a) return; release(a); a.moving = false; a.path = null; a.goal = null; a.rest = null; a.meal = null; a.den = null; a.z = 0; a.pose = null; a.doing = null; a.want = want; cur = a; a.brain = a.real ? LIFE.live(a) : mind(); a.brain.next(); }
 
   // ---------- 入住的小狗 ----------
   // 預約：同一張睡墊、同一個碗、同一個玩具箱、球，一次只有一隻能用。S.book：家具編號 → 小狗
@@ -510,8 +510,78 @@ const HomeUI = (() => {
     bedFor: a => { const L = usable('sleep', a), own = L.find(i => i.id === a.bed); return own || L.filter(i => !S.dogs.some(d => d.bed === i.id)).sort((p, q) => Math.hypot(p.x + 1 - a.x, p.y + 1 - a.y) - Math.hypot(q.x + 1 - a.x, q.y + 1 - a.y))[0] || null; },      // 自己的優先，不睡別隻的
     buddy: a => { const L = others(a).filter(d => !d.moving && !d.meal && !d.rest && !(S.ball && S.ball.by === d)), P = L.filter(d => S.real.pals(a.id, d.id)); const d=Dogs.owned(Game.s,a.id); P.sort((x,y)=>Pals.rank(d,y.id)-Pals.rank(d,x.id)); return P[0] || L[Math.floor(a.t / 20) % L.length] || null; }, pals: (a, b) => S.real.pals(a.id, b.id), night: () => S.real.night()
   });
+  // 只邀請正在空地休息的小狗，保留原本的家具預約和睡墊指派。
+  function roommates(){
+    const pairs=[];
+    S.dogs.forEach((a,i)=>{
+      for(const b of S.dogs.slice(i+1))if(S.real.pals(a.id,b.id))pairs.push([a,b]);
+    });
+    return pairs;
+  }
+  function freeForDuo(a){
+    return !a.moving&&!a.path?.length&&!a.rest&&!a.meal&&!a.den&&!a.want&&
+      (!a.doing||['sit','look','lie','scratch'].includes(a.doing))&&
+      ![...S.book.values()].includes(a);
+  }
+  function startDuo(a,b,rest){
+    if(S.duo||!freeForDuo(a)||!freeForDuo(b))return false;
+    let dest=cell(a,b,1.3,2.3,true);
+    if(!dest){[a,b]=[b,a];dest=cell(a,b,1.3,2.3,true)}
+    if(!dest)return false;
+    const p=S.duo={a,b,cell:dest,rest,elapsed:0};
+    for(const dog of [a,b]){
+      cur=dog;dog.wait=0;dog.emo=null;
+      dog.brain=LIFE.duet(dog,dog===a?b:a,p,dog===a);
+      dog.brain.next();
+    }
+    S.lastPair=[a.id,b.id];
+    if(S.choosing&&wide()&&S.zoom>1){S.follow=false;centerOn(b.x,b.y);viewBar()}
+    duoLabel();return true;
+  }
+  function stopDuo(){
+    const p=S.duo;if(!p)return;
+    S.duo=null;S.nextDuo=32;
+    for(const a of [p.a,p.b]){
+      a.wait=.7;a.say='休息一下';a.emo=null;a.moving=false;rethink(a);
+    }
+    who();duoLabel();
+  }
+  function duoLabel(){
+    const b=$('home-duo');
+    if(b)b.textContent=S.duo?'結束陪伴':'熟伴時光';
+  }
+  function duoClock(dt){
+    if(!S.real||S.dogs.length<2||S.wait||S.assign||S.choosing)return;
+    if(S.duo){
+      if(S.duo.done||(S.duo.elapsed+=dt)>32)stopDuo();
+      return;
+    }
+    S.nextDuo=(S.nextDuo??2)-dt;
+    if(S.nextDuo>0)return;
+    S.nextDuo=4;
+    const recent=pair=>pair.filter(d=>S.lastPair?.includes(d.id)).length;
+    const pairs=roommates().sort((a,b)=>recent(a)-recent(b));
+    for(const [a,b] of pairs)if(startDuo(a,b,S.real.night()||winter()||Math.random()<.35))break;
+  }
+  async function inviteDuo(){
+    if(!S||S.wait||S.edit||S.choosing)return;
+    if(S.duo){stopDuo();return}
+    const me=S,pairs=roommates();
+    S.choosing=true;S.keys={};
+    try{
+      const options=[];
+      for(const [a,b] of pairs){
+        const label=a.name+'、'+b.name,free=freeForDuo(a)&&freeForDuo(b);
+        if(!free)options.push({label:label+' · 正忙，稍後再約',disabled:true});
+        else for(const rest of [false,true])options.push({label:label+(rest?' · 一起打盹':' · 模仿遊戲'),value:{a,b,rest}});
+      }
+      const v=await UI.choose('熟伴時光｜不花時間或物品',options);
+      if(v&&S===me&&!S.edit&&!startDuo(v.a,v.b,v.rest))UI.toast('附近沒有足夠的空地，稍後再試。');
+    }finally{me.choosing=false}
+  }
   // 依入住名單更新房間裡的小狗：留下的照舊，新來的從門口走進來，搬走的清掉預約
   function sync(first = false) {
+    if(S.duo)stopDuo();
     if (first) ['prop_ball', 'fx_happy', 'fx_curious', 'fx_sniff', 'fx_hungry', 'fx_play', 'fx_friend'].forEach(pic);      // 先解碼，用到時才不會少圖
     const L = S.real.residents(), old = S.dogs; old.filter(d => !L.some(r => r.id === d.id)).forEach(release); S.dogs = [];
     L.forEach((r, i) => {
@@ -575,7 +645,7 @@ const HomeUI = (() => {
   function rotate() { const H = S.held; if (!H || HOME_ITEMS[H.kind].dirs < 2) return; H.dir = 1 - H.dir; clampHeld(); recheck(); }
   function nudge(x, y) { if (!S.held) return; S.held.x += x; S.held.y += y; clampHeld(); recheck(); }
   const copy = () => S.items.map(i => ({ ...i }));
-  function editOn() { S.assign = null; S.dogs.forEach(d => { d.meal = null; d.moving = false; if (S.real && !d.rest) { release(d); d.pose = null; d.path = null; d.goal = null; } }); S.before = copy(); S.wallsWas = wcopy(); S.mode = 'item'; S.line = null; S.hist = []; S.edit = true; S.hero.path = null; S.hero.moving = false; S.keys = {}; panel(); }
+  function editOn() { stopDuo(); S.assign = null; S.dogs.forEach(d => { d.meal = null; d.moving = false; if (S.real && !d.rest) { release(d); d.pose = null; d.path = null; d.goal = null; } }); S.before = copy(); S.wallsWas = wcopy(); S.mode = 'item'; S.line = null; S.hist = []; S.edit = true; S.hero.path = null; S.hero.moving = false; S.keys = {}; panel(); }
   function editOff(keep) {
     if (!keep) { S.items = S.before; if (S.base.free) { S.walls = S.wallsWas; rebuild(); } } S.held = null; S.line = null; S.edit = false; const was = S.before; S.before = null; const resting = settle(); if (S.real) after(was, resting); else if (!resting) rethink(); panel();
   }
@@ -631,7 +701,7 @@ const HomeUI = (() => {
     const btn = (t, fn, c = '', off = false) => { const b = el('button', c, t); b.type = 'button'; b.disabled = off; b.addEventListener('click', fn); return b; }, row = c => box.appendChild(el('div', c));
     if (S.assign) { const d = S.dogs.find(a => a.id === S.assign); row('home-tip good').textContent = `點一張睡墊，給${d ? d.name : '牠'}當床`; row('home-row').append(btn('先不指定', () => { S.assign = null; panel(); })); return; }
     if (S.real && S.real.view) { row('home-tip').textContent = S.real.tip || ''; row('home-row').append(btn('看完了', exit, 'main')); return; }
-    if (S.real && !S.edit) { Yearbook.display(box); const n = HomeGrid.placed(S.items).length; row('home-tip').textContent = S.items.length ? `擺了 ${n}／${S.real.max} 件，倉庫 ${S.items.length - n} 件` : '還沒有家具，先用材料做一件吧'; if (S.dogs.length) { const w = row('home-who' + (S.dogs.length > 4 ? ' two' : '')); w.id = 'home-who'; S.dogs.forEach(a => { const d = w.appendChild(el('div')); d.addEventListener('click', () => { if (!S || !wide() || S.wait) return; S.follow = false; if (S.zoom < 1.8) zoomTo(Math.min(zoomMax(), 2)); centerOn(a.x - 0.4, a.y - 0.4); viewBar(); }); }); who(); } row('home-row').append(btn('布置家具', editOn, S.items.length ? 'main' : '', !!S.wait), btn('製作家具', craft, S.items.length ? '' : 'main', !!S.wait), Object.assign(btn(`小狗入住 ${S.dogs.length}／${S.real.dogs}`, manage, '', !!S.wait), { id: 'home-live' })); return; }
+    if (S.real && !S.edit) { Yearbook.display(box); const n = HomeGrid.placed(S.items).length; row('home-tip').textContent = S.items.length ? `擺了 ${n}／${S.real.max} 件，倉庫 ${S.items.length - n} 件` : '還沒有家具，先用材料做一件吧'; if (S.dogs.length) { const w = row('home-who' + (S.dogs.length > 4 ? ' two' : '')); w.id = 'home-who'; S.dogs.forEach(a => { const d = w.appendChild(el('div')); d.addEventListener('click', () => { if (!S || !wide() || S.wait) return; S.follow = false; if (S.zoom < 1.8) zoomTo(Math.min(zoomMax(), 2)); centerOn(a.x - 0.4, a.y - 0.4); viewBar(); }); }); who(); } row('home-row').append(btn('布置家具', editOn, S.items.length ? 'main' : '', !!S.wait), btn('製作家具', craft, S.items.length ? '' : 'main', !!S.wait), Object.assign(btn(`小狗入住 ${S.dogs.length}／${S.real.dogs}`, manage, '', !!S.wait), { id: 'home-live' })); if(roommates().length){const b=btn('',inviteDuo,'',!!S.wait);b.id='home-duo';box.querySelector('.home-tip').prepend(b);duoLabel()} return; }
     if (!S.edit) {
       const mat = S.items.find(i => i.kind === 'mat'); row('home-tip').textContent = mat.on ? (Mobile.on ? '點地板走動。移動睡墊，小狗會重新找過去' : '點地板或按 WASD 走動。移動睡墊，小狗會重新找過去') : '試試看：打開布置，把小狗睡墊放到窗邊';
       const r = row('home-row'); r.append(btn('布置家具', editOn, 'main'), Object.assign(btn('', () => { setDog((S.size + 1) % 3); rethink(); }), { id: 'home-size' })); $('home-size').textContent = `示範犬：${DOGS3[S.size][0]}型`; return;
@@ -759,7 +829,7 @@ const HomeUI = (() => {
   const BIND = [['pointermove', move], ['pointerup', up], ['pointercancel', up], ['keyup', keyup], ['blur', blur], ['beforeunload', warn]];
   function loop(now) {
     if (!S) return; S.raf = requestAnimationFrame(loop); const dt = Math.min(0.05, Math.max(0, (now - S.last) / 1000)); S.last = now; layout();
-    if (!S.edit) { stepHero(dt); if (!S) return; follow2(dt); S.dogs.forEach(a => { cur = a; a.t += dt; a.moving = false; try { a.brain.next(dt); } catch (e) { console.warn('小狗的動作出錯，重新開始', e); rethink(a); } }); } draw();
+    if (!S.edit&&!S.choosing) { stepHero(dt); if (!S) return; follow2(dt);duoClock(dt); S.dogs.forEach(a => { cur = a; a.t += dt; a.moving = false; try { a.brain.next(dt); } catch (e) { console.warn('小狗的動作出錯，重新開始', e); if(a.doing==='duet')stopDuo();else rethink(a); } }); } draw();
   }
   // 打開房間，離開時 resolve。不傳 real 就是樣品屋，每次進來都是同一套借用家具
   function open(real = null) {
@@ -784,7 +854,7 @@ const HomeUI = (() => {
   async function exit() { if (!S || S.leaving) return; S.leaving = true; await UI.fade(300, 120, 350, shut); }
   // 給 dev_tools/home_eat.js 用
   const sizeName = id => { const v = World.dogShoulder(id); return v < 47 ? '小型' : v < 56 ? '中型' : v < 72 ? '大型' : '超大型'; };
-  const test = { draw, sizeName, look, zoomTo: (z, x, y) => { zoomTo(z); if (x !== undefined) centerOn(x, y); viewBar(); }, run: () => { if (S) { cancelAnimationFrame(S.raf); S.last = performance.now(); S.raf = requestAnimationFrame(loop); } }, eat: it => { cur = S.dog; return eatAt(it); }, dog: id => { cur = S.dog; showDog(id); const b = $('home-size'); if (b) b.textContent = `示範犬：${DOG_BY_ID[id].name}（${sizeName(id)}）`; }, force: (id, k) => { const a = S.dogs.find(d => d.id === id); a.wait = 0; a.play = k === 'toy'; rethink(a, k); }, step: (dt, n = 1) => { while (n--) S.dogs.forEach(a => { cur = a; a.t += dt; a.moving = false; a.brain.next(dt); }); }, lane: a => lane(a, S.items.find(i => i.kind === 'toybox')), bite: it => bowlAt(it, BOWL.bite), mouth: (a = S.dog) => { const m = a.meal.m, H = World.dogActorHeight(a.id) * 1.45 * (((ART_MANIFEST.poseK || {})[a.id] || {}).eat || 1) * S.u, q = pt(a.x, a.y); return [q[0] + (m.mx - 0.5) * H * a.face, q[1] + (m.my - 0.96) * H]; } };
+  const test = { draw, sizeName, look, zoomTo: (z, x, y) => { zoomTo(z); if (x !== undefined) centerOn(x, y); viewBar(); }, run: () => { if (S) { cancelAnimationFrame(S.raf); S.last = performance.now(); S.raf = requestAnimationFrame(loop); } }, eat: it => { cur = S.dog; return eatAt(it); }, dog: id => { cur = S.dog; showDog(id); const b = $('home-size'); if (b) b.textContent = `示範犬：${DOG_BY_ID[id].name}（${sizeName(id)}）`; }, force: (id, k) => { const a = S.dogs.find(d => d.id === id); a.wait = 0; a.play = k === 'toy'; rethink(a, k); }, step: (dt, n = 1) => { while (n--) {duoClock(dt); S.dogs.forEach(a => { cur = a; a.t += dt; a.moving = false; a.brain.next(dt); });} }, lane: a => lane(a, S.items.find(i => i.kind === 'toybox')), bite: it => bowlAt(it, BOWL.bite), mouth: (a = S.dog) => { const m = a.meal.m, H = World.dogActorHeight(a.id) * 1.45 * (((ART_MANIFEST.poseK || {})[a.id] || {}).eat || 1) * S.u, q = pt(a.x, a.y); return [q[0] + (m.mx - 0.5) * H * a.face, q[1] + (m.my - 0.96) * H]; } };
   const thumbOf = kind => { const im = artOf({ kind, dir: 0 }); return im && thumb(im); };
   return { open, load, thumbOf, abort: shut, test, get isOpen() { return !!S; },
     get fireLit() { return !!S && lit() && HomeGrid.placed(S.items).some(it=>it.kind==='fireplace'); }, get peek() { return S; }, screen: (x, y, z) => { const b = S.cv.getBoundingClientRect(), p = pt(x, y, z); return [p[0] + b.left, p[1] + b.top]; }, ART, WALL };

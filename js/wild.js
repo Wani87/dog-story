@@ -79,7 +79,7 @@ const Wild = {
   freshClues(s, npcId) { const k = NPCS[npcId].kind; return DOGS.filter(d => d.legend && !Dogs.owned(s, d.id) && !s.hints[d.id] && (k === 'any' || k === 'season' || d.trigger === k)); },
   trade(s, npcId, id) {
     const key = 'forage_' + id, pool = this.freshClues(s, npcId);
-    if (!pool.length || (s.inventory[key] || 0) < WILD.CLUE_COST) return null;
+    if (!pool.length || (s.req?.list?.length?Requests.available(s,key):s.inventory[key]||0) < WILD.CLUE_COST) return null;
     s.inventory[key] -= WILD.CLUE_COST; if (!s.inventory[key]) delete s.inventory[key];
     const d = pool[Math.floor(Math.random() * pool.length)]; Dogs.addHint(s, d.id); return d;
   }

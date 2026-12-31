@@ -123,7 +123,7 @@ const Home = (() => {
     return saved(await Game.commit(s => { const h = s.home, old = h.plans; s.gold -= r.plan; h.plans = [...(Array.isArray(old) ? old : []), kind]; return () => { s.gold += r.plan; if (old === undefined) delete h.plans; else h.plans = old; }; }));
   }
   // 現在的材料可以做幾件
-  const makeable = (s, kind) => knows(s, kind) ? Math.max(0, Math.min(def(s).store - s.home.items.length, ...Object.entries(HOME_RECIPES[kind].items).map(([k, n]) => Math.floor((s.inventory[k] || 0) / n)))) : 0;
+  const makeable = (s, kind) => knows(s, kind) ? Math.max(0, Math.min(def(s).store - s.home.items.length, ...Object.entries(HOME_RECIPES[kind].items).map(([k, n]) => Math.floor((s.req?.list?.length?Requests.available(s,k):s.inventory[k]||0) / n)))) : 0;
   // 做一件：扣一份材料、倉庫多一件，一起寫入。回傳 '' 成功，否則是原因（材料和家具都維持原狀）
   async function craft(kind) {
     const s = Game.s, d = def(s); if (!d || !HOME_ITEMS[kind] || !knows(s, kind)) return '還沒有這張圖紙'; if (s.home.items.length >= d.store) return `家具已經有 ${d.store} 件，放不下了`; if (!makeable(s, kind)) return '材料不足，沒有扣材料';

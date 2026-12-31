@@ -47,12 +47,15 @@ const HiveUI=(()=>{
       b.dataset.source=i;b.disabled=!Hive.act(s,'choose',i);
     }
     if(ripe||h?.age===1)node(side,'small','',!ripe&&!Hive.count(s,h.source)?'現在換蜜源會捨棄這一晚的進度。':'採收後可改換蜜源。');
+    const sale=Village.sellPrice('honey_jelly','merchant');
     Art.fill(node(side,'strong','hv-product'),LifeUI.iconTag('honey_jelly')+'蜂蜜凍 · 1 小時');
-    node(side,'small','','選一瓶自產蜂蜜，野蜂蜜留在背包。');
+    node(side,'small','','雜貨商每份收購 '+sale+' 金幣。選一瓶自產蜂蜜，野蜂蜜留在背包。');
     for(const [key,item] of Object.entries(Hive.goods)){
       if(key==='honey_jelly'||!s.inventory[key])continue;
       const jelly=button(side,'hv-jelly','用 '+item.name+' × 1　持有 '+s.inventory[key],()=>save(s=>Hive.act(s,'jelly',key),view,'蜂蜜凍已放進背包。'));
       Art.fill(jelly,LifeUI.iconTag(key)+jelly.textContent);
+      const gain=sale-Village.sellPrice(key,'merchant');
+      node(jelly,'small','','加工後多賺 '+gain+' 金幣');
     }
   }
   return {view};

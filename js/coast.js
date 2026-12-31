@@ -28,6 +28,7 @@ const Coast=(()=>{
   function act(s,op,arg){
     const c=s.coast,r=c?.trip;
     if(op==='repair'&&!c&&Life.daylight(s)&&s.gold>=fare){
+      if(s.req?.list?.length&&Object.entries(cost).some(([k,n])=>Requests.available(s,k)<n))return;
       const inventory=Life.stock(s.inventory,{wood_common:-cost.wood_common,ore_common:-cost.ore_common});
       if(inventory)return {patch:{inventory,gold:s.gold-fare,coast:{book:{},trip:null}}};
     }

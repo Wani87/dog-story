@@ -1704,6 +1704,10 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     ranchTap=null;
     ensureArea(name); clearEmotes(); for (const id in dogActors) if (!partyIds.includes(id)) DogLife.end(dogActors[id]);      // 換場：留守小狗的動作與特效都收掉
     const prev = area;
+    if(prev!==name&&Game.s){
+      DogLife.remember(Game.s,name);
+      for(const id of partyIds){const a=dogActors[id];if(a?.company){a.company=null;a.act=null}}
+    }
     if(prev==='ranch'&&name!==prev)document.getElementById('today-card')?.classList.remove('ranch-near');
     batchesDirty = batchesDirty || area !== name;
     area = name; showArea();
@@ -2441,11 +2445,24 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   let stillT = 0, inviteWait=0, lastVisitor=null;
   function offerVisit(a) {
     if(inviteWait>0 || area!=='farm' || heroMoving || nightNow() || !World.canMove?.() || !a.root.visible)return;
-    if(!World.onVisit?.(a.dogId))return;
+    const dog=Dogs.owned(Game.s,a.dogId);
+    if(!dog||!World.onVisit?.(a.dogId))return;
+    const h=DogLife.invitation(Game.s,dog);
+    if(partyIds.includes(a.dogId)){
+      a.company=null;a.act=null;a.idleT=11;
+      const hp=actors.hero.root.position,p=a.root.position,d=p.distanceTo(hp);
+      if(!a.onArrive){
+        a.path=a.target=null;
+        if(d>1.8){
+          const side=p.clone().lerp(hp,1-1.25/d);
+          if(!blocked(side.x,side.z)){a.speed=3;steer(a,side)}
+        }
+      }
+    }
     inviteWait=65;
     lastVisitor=a.dogId;
-    const h=DogLife.habit(Dogs.owned(Game.s,a.dogId));
-    emote(a,h.action==='care'?'fx_hungry':h.action==='pet'?'fx_heart':'fx_play',2.5);
+    faceBy(a,actors.hero.root.position.x-a.root.position.x,actors.hero.root.position.z-a.root.position.z);
+    emote(a,h.action==='care'?'fx_hungry':(h.action==='pet'||h.action==='quiet')?'fx_heart':'fx_play',2.5);
     if(h.action==='tug'||h.action==='toss')a.bounce=.8;
   }
   function idleVisit(){
@@ -2639,6 +2656,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     list.forEach((a, i) => {
       a.area = area; a.isDog = true;
       if (a.tag) a.tag.visible = false;
+      if(a.company&&(heroMoving||(a.target&&a.company.kind!=='quiet')||area!=='farm'||nightNow()||(i===0&&scouting))){
+        a.company=null;a.act=null;
+      }
       if (i === 0 && (scouting || partyIds.length && huntLeader(a, dt))) { updateActor(a, dt); return; }
       const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z, d = Math.hypot(dx, dz);
       const ring = 1.0 + 0.3 * i;
@@ -2677,10 +2697,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           const side=ranchDogSpot(hp,i*1.26+2.4,ring,true);
           if(side){a.target=side;a.speed=4;a.idleT=2;}
         }
+        if(a.company&&!a.target&&DogLife.company(a,dt,hp)){updateActor(a,dt);return}
         a.idleT -= dt;
         if (a.idleT <= 0 && !a.target) {
           const r = Math.random();
-          if (r < 0.35) { a.idleT = 2 + Math.random() * 3; }
+          if(area==='farm'&&a.dogId&&!nightNow()&&r<.55&&!scouting&&!sniffing.tier){
+            DogLife.settle(a,list);
+          }else if (r < 0.35) { a.idleT = 2 + Math.random() * 3; }
           else if (r < 0.72) { a.target = freeSpot(hp.x, hp.z, 1.0, 2.8, a); a.speed = 1.9; a.idleT = 3 + Math.random() * 3; }
           else if (r < 0.9) { a.target = freeSpot(a.root.position.x, a.root.position.z, 0.4, 0.8, a); a.speed = 1.1; a.idleT = 2 + Math.random() * 2; }
           else { a.bounce = 1.2; a.idleT = 2.5; pop('🎾', a.root.position.x, a.root.position.z, 1.4, 0.5); }
@@ -3117,7 +3140,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const tn = performance.now() / 1000, idle = [0, 1, 0, 2];
       let i = 0;
       for (const id in npcActors) {
-        const a = npcActors[id],life=Meadow.villageLife(Game.s,id);
+        const a = npcActors[id];
+        if(!(a._lifeT>tn)){a._life=Meadow.villageLife(Game.s,id);a._lifeT=tn+0.4}   // 活動狀態變化很慢，0.4 秒更新一次就夠，不用每幀重算
+        const life=a._life;
         if(life&&!a.displayItem){
           const map=new THREE.TextureLoader().load(Art.icon(life.icon));
           const sp=a.displayItem=new THREE.Sprite(new THREE.SpriteMaterial({map,transparent:true,alphaTest:.05}));

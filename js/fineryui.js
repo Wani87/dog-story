@@ -353,17 +353,46 @@ const FineryUI=(()=>{
         const row=node(left,'div','fw-row');
         badge(row,key);
         const text=node(row,'div');node(text,'strong','',r.name+' × '+(s.inventory[key]||0));
-        for(const [item,n] of Object.entries(r.cost)){
-          const it=Village.itemInfo(item),line=node(text,'small','',it.name+' '+(s.inventory[item]||0)+' / '+n);
+        const wool=key==='wear_bow'&&s.inventory.ranch_sheep_plus>0;
+        const stock=wool?{ranch_sheep:0,ranch_sheep_plus:0}:r.cost;
+        for(const [item,n] of Object.entries(stock)){
+          const it=Village.itemInfo(item),line=node(text,'small','',it.name+' '+(s.inventory[item]||0)+(wool?' 份':' / '+n));
           Art.fill(line,'[['+it.code+'|]] '+line.textContent);
         }
-        const b=button(row,'fw-make','製作',()=>save(s=>Finery.act(s,'craft',key),show,r.name+' 已收進背包。'));
-        b.dataset.item=key;b.disabled=!Finery.act(s,'craft',key);
+        let plus=0;
+        const b=button(row,'fw-make','製作',()=>{
+          const count=plus;
+          save(s=>Finery.act(s,'craft',key,null,count),show,r.name+' 已收進背包。');
+        });
+        b.dataset.item=key;
+        if(wool){
+          const choose=node(row,'select','fw-wool');
+          choose.setAttribute('aria-label','羊毛蝴蝶結用料');
+          for(const [i,label] of ['一般羊毛 × 2','一般羊毛 × 1 ＋ 優質羊毛 × 1','優質羊毛 × 2'].entries()){
+            const opt=node(choose,'option','',label);opt.value=i;
+            opt.disabled=Object.entries(Finery.cost(key,i)).some(([k,n])=>!(s.inventory[k]>=n));
+          }
+          // 普通羊毛用完後不自動改扣優質品，連點製作也要先選用料。
+          if(choose.options[0].disabled){
+            const enough=[...choose.options].some(o=>!o.disabled);
+            const hint=new Option(enough?'選擇要用的羊毛':'還需要湊齊 2 份羊毛','',true,true);
+            hint.disabled=true;choose.prepend(hint);choose.value='';choose.disabled=!enough;
+          }
+          const note=node(row,'small','fw-cost');
+          note.setAttribute('role','status');
+          choose.onchange=()=>{
+            plus=Number(choose.value);b.disabled=!Finery.act(s,'craft',key,null,plus);
+            const price=k=>Village.sellPrice(k,'merchant');
+            const value=Object.entries(Finery.cost(key,plus)).reduce((sum,[key,n])=>sum+price(key)*n,0);
+            note.textContent=plus?'直接賣羊毛 '+value+' 金幣，蝴蝶結可賣 '+price(key)+' 金幣。':'';
+          };
+        }
+        b.disabled=!Finery.act(s,'craft',key,null,plus);
       }
       if(!current){node(side,'p','','認識小狗後，就可以替牠戴上飾品。');return}
       const select=node(side,'select','fw-dogs');select.setAttribute('aria-label','選擇夥伴');
       for(const d of s.dogs){const o=node(select,'option','',DOG_BY_ID[d.id].name);o.value=d.id}
-      select.value=current;select.onchange=()=>go(view(select.value));
+      select.value=current;DogSearch.attach(select,s);select.onchange=()=>go(view(select.value));
       const worn=s.dogWear?.[current],portrait=node(side,'div','fw-preview');
       portrait.append(DogUI.thumb(current,116,0,!!s.dogs.find(d=>d.id===current)?.shiny));
       node(portrait,'div','',worn?Finery.goods[worn].name:current===Pilot.id?'領航鈴章（預設）':'尚未佩戴');

@@ -102,11 +102,13 @@ const Village = {
     if (key === 'treat') return { name: '高級狗零食（可突破每日信賴度上限）', code: 'treat', emoji: '🦴' };
     return { name: key, code: key, emoji: '📦' };
   },
-  sell(s, key, n) {
-    n = Math.min(n, s.inventory[key] || 0);
-    if (n <= 0) return 0;
+  sell(s, key, n, npcId) {
+    const price=this.sellPrice(key,npcId);
+    if(!Number.isSafeInteger(n)||n<=0||price<=0)return 0;
+    n = Math.min(n, s.req?.list?.length?Requests.available(s,key):s.inventory[key]||0);
+    if (!n || !Number.isSafeInteger(s.gold+n*price)) return 0;
     s.inventory[key] -= n; if (!s.inventory[key]) delete s.inventory[key];
-    const g = n * this.sellPrice(key);
+    const g = n * price;
     s.gold += g;
     return g;
   },
@@ -118,11 +120,13 @@ const Village = {
     return true;
   },
   afford(s, cost) {
-    return s.gold >= (cost.gold || 0) && Object.keys(cost.items || {}).every(k => (s.inventory[k] || 0) >= cost.items[k]);
+    return s.gold >= (cost.gold || 0) && Object.keys(cost.items || {}).every(k => (s.req?.list?.length?Requests.available(s,k):s.inventory[k]||0) >= cost.items[k]);
   },
   pay(s, cost) {
+    if(!this.afford(s,cost))return false;
     s.gold -= cost.gold || 0;
     for (const k in cost.items || {}) { s.inventory[k] -= cost.items[k]; if (!s.inventory[k]) delete s.inventory[k]; }
+    return true;
   },
   costText(cost) {
     const o = [];

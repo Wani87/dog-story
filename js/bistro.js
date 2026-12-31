@@ -1,4 +1,4 @@
-// 配方代號只由兩種一般食材決定，倒序不會變成另一道菜。
+// 食材等級及選取順序不改變配方代號。
 const Bistro=(()=>{
   const guests=[
     {name:'農婦奶奶',want:'蔬果',types:['crop_','coast_mango','coast_pineapple'],line:'這香氣，像清早剛採下的那一籃。'},
@@ -8,11 +8,18 @@ const Bistro=(()=>{
   const guest=s=>guests[((s.year-1)*CONFIG.MONTHS_PER_YEAR*CONFIG.DAYS_PER_MONTH+(s.month-1)*CONFIG.DAYS_PER_MONTH+s.day-1)%guests.length];
   const likes=(g,r)=>Object.keys(r.items).some(k=>g.types.some(t=>k.startsWith(t)));
   const available=s=>Kitchen.recipes.slice(0,3).some(r=>s.kitchen?.book[r.id]?.count);
+  function baseKey(k){
+    if(typeof k!=='string'||!k.endsWith('_plus'))return k;
+    const base=k.slice(0,-5);
+    return Kitchen.premiumKey?.(base)===k?base:k;
+  }
   function edible(k){
+    k=baseKey(k);
     return typeof k==='string'&&(/^(crop_|fish_)/.test(k)||['ranch_hen','ranch_duck','ranch_cow','apiary_0','apiary_1',
       'apiary_2','apiary_3','coast_clam','coast_kelp','coast_mango','coast_pineapple'].includes(k))&&Village.sellPrice(k,'merchant')>0;
   }
   function combine(a,b){
+    a=baseKey(a);b=baseKey(b);
     if(a===b||!edible(a)||!edible(b))return;
     const old=Kitchen.recipes.find(r=>r.items[a]===1&&r.items[b]===1);
     if(old)return old;
@@ -42,5 +49,5 @@ const Bistro=(()=>{
        v.reduce((a,b)=>a+b,0)>Object.values(k.book).reduce((a,b)=>a+b.count,0))
       throw Error('熟客紀錄有誤');
   }
-  return {guests,guest,likes,available,edible,combine,resolve,record,restore};
+  return {guests,guest,likes,available,baseKey,edible,combine,resolve,record,restore};
 })();

@@ -657,7 +657,7 @@
       performance.now()<expires && World.canMove() && World.dogActors[id]===a && a.root.visible &&
       a.root.position.distanceTo(World.actors.hero.root.position)<5.5;
     if(!valid())return false;
-    const h=DogLife.habit(d);
+    const h=DogLife.invitation(s,d);
     const cost=h.action==='toss' && Dogs.tossCost(s,id);
     if((cost || h.action==='care') && !Game.canSpend())return false;
     const box=document.createElement('aside'), reply=document.createElement('button'), close=document.createElement('button');
@@ -667,7 +667,7 @@
     name.textContent=DOG_BY_ID[id].name+' · '+h.name;
     label.append(name,document.createTextNode(h.line));
     const hint=document.createElement('strong');
-    hint.textContent=({toss:'丟球',tug:'拔河',pet:'摸摸',care:'去陪牠'})[h.action]+(cost?'\n−1 小時':h.action==='care'?' ›':'\n免費');
+    hint.textContent=({toss:'丟球',tug:'拔河',pet:'摸摸',care:'去陪牠',quiet:'陪牠坐坐'})[h.action]+(cost?'\n−1 小時':h.action==='care'?' ›':'\n免費');
     reply.append(label,hint);
     close.textContent='×';close.setAttribute('aria-label','稍後再說');
     box.append(reply,close);document.body.append(box);
@@ -677,7 +677,11 @@
     reply.onclick=()=>{
       if(!box.isConnected || !valid()){dismiss();return;}
       dismiss();
-      if(h.action==='pet')petDog(id);
+      if(h.action==='quiet'){
+        if(!s.party.includes(id)||DogLife.invitation(s,d).action!=='quiet')return;
+        DogLife.quiet(s,d,a);
+        UI.toast(DOG_BY_ID[id].name+' 靠在你身邊，慢慢閉上眼睛。');
+      }else if(h.action==='pet')petDog(id);
       else if(h.action==='care')doAction('dogcare',id);
       else if(h.action==='toss')tossDog(id);
       else tugDog(id);
@@ -1141,7 +1145,7 @@
       b.onclick=()=>ranchTravel(RanchMap.stops.find(q=>q.id===b.dataset.ranch));
     });
     watchUpdates();
-    setInterval(()=>{updatePrompt();const blocked=Busy.is()||modalOpen();Meadow.scene(blocked);DogBoardView.scene(blocked)},120);
+    setInterval(()=>{if(document.hidden)return;updatePrompt();const blocked=Busy.is()||modalOpen();Meadow.scene(blocked);DogBoardView.scene(blocked)},120);
     window.addEventListener('keydown', onInteractKey);
     document.getElementById('btn-stage').addEventListener('click', () => stageAction());
     document.getElementById('btn-kitchen').addEventListener('click', openKitchen);

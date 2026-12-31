@@ -132,7 +132,9 @@ const RanchUI = (() => {
       add(body,'small','親密度達 50 會產出優質畜產品。沒照顧只會暫停成長，收成籃會替你留著每份產物。');
     }
     function store(r){
-      add(body,'p','金幣 '+s.gold.toLocaleString()+'　牧草 '+r.feed+' 份　玉米 '+(s.inventory.crop_corn||0)+' 個');
+      add(body,'p','金幣 '+s.gold.toLocaleString()+'　牧草 '+r.feed+' 份　可用玉米 '+Requests.available(s,'crop_corn')+' 個');
+      const reserved=Requests.stock(s,'crop_corn').held;
+      if(reserved)add(body,'small','玉米已有 '+reserved+' 個預留給委託。');
       const supply=add(body,'div','',null,'rn-actions');
       btn(supply,'stock','60 金幣換 12 份',()=>run('stock','','添了 12 份牧草。')).disabled=!!Ranch.check(s,'stock');
       btn(supply,'mill','1 玉米換 5 份',()=>run('mill','','磨好了 5 份飼糧，已放進牧草庫。')).disabled=!!Ranch.check(s,'mill');
@@ -147,7 +149,7 @@ const RanchUI = (() => {
       }
       const lv=Ranch.levels[r.level+1];if(!lv)return;
       add(body,'h3','擴建到 '+lv.cap+' 隻');
-      const cost=[lv.cost+' 金幣',...Object.entries(lv.items).map(([k,v])=>MATERIALS[k].name+' '+(s.inventory[k]||0)+'/'+v)].join('、');
+      const cost=[lv.cost+' 金幣',...Object.entries(lv.items).map(([k,v])=>MATERIALS[k].name+' 可用 '+Requests.available(s,k)+'/'+v)].join('、');
       add(body,'p',cost);
       const reason=Ranch.check(s,'expand');
       btn(body,'expand',reason||'擴建畜舍',()=>confirm('擴建畜舍',cost+'，確定施工？','expand','','擴建完成！畜舍能住 '+lv.cap+' 隻了。'),'rn-wide').disabled=!!reason;
@@ -168,7 +170,7 @@ const RanchUI = (() => {
         const sel=add(label,'select');sel.setAttribute('aria-label',title);
         if(role==='helper')sel.add(new Option('單獨放牧',''));
         for(const dog of s.dogs)if(role==='lead'||dog.id!==chosen.lead)sel.add(new Option(name(dog.id),dog.id));
-        sel.value=id;
+        sel.value=id;DogSearch.attach(sel,s);
         sel.onchange=()=>run(role,sel.value,'已調整放牧夥伴。');
         if(id)add(label,'small','放牧 '+(r.training[id]||0)+' 次 · 信賴 '+Dogs.owned(s,id).trust);
       }

@@ -71,10 +71,11 @@ const Ranch = (() => {
       const lv=levels[r.level+1];
       if(!lv)return '已擴建到最大';
       if(s.gold<lv.cost)return '金幣不足';
-      return Object.entries(lv.items).some(([k,n])=>!(s.inventory[k]>=n))?'材料不足':'';
+      if(Object.entries(lv.items).some(([k,n])=>!(s.inventory[k]>=n)))return '材料不足';
+      return s.req?.list?.length&&Object.entries(lv.items).some(([k,n])=>Requests.available(s,k)<n)?'材料已為委託預留':'';
     }
     if(op==='stock')return s.gold<60?'金幣不足':r.feed>988?'存糧已滿':'';
-    if(op==='mill')return !(s.inventory.crop_corn>=1)?'沒有玉米':r.feed>995?'存糧已滿':'';
+    if(op==='mill')return !(s.inventory.crop_corn>=1)?'沒有玉米':s.req?.list?.length&&!Requests.available(s,'crop_corn')?'玉米已為委託預留':r.feed>995?'存糧已滿':'';
     if(op==='lead'||op==='helper'){
       if(op==='helper'&&!arg)return '';
       if(!s.dogs.some(d=>d.id===arg))return '請選擇已認識的小狗。';

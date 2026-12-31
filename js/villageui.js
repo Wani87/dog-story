@@ -38,7 +38,10 @@ const VillageUI = (() => {
       if (told) box.appendChild(el('div', 'v-clue', '📖 新線索已記錄到「🐾 圖鑑」！'));
       const have = Object.keys(FORAGE).filter(k => s.inventory['forage_' + k]);
       if (!have.length) box.appendChild(el('div', 'sub', '背包裡沒有山產。白天到山林和莊園的空地找找看。'));
-      const v = await ask(box, [...have.map(k => ({ label: `[[forage_${k}|${FORAGE[k].emoji}]] ${FORAGE[k].name} ×${WILD.CLUE_COST}（持有 ${s.inventory['forage_' + k]}）`, value: k, disabled: !fresh || s.inventory['forage_' + k] < WILD.CLUE_COST })), { label: '返回', value: 'back', cls: 'cancel' }]);
+      const v = await ask(box, [...have.map(k=>{
+        const {held,free}=Requests.stock(s,'forage_'+k);
+        return {label:'[[forage_'+k+'|'+FORAGE[k].emoji+']] '+FORAGE[k].name+' ×'+WILD.CLUE_COST+'（可用 '+free+(held?'，委託預留 '+held:'')+'）',value:k,disabled:!fresh||free<WILD.CLUE_COST};
+      }), { label: '返回', value: 'back', cls: 'cancel' }]);
       if (v === 'back') return;
       told = Wild.trade(s, id, v); if (told) { refreshHud(); Sound.play('sparkle'); }
     }
@@ -133,13 +136,46 @@ const VillageUI = (() => {
       box.appendChild(el('h4', '', '出售'));
       const sell = el('div', 'v-list');
       const sk = Village.sellables(s, npcId);
+      if(sk.some(k=>Requests.stock(s,k).held))box.append(el('p','reserve-help','已保留委託材料。想賣出預留的份數，可在「委託」解除預留。'));
       if (!sk.length) sell.appendChild(el('div', 'sub', '沒有可以出售的東西（作物、魚、畜產品）'));
       sk.forEach(k => {
         const have = s.inventory[k], price = Village.sellPrice(k, npcId);
         const item=Village.itemInfo(k), name=I(item.code,item.emoji)+' '+item.name;
         const row = el('div', 'v-item'); row.appendChild(elH('span', '', `${name} × ${have}　<span class="v-sale-price">🪙${price}</span>`));
-        const b1 = el('button', '', '賣 1'); b1.onclick = () => { Village.sell(s, k, 1); trade(before); box.dispatchEvent(new Event('redo')); };
-        const b2 = el('button', '', `全賣 +${have * price}`); b2.onclick = () => { Village.sell(s, k, have); trade(before); box.dispatchEvent(new Event('redo')); };
+        const {held,free}=Requests.stock(s,k);
+        row.dataset.sell=k;
+        if(held){
+          row.classList.add('v-held');
+          row.firstChild.append(el('small','reserve-count','委託預留 '+held+' · 可賣 '+free));
+        }
+        const sale=async n=>{
+          if(!box.isConnected||box.inert||Game.s!==s||!n)return;
+          box.inert=true;
+          const result=await Game.commit(state=>{
+            if(state!==s||!box.isConnected||Requests.available(s,k)<n||Village.sellPrice(k,npcId)!==price)return;
+            const {gold,inventory,journal}=s;
+            const undo=()=>{s.gold=gold;s.inventory=inventory;if(journal)s.journal=journal;else delete s.journal};
+            s.inventory={...inventory};
+            try{
+              const amount=Village.sell(s,k,n,npcId);
+              if(amount!==n*price){undo();return}
+              if(journal)s.journal={...journal};
+              Game.record('sales',amount);
+              return undo;
+            }catch(e){undo();throw e}
+          });
+          box.inert=false;
+          if(!box.isConnected||s!==Game.s)return;
+          change=result==='ok'?n*price:0;
+          if(change){Sound.play('coin');Game.emit('res')}
+          else UI.toast('未能完成出售，物品與金幣已保留。');
+          box.dispatchEvent(new Event('redo'));
+        };
+        const b1=el('button','','賣 1');b1.onclick=()=>sale(1);
+        const b2=el('button','',held?(free?'只賣多餘 '+free+' 份 ＋'+free*price+' 金幣':'已全數預留'):'全賣 +'+have*price);
+        b2.onclick=()=>sale(free);
+        b1.disabled=b2.disabled=!free;
+
         row.appendChild(b1); row.appendChild(b2); sell.appendChild(row);
       });
       box.appendChild(sell);
@@ -157,8 +193,9 @@ const VillageUI = (() => {
       const s = Game.s;
       const box = el('div', 'v-box wide');
       box.appendChild(el('h2', '', `🔨 鐵匠　🪙 ${s.gold}`));
-      const mats = Object.keys(MATERIALS).map(k => `${I(k, MATERIALS[k].icon)}${s.inventory[k] || 0}`).join(' ');
-      box.appendChild(elH('div', 'sub', '材料：' + mats));
+      const mats = Object.keys(MATERIALS).map(k => I(k,MATERIALS[k].icon)+Requests.available(s,k)).join(' ');
+      box.appendChild(elH('div', 'sub', '可用材料　' + mats));
+      if(Object.keys(MATERIALS).some(k=>Requests.stock(s,k).held))box.append(el('small','reserve-count','不含委託預留，可在「委託」調整。'));
       const tabs = el('div', 'v-row');
       [['tools', '⚒️ 工具鍛造'], ['field', '🧑‍🌾 農田擴建'], ['deco', '🏡 莊園裝飾']].forEach(([k, t]) => {
         const b = el('button', tab === k ? 'on' : '', t); b.onclick = () => { tab = k; box.dispatchEvent(new Event('redo')); }; tabs.appendChild(b);
@@ -179,7 +216,7 @@ const VillageUI = (() => {
             row.appendChild(el('span', 'sub', `升級 Lv.${lv + 1} ${T.names[lv]}：${T.desc(lv + 1)}`));
             const b = el('button', '', `升級　${Village.costText(c)}`);
             b.disabled = !Village.canUpgrade(s, id);if(b.disabled){
- const cost=c,need=Object.entries(cost.items||{}).filter(([k,n])=>n>(s.inventory[k]||0)).map(([k,n])=>(MATERIALS[k]?.name||k)+' 缺 '+(n-(s.inventory[k]||0))+' · '+Meadow.source(k));
+ const cost=c,need=Object.entries(cost.items||{}).filter(([k,n])=>n>Requests.available(s,k)).map(([k,n])=>(MATERIALS[k]?.name||k)+' 缺 '+(n-Requests.available(s,k))+' · '+Meadow.source(k));
  if(cost.gold>s.gold)need.unshift('金幣缺 '+(cost.gold-s.gold));row.append(el('small','v-note',need.join('／')||'尚未達成建造條件'));
 }
             b.onclick = () => { Village.upgrade(s, id); refreshHud(); box.dispatchEvent(new Event('redo')); UI.toast(`${T.names[s.tools[id] - 1]}（Lv.${s.tools[id]}）完成！`); Sound.play('anvil'); };
@@ -196,7 +233,7 @@ const VillageUI = (() => {
           const b = el('button', '', `擴建　${Village.costText(c)}`); b.disabled = !Village.afford(s, c);
           b.onclick = () => { if (!Village.expandField(s)) return; refreshHud(); World.syncFarm(s.farm); box.dispatchEvent(new Event('redo')); UI.toast(`農田擴建到 ${s.farm.length} 塊了，回莊園看看！`, 3000); Sound.play('anvil'); };
           row.appendChild(b);
-          const miss = Object.keys(c.items).filter(k => (s.inventory[k] || 0) < c.items[k]).map(k => `[[${k}|${MATERIALS[k].icon}]]${MATERIALS[k].name} 還差 ${c.items[k] - (s.inventory[k] || 0)} · ${Meadow.source(k)}`);
+          const miss = Object.keys(c.items).filter(k => Requests.available(s,k) < c.items[k]).map(k => `[[${k}|${MATERIALS[k].icon}]]${MATERIALS[k].name} 還差 ${c.items[k] - Requests.available(s,k)} · ${Meadow.source(k)}`);
           if (s.gold < (c.gold || 0)) miss.unshift(`🪙金幣 還差 ${c.gold - s.gold}`);
           if (miss.length) row.appendChild(el('span', 'sub', miss.join('　')));
         } else row.appendChild(el('span', 'sub', '農田已經擴建到最大了'));
@@ -208,7 +245,7 @@ const VillageUI = (() => {
           row.appendChild(el('span', 'sub', D.desc));
           if (!s.deco[id]) {
             const b = el('button', '', `建造　${Village.costText(D.cost)}`); b.disabled = !Village.canBuild(s, id);if(b.disabled){
- const cost=D.cost,need=Object.entries(cost.items||{}).filter(([k,n])=>n>(s.inventory[k]||0)).map(([k,n])=>(MATERIALS[k]?.name||k)+' 缺 '+(n-(s.inventory[k]||0))+' · '+Meadow.source(k));
+ const cost=D.cost,need=Object.entries(cost.items||{}).filter(([k,n])=>n>Requests.available(s,k)).map(([k,n])=>(MATERIALS[k]?.name||k)+' 缺 '+(n-Requests.available(s,k))+' · '+Meadow.source(k));
  if(cost.gold>s.gold)need.unshift('金幣缺 '+(cost.gold-s.gold));row.append(el('small','v-note',need.join('／')||'尚未達成建造條件'));
 }
             b.onclick = () => { Village.build(s, id); refreshHud(); World.syncDeco(s.deco); box.dispatchEvent(new Event('redo')); UI.toast(`${D.name} 建好了，回莊園看看！`); Sound.play('anvil'); };
@@ -244,7 +281,7 @@ const VillageUI = (() => {
 
   // ---------- 村民委託 ----------
   // 「功能」裡的清單：內容、進度、回禮、剩幾天；小狗尋寶也列在這裡
-  function requests() {
+  function requests(focusNpc) {
     const s = Game.s, R = Requests.ensure(s), box = el('div', 'v-box wide req'), head = el('div', 'bag-top');
     head.appendChild(el('h2', '', '📜 村民委託')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉委託'); x.onclick = close; head.appendChild(x); box.appendChild(head);
     if (!R.list.length) box.appendChild(el('div', 'sub', '現在沒有委託。村民有事會在早上告訴你。'));
@@ -253,10 +290,26 @@ const VillageUI = (() => {
       const tip=q.hint.includes('當季')?Object.keys(CROPS).filter(k=>CROPS[k].season===Wild.season(s)).map(k=>Meadow.source('crop_'+k)).join('／'):q.hint.includes('值日')?'從夥伴安排值日，留下一塊需要照顧的田再過夜。':q.hint.includes('比賽')?'每月十五日晚到村莊舞台。':q.hint.includes('巡山')?'安排隨行後，白天前往森林步道。':'到夥伴中心查看信賴與隨行隊伍。';
       a.append(el('summary','','達成方式'),el('div','',tip));t.append(a);
     }row.append(t, el('span', 'req-left', '不限時間')); box.appendChild(row); });
+    if(R.list.some(q=>q.key))box.append(el('p','reserve-help','材料會優先留給先到期的委託，交件或到期後自動解除。可隨時調整，不花時間。'));
     R.list.forEach(q => {
       const ok = Requests.ready(s, q), row = el('div', 'req-card' + (ok ? ' can' : '')), t = el('div', 'req-t'); row.appendChild(portrait(q.npc));
       t.append(el('b', '', NPCS[q.npc].name), el('div', '', Requests.ask(q)), el('div', 'req-need', (ok ? '✔ ' : '') + Requests.need(s, q)), el('div', 'req-gift', '回禮：' + Requests.reward(q)));
       if(q.key){
+        const {free,held}=Requests.stock(s,q.key),reserved=q.released!==true;
+        const note=el('small','reserve-count','共預留 '+held+' · 可用 '+free);
+        const toggle=el('button','req-reserve',reserved?'解除預留':'預留材料');
+        toggle.type='button';toggle.dataset.npc=q.npc;
+        toggle.setAttribute('aria-label',NPCS[q.npc].name+' · '+toggle.textContent);
+        toggle.onclick=async()=>{
+          if(box.inert||!box.isConnected||Game.s!==s)return;
+          box.inert=true;
+          const status=await Game.commit(state=>state===s&&Requests.setReserved(state,q,!reserved));
+          box.inert=false;
+          if(!box.isConnected||s!==Game.s||$('panel').classList.contains('hidden'))return;
+          if(status!=='ok'){UI.toast('未能儲存，已保留原來的預留設定。');return}
+          requests(q.npc);
+        };
+        t.append(note,toggle);
         const detail=el('details','source-guide');detail.open=!ok;
         detail.append(el('summary','','材料來源'),el('div','',Meadow.source(q.key)));t.append(detail);
       }else if(!ok)t.append(el('div','v-note','到夥伴選單安排符合條件的小狗隨行。'));
@@ -266,7 +319,12 @@ const VillageUI = (() => {
     const h = s.hunt && s.hunt.spot, n = s.hunt ? s.hunt.next - Requests.day(s) : 0;
     box.appendChild(el('h4', '', '🐾 小狗尋寶'));
     box.appendChild(el('div', 'sub', !s.party.length ? '有小狗之後，牠會帶你找寶物。' : h ? `${DOG_BY_ID[s.party[0]].name}聞到${h.a === 'forest' ? '山林' : '莊園'}裡有寶物。帶牠走走看：歪頭、低頭聞、叫出聲，越激動就越近。不急，找到之前都會在。` : n > 0 ? `再過 ${n} 天，牠會聞到新的寶物。` : '明天早上，牠會聞到新的寶物。'));
+    const pos=$('panel-box').scrollTop;
     open(box);
+    if(typeof focusNpc==='string'){
+      $('panel-box').scrollTop=pos;
+      box.querySelector('.req-reserve[data-npc="'+focusNpc+'"]')?.focus({preventScroll:true});
+    }
   }
   // 村民短篇：聽完一段，拿一次謝禮
   async function story(id) {

@@ -31,7 +31,10 @@ const CoastUI=(()=>{
     if(!c){
       node(side,'h3','','修復碼頭老船');
       node(side,'p','','白天巡山可取得木材與礦石。只要修復一次。');
-      for(const [key,n] of Object.entries(C.cost))node(side,'span','',MATERIALS[key].name+'　'+(s.inventory[key]||0)+' / '+n);
+      for(const [key,n] of Object.entries(C.cost)){
+        const {held,free}=Requests.stock(s,key);
+        node(side,'span','',MATERIALS[key].name+'　可用 '+free+' / '+n+(held?' · 委託預留 '+held:''));
+      }
       node(side,'span','','金幣　'+s.gold+' / '+C.fare);
       button(side,'life-primary cs-repair','用以上材料和金幣修船',()=>save(s=>C.act(s,'repair'),dock,'老船已經可以出航了！')).disabled=!C.act(s,'repair');
       return;

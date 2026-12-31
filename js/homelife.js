@@ -94,7 +94,44 @@ const HomeLife = (() => {
         const r = yield* ACTS[k].run(a); H.release(a); a.did[k] = a.t; a.doing = null; miss = r === false ? miss + 1 : 0; yield* stay(r === false ? 0.3 : R(0.6, 2) * a.pace, sit);
       }
     }
-    return { live, ACTS };
+    // 兩隻各用自己的動作時鐘，走到定位後才一起開始。
+    function* duet(a,b,p,lead){
+      a.doing='duet';
+      H.facePoint(a,b.x,b.y);
+      if(lead){
+        say('去找'+b.name);
+        if(!(yield* walk(p.cell))){p.done=true;return}
+        a.goal=null;
+        p.ready=true;
+      }else{
+        say('等'+b.name+'過來');
+        while(!p.ready&&!p.done){
+          H.facePoint(a,b.x,b.y);pose('look',1);yield;
+        }
+      }
+      if(p.done)return;
+      H.facePoint(a,b.x,b.y);
+      say('和'+b.name+'碰鼻子');
+      emo('fx_friend',1.8);
+      yield* stay(2,t=>pose('hello',swap(t,2)));
+      if(p.rest){
+        say('和'+b.name+'一起打盹');
+        yield* lieDown(a,2);
+        yield* asleep(a,6);
+        yield* stretch();
+      }else{
+        say(lead?'邀'+b.name+'一起伸懶腰':'跟著'+b.name+'伸懶腰');
+        for(let i=0;i<2;i++){
+          if(lead===(i===0))yield* stretch();
+          else yield* stay(1.7,t=>pose('look',swap(t,1.4)));
+        }
+        emo('fx_happy',1.6);
+        say('和'+b.name+'一起趴著休息');
+        yield* lieDown(a,4);
+      }
+      p.done=true;
+    }
+    return { live, ACTS, duet };
   }
   // 每隻狗固定的小習慣：同一隻每次都一樣，不同隻節奏不同
   function habits(id) { let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; const r = () => { h = (h * 1103515245 + 12345) >>> 0; return (h >>> 8) % 1000 / 1000; }; const taste = {}; ['wander', 'look', 'sit', 'sniff', 'lie', 'nap', 'scratch', 'hero'].forEach(k => { taste[k] = 0.65 + r() * 0.8; }); return { pace: 0.85 + r() * 0.35, taste }; }

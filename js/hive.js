@@ -9,7 +9,8 @@ const Hive=(()=>{
     name:(premium?'優質':'')+names[i],code:'garden_'+key(i,premium),emoji:'🍯',premium,price:(premium?64:40)+(i>=2?23:0),
     from:'蜂箱 · '+bees[i]+'採集'+flowers[i]+'兩晚。',use:'做蜂蜜凍、擺攤或交給雜貨商。'
   };
-  goods.honey_jelly={name:'蜂蜜凍',code:'garden_honey_jelly',emoji:'🍮',price:80,from:'在蜂箱旁用一瓶自產蜂蜜做成。',use:'可擺攤或交給雜貨商。'};
+  // 同一款成品沿用原背包代號，收購價高於最貴的優質花蜜（87）。
+  goods.honey_jelly={name:'蜂蜜凍',code:'garden_honey_jelly',emoji:'🍮',price:100,from:'在蜂箱旁用一瓶自產蜂蜜做成。',use:'可擺攤或交給雜貨商。'};
   const count=(s,i)=>s.garden?.beds.filter(b=>b?.ready&&(i<2?Math.floor(b.id/3)===i:b.id===(i===2?2:5))).length||0;
   function restore(s){
     const h=s.hive;

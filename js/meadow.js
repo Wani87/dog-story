@@ -120,6 +120,20 @@ const Meadow=(()=>{
  function board(){
    const s=Game.s,d=sheet((data(s).name||'四季牧場')+' · 今日清單'),day=!Game.isNight(s);
    add(d,'h3',Game.dateText()+' · '+Game.clockText(s));
+   const urgent=Requests.ensure(s).list.filter(q=>Requests.left(s,q)<=2).sort((a,b)=>a.until-b.until);
+   for(const q of urgent)link(d,(Requests.left(s,q)===1?'今天到期':'明天到期')+' · '+NPCS[q.npc].name+' · '+(Requests.ready(s,q)?'可交件':Requests.need(s,q)),()=>$('btn-req').click());
+   const r=s.ranch,h=s.hive;
+   const barn='畜舍 · '+(!r?'尚未領養':(r.care?'已照顧 '+r.care.count+' 隻':'待照顧 '+r.herd.length+' 隻')+' · 可領 '+Ranch.total(r.basket)+' 份');
+   const hive='蜂箱 · '+(!h?'尚未選蜜源':h.age===3?'優質蜜可採收':h.age===2?'可採蜜，等一天可升級':'成熟度 '+h.age+'/3')+(h&&h.age<3&&!Hive.count(s,h.source)?' · 缺少盛開蜜源':'');
+   if(!UI.inVillage)link(d,barn,()=>$('btn-ranch').click());else add(d,'p',barn);
+   if(Life.daylight(s)&&!UI.inVillage)link(d,hive,()=>$('btn-garden').click());else add(d,'p',hive+' · 白天到花圃');
+   if(!UI.inVillage){
+     const task='今晚訂單 · '+(Stall.order(s)===0?'蔬果加工品':'畜產加工品');
+     if(Life.daylight(s))link(d,'農產加工房 · '+task,()=>$('btn-process').click());
+     else if(Game.canSpend())link(d,'農莊商店 · '+(s.stall?.closed?'查看收據':task),()=>$('btn-stall').click());
+   }
+   const meals='餐館 · 今晚已出餐 '+Kitchen.today(s).length+'/'+Kitchen.limit;
+   if(UI.inVillage&&Kitchen.hours(s))link(d,meals+' · 查看菜單',()=>$('btn-kitchen').click());else add(d,'p',meals+' · 18:00 至 21:00 在村莊開火');
    link(d,'今日小日子 · 重看晨報',brief);
    link(d,'新手指南 · 下一步做什麼？',handbook);
    link(d,'🐾 小狗公園 · 丟球與尋寶',DogPark.open);
@@ -717,7 +731,7 @@ const Meadow=(()=>{
      if(s.villageDays?.[e.id]?.day)link(d,e.title+' · 後來',()=>souvenir(i));
      else if(i===0||i===Wild.season(s)||s.villageDays?.[e.id]){
        if(UI.inVillage)link(d,e.title+' · 拜訪奶奶',()=>document.querySelector('[data-npc=farmer]').click());
-       else add(d,'p',e.title+' · 夜間拜訪奶奶\n'+e.crops.map(k=>CROPS[k].name+' '+(s.inventory['crop_'+k]||0)+'/'+e.n).join(' 或 '));
+       else add(d,'p',e.title+' · 夜間拜訪奶奶\n'+e.crops.map(k=>CROPS[k].name+' 可用 '+Requests.available(s,'crop_'+k)+'/'+e.n).join(' 或 '));
      }
    });
  }

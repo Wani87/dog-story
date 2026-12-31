@@ -111,6 +111,21 @@ button.small { border: 0; background: #e9d9b8; border-radius: 8px; padding: 4px 
 .v-row button.cancel { background: #e6dcc8; } button:disabled { opacity: .4; }
 .v-box h2 { margin: 0 0 6px; font-size: 18px; } .v-box h4 { margin: 10px 0 4px; }
 .v-list { display: flex; flex-direction: column; gap: 6px; }
+.reserve-help,.bag-request{background:#e7f1dc;color:#355535;border-radius:12px;padding:9px 12px;font-size:14px;line-height:1.55}
+.bag-request{margin:10px 0}
+.reserve-count{display:block;color:#396044;line-height:1.45;font-weight:600;margin:3px 0;font-size:13px}
+#panel .req-reserve{border:1px solid #91ad85;background:#fffdf4;color:#305437;border-radius:10px;padding:6px 12px;min-height:44px;margin:4px 0;font-weight:700;cursor:pointer}
+.bag-reserved{position:absolute;top:2px;left:2px;border-radius:7px;background:#386748;color:#fff8e7;padding:2px 5px;font-size:12px;line-height:1.2;font-weight:700}
+#panel .v-held{flex-wrap:wrap;border:1px solid #a4bd8a;background:#f8fbed}
+#panel .v-held>span{flex:1 1 170px}
+#panel .v-held button{min-height:44px;white-space:normal}
+#panel .v-held button:last-child{flex:1 1 auto;background:#d9edc3;color:#31572f}
+#panel .v-held button:disabled{background:#eee8d8;color:#766451;opacity:1}
+.care-item[aria-disabled=true]{background:#eee8d8;cursor:default}
+@media(max-width:560px){
+  #panel .v-held>span{flex-basis:100%}
+  .bag-reserved{font-size:11px;padding:1px 4px}
+}
 .v-item { display: flex; gap: 6px; align-items: center; background: #fff; border-radius: 10px; padding: 6px 10px; font-size: 14px; }
 .v-item span { flex: 1; } .v-item.col { flex-direction: column; align-items: stretch; gap: 3px; }
 #panel .sub { font-size: 13px; opacity: .75; }
@@ -1841,3 +1856,21 @@ body.touch:has(#panel:not(.hidden) .care2) #dev-btn:not(.live) { z-index:8; }
   .care-dog { grid-row:1/5; width:100%; }
   .care-left .trust { max-width:100%; }
 }
+
+/* 背包、小狗及餐館搜尋 */
+input.farm-find,#meadow input.farm-find{display:block;box-sizing:border-box;width:100%;min-width:0;padding:9px 12px;border:1px solid #bd976f;border-radius:12px;background:#fffdf5;color:#51351e;font-size:16px;margin:5px 0}
+#meadow button.dog-find{font-size:14px;padding:5px 9px;margin:3px 0;min-height:36px}
+#meadow dialog.dog-results{width:min(360px,88vw);max-height:75dvh;padding:14px;box-sizing:border-box;background:#fff8e8;border:2px solid #af7d46;border-radius:18px;color:#50331e;margin:auto}
+.dog-results::backdrop{background:#26140080}
+#meadow .dog-results>div{display:grid;gap:6px;margin-top:8px;max-height:42dvh;overflow:auto}
+#meadow .dog-results>select{width:55%;display:inline-block;margin-right:8px}
+#meadow .lk-recipe[hidden]{display:none!important}
+#meadow .recipe-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+#meadow .recipe-tools label{display:flex;align-items:center;gap:4px;min-height:40px}
+
+#meadow .recipe-tools,#meadow .lk-book>small{grid-column:1/-1}
+#meadow .recipe-tools input[type=checkbox]{flex:none;width:21px;height:21px;min-height:0;margin:0 4px;padding:0;accent-color:#396047}
+#meadow .recipe-tools label{white-space:nowrap;padding:0 6px}
+#meadow .lk-book .lk-recipe{gap:6px}
+
+#home #home-duo{margin-right:8px;padding:0 12px;min-height:42px;font-size:15px;background:#386349;color:#fff8e8;border-radius:12px}

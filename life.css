@@ -38,6 +38,12 @@
 .dp-stone.ice{--gem:#50c3f5}.dp-stone.lilac{--gem:#b485f1}
 .fw-row{display:grid;grid-template-columns:42px 1fr auto;gap:6px;align-items:center;background:#faedd1;border-radius:15px;padding:8px}
 .fw-row canvas{width:100%}.fw-row small{display:block}
+#meadow .fw-wool{grid-column:1/-1;appearance:auto;min-width:0;padding:6px;font-size:15px}
+.fw-row .fw-cost{grid-column:1/-1;color:#774718}
+.fw-row .fw-cost:empty{display:none}
+.hv-jelly small{display:block;margin-top:3px;font-weight:500}
+#meadow.life-kitchen .lk-swap{margin:3px 0;padding:6px 12px;background:#f4edcf;color:#623d19;border:1px solid #bd8b51}
+.life-kitchen .lk-grade{display:block;color:#7a480e;line-height:1.45}
 .fw-dogs{max-width:100%;padding:7px;min-height:44px;background:#fff9e7;border:1px solid #b66e35;border-radius:11px;font:inherit;color:inherit}
 .fw-preview{text-align:center;background:radial-gradient(ellipse,#fefae1,#f6db9a);border-radius:18px;padding:8px}
 .br-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:8px 10px;background:#f9edce;border-radius:13px;font-size:14px}
@@ -107,6 +113,8 @@ body:not(.touch) #day-actions{max-width:98vw}
   #meadow .st-result{margin-bottom:4px;padding-block:4px}
 }
 .st-item{margin-top:6px}
+#meadow .st-item:disabled{opacity:1;background:#ede7d8;color:#6e5947}
+#meadow .st-item .reserve-count{font-size:13px;line-height:1.4}
 .st-item strong{display:flex;align-items:center;justify-content:center;gap:4px;overflow-wrap:anywhere}
 .st-item img.ico{flex:none;margin:0;width:28px;height:28px}
 @media(max-width:360px){
@@ -334,3 +342,13 @@ span.gd-flower::after{content:"";position:absolute;inset:34%;background:#ffbe28;
 #meadow .gd-plant{padding-inline:4px}
 #meadow .gd-plant .ico{width:22px;height:22px}
 .bf-leaf.bf-bloom{right:3%;bottom:3%;width:clamp(42px,18%,72px);max-height:28%;object-fit:contain}
+
+#meadow .process-item{display:flex;flex-direction:column;gap:5px;align-items:center;justify-content:center;min-width:0;white-space:normal}
+#meadow .process-item:disabled{opacity:1;background:#eee7d8;color:#705b46}
+#meadow .process-item small,#meadow .st-progress{font-size:13px;line-height:1.45}
+#meadow .st-forecast{color:#305838}
+
+#meadow .process-order{font-weight:700}
+#meadow .process-note{display:block;line-height:1.45;margin:5px 0 9px}
+#meadow .process-nav{margin-bottom:8px}
+#meadow .process-nav button[aria-pressed=true]{background:#355d46;color:white}

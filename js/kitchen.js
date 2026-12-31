@@ -25,39 +25,65 @@ const Kitchen = (() => {
   const stamp = s => recipes.every(r=>s.kitchen?.book[r.id]?.count>0);
   const hours = s => Number.isInteger(s.hour) && s.hour>=CONFIG.NIGHT_START && s.hour+1<=CONFIG.DAY_END;
 
-  function quote(s,id){
-    const {items}=recipe(id);
+  // 食譜、招牌和每晚限額仍按原代號。優質品只在這份訂單明確指定，不能自行換料。
+  const premiumKey=key=>['ranch_hen','ranch_duck','ranch_cow'].includes(key)?key+'_plus':null;
+  function suggest(s,r){
+    const result=[];
+    for(const [key,n] of Object.entries(r.items)){
+      const plus=premiumKey(key);
+      if(plus&&!(s.inventory[key]>=n)&&s.inventory[plus]>=n)result.push(plus);
+    }
+    return result;
+  }
+  function materials(id,premium=[]){
+    const r=recipe(id);
+    if(!r||!Array.isArray(premium))return null;
+    const items={};
+    let used=0;
+    for(const [key,n] of Object.entries(r.items)){
+      const plus=premiumKey(key);
+      if(plus&&premium.includes(plus)){items[plus]=n;used++}
+      else items[key]=n;
+    }
+    return used===premium.length?items:null;
+  }
+  function quote(s,id,premium){
+    const items=materials(id,premium);
+    if(!items)return null;
     let base=0;
     for(const [key,n] of Object.entries(items))base+=Village.sellPrice(key,'merchant')*n;
     const bonus=featured(s)===id?5:0;
     return {base,bonus,normal:base+12+bonus,perfect:base+20+bonus};
   }
-  function check(s,id){
+  function check(s,id,premium){
     if(!recipe(id))return '找不到這道食譜。';
     if(!hours(s))return '每天 18:00 至 21:00 可開火。';
     if(!unlocked(s,id))return '先完成一道家常菜。';
     if(today(s).includes(id))return '今晚已出餐，明晚再做。';
     if(today(s).length>=limit)return '今晚已送出兩份晚餐。';
-    for(const [key,n] of Object.entries(recipe(id).items)){
+    const items=materials(id,premium);
+    if(!items)return '請重新選擇食材。';
+    for(const [key,n] of Object.entries(items)){
       const have=s.inventory[key];
-      if(!Number.isSafeInteger(have)||have<n)return '一般食材不足。';
+      if(!Number.isSafeInteger(have)||have<n)return '所選食材不足。';
+      if(s.req?.list?.length&&Requests.available(s,key)<n)return Village.itemInfo(key).name+'已為委託預留，可到「委託」調整。';
     }
-    if(!Number.isSafeInteger(s.gold+quote(s,id).perfect))return '金幣已達上限。';
+    if(!Number.isSafeInteger(s.gold+quote(s,id,premium).perfect))return '金幣已達上限。';
     if(s.kitchen?.book[id]?.count===Number.MAX_SAFE_INTEGER)return '食譜紀錄已達上限。';
     return '';
   }
   // 先算完整下一狀態，控制器只在 Game.commit 內套用。
-  function plan(s,id,perfect){
-    if(check(s,id)||typeof perfect!=='boolean')return null;
+  function plan(s,id,perfect,premium){
+    if(check(s,id,premium)||typeof perfect!=='boolean')return null;
     const inventory={...s.inventory};
-    for(const [key,n] of Object.entries(recipe(id).items)){
+    for(const [key,n] of Object.entries(materials(id,premium))){
       inventory[key]-=n;
       if(!inventory[key])delete inventory[key];
     }
     const book={...s.kitchen?.book},old=book[id]||{count:0,perfect:0};
     book[id]={count:old.count+1,perfect:old.perfect+Number(perfect)};
     const kitchen={day:Wild.dayKey(s),served:[...today(s),id],book};
-    const q=quote(s,id);
+    const q=quote(s,id,premium);
     const next={inventory,kitchen,hour:s.hour+1,gold:s.gold+(perfect?q.perfect:q.normal)};
     if(typeof Bistro!=='undefined')next.regulars=Bistro.record(s,recipe(id));
     return next;
@@ -86,5 +112,5 @@ const Kitchen = (() => {
     if(typeof Bistro!=='undefined')Bistro.restore(s);
     if(k.day!==Wild.dayKey(s))newDay(s);
   }
-  return {recipes,recipe,limit,featured,today,unlocked,stamp,hours,quote,check,plan,restore,newDay};
+  return {recipes,recipe,limit,featured,today,unlocked,stamp,hours,premiumKey,suggest,materials,quote,check,plan,restore,newDay};
 })();

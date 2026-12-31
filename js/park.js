@@ -172,6 +172,7 @@ const DogPark=(()=>{
       const rect=target.getBoundingClientRect();
       play('parkBall',e.detail?Math.max(.14,Math.min(.86,(e.clientX-rect.left)/rect.width)):.75);
     };
+    DogSearch.attach(lead,s);DogSearch.attach(peer,s);
     lead.onchange=partners;peer.onchange=reset;
     d.addEventListener('close',()=>{cancelAnimationFrame(frame);if(s===Game.s)UI.refresh(s)},{once:true});
     partners();
