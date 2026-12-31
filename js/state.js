@@ -136,7 +136,7 @@ const Game = (() => {
   }
   // 選檔已寫入主檔和備份，尚未完成鏡像時，記住玩家實際看過的兩份鏡像。
   let pendingChoice = false;
-  // 連續存檔時，第一筆鏡像可能在下一次主檔寫入後才完成。只記本頁確已送進交易的主檔。
+  // 連存時只記本頁已排入交易且能核對主檔的鏡像，包含主檔暫時額滿的那一筆。
   const pendingMirrors = new Set();
   function choiceStamp() {
     return [idbRec, protectedRec].map(r => r?.raw ? mainStamp(r.raw, r.ts) : '-').join('|');
@@ -148,8 +148,9 @@ const Game = (() => {
       if (stamp === main) return !protectedRec?.unverifiedLocal && idbRec?.raw === protectedRec?.raw;
       if (!stamp?.startsWith(main + '|')) return false;
       const [expected, ...queued] = stamp.slice(main.length + 1).split(',');
+      // 撤權前已寫妥主檔的交易，可能在撤權後才完成。兩格原文、時間與排隊紀錄都要吻合。
       pendingChoice = expected === choiceStamp() ||
-        (!protectedRec?.unverifiedLocal && idbRec?.raw && idbRec.raw === protectedRec?.raw &&
+        (idbRec?.raw && idbRec.raw === protectedRec?.raw &&
           idbRec.ts === protectedRec.ts && queued.includes(mainStamp(idbRec.raw, idbRec.ts)));
       return pendingChoice;
     }
@@ -164,14 +165,15 @@ const Game = (() => {
     }
     if (slot) {
       slot.raw = raw;
+      delete slot.restoredMain;
       if (slot.loaded && slot.loaded.after !== raw) delete slot.loaded;
     }
     try {
       localStorage.setItem(C.SAVE_KEY + '_ts', String(ts));
       if (recovery?.tabs) pendingChoice = true;
-      // 裝置時鐘倒退時，已寫妥的主檔可能排在舊鏡像之後。記住本次看到的兩份鏡像。
-      const remember = pendingChoice || ts < idbRec?.ts || protectedRec?.unverifiedLocal;
-      const seen = remember ? [choiceStamp(), ...Array.from(pendingMirrors, r => mainStamp(r.raw, r.ts))] : [];
+      // 連存或時鐘倒退時，保留已看到的兩份鏡像及本頁仍在排隊的主檔標記。
+      const remember = pendingChoice || pendingMirrors.size > 0 || ts < idbRec?.ts || protectedRec?.unverifiedLocal;
+      const seen = remember ? [choiceStamp(), ...Array.from(pendingMirrors, r => r.stamp ??= mainStamp(r.raw, r.ts))] : [];
       localStorage.setItem(C.SAVE_KEY + '_stamp', mainStamp(raw, ts) + (remember ? '|' + seen.join(',') : ''));
     } catch { /* 空間不足時不依賴標記，若有分歧仍需選檔 */ }
   }
@@ -252,12 +254,15 @@ const Game = (() => {
     return record?.raw === raw && canWrite() && !committing && !trial && !recovery && JSON.stringify(state) === raw;
   }
   function autosave() {
-    const resume = () => {
+    const resume = async () => {
       if (!canWrite()) return;
-      if (restricted()) resumeStorage();
-      else if (!storageOK) flush();
+      if (restricted()) return resumeStorage();
+      // 回到前景或重連時，先核對是否有其他頁只接手鏡像，不等同步回覆或下一次存檔。
+      if (db && state && !recovery && !trial && !committing && !await checkStorage(db)) return;
+      if (!storageOK) flush();
     };
     window.addEventListener('pageshow', resume);
+    window.addEventListener('online', resume);
     document.addEventListener('freeze', flush);
     window.addEventListener('pagehide', flush); window.addEventListener('beforeunload', flush);
     // 往返快取會保留整個舊頁的記憶體。返回時必須重新讀檔。
@@ -390,20 +395,20 @@ const Game = (() => {
     if (!cands.length) return 'none';
     // 時鐘倒退時，舊頁剛改寫的進度也可能排在第二。新版寫鏡像必定同時更新保護檔。
     // 若第二份是主檔，先比對上次標記，避免把容量不足留下的舊主檔當成另一頁進度。
-    if (cands.length === 2 && protectedRec?.previousMain && protectedRec.raw === idbRec?.raw &&
-        cands[0].raw !== protectedRec.raw && protectedRec.previousMain === mainStamp(cands[0].raw, cands[0].ts)) {
+    const previousMain = cands.length === 2 && protectedRec?.previousMain && protectedRec.raw === idbRec?.raw &&
+      cands.find(c => c.raw !== protectedRec.raw && protectedRec.previousMain === mainStamp(c.raw, c.ts));
+    if (previousMain) {
       // 主檔因空間不足未更新，兩份鏡像都已提交。只略過當時核對過的那份舊主檔。
-      cands.reverse();
+      if (previousMain === cands[0]) cands.reverse();
     } else if (cands.length === 2 && cands[0].raw === protectedRec?.raw) {
       const other = cands[1];
       if (other.raw === idbRec?.raw) {
         if (!ownMain(cands[0])) cands.reverse();
       } else {
-        try {
-          const stamp = localStorage.getItem(C.SAVE_KEY + '_stamp');
-          const main = mainStamp(other.raw, other.ts);
-          if (protectedRec.previousMain !== main && (protectedRec.unverifiedLocal || (stamp && stamp !== main))) cands.reverse();
-        } catch { /* 主檔標記不可讀，沿用鏡像 */ }
+        // 較早的時間可能是裝置校時造成。標記缺失或無法讀取時，留下兩份讓玩家選擇。
+        let stamp;
+        try { stamp = localStorage.getItem(C.SAVE_KEY + '_stamp'); } catch { /* 視同沒有標記 */ }
+        if (protectedRec.unverifiedLocal || stamp !== mainStamp(other.raw, other.ts)) cands.reverse();
       }
     }
     // 舊分頁可能剛寫入時間較晚的舊格式，不能因此蓋掉另一份較新版本。
@@ -451,6 +456,12 @@ const Game = (() => {
           if (!localStorage.getItem(previous) && !state.farm.some(t=>['pea','carrot','watermelon','cabbage'].includes(t.crop))) localStorage.setItem(previous,c.raw);
           if (!localStorage.getItem(key)) localStorage.setItem(key,c.raw);
         } catch {backupOK=false;}
+        // 只寫鏡像的分頁離開後，正常重開時補回主檔。沿用原文和時間，不把整理讀檔當成新進度。
+        if (!err && previousMain && previousMain.raw === slot?.raw) {
+          // 空間仍不足時保留已核對的舊主檔標記。其後即使撤權，重開仍能核對原文與時間。
+          slot.restoredMain = protectedRec.previousMain;
+          if (canWriteLocal()) try { writeMain(c.raw, c.ts); } catch { backupOK = false; }
+        }
         last = JSON.stringify(state); bakDay = `${state.year}-${state.month}-${state.day}`;
         // 讀檔整理會補上隊伍、年鑑等預設值。只記住這一次正常讀檔前後的完整配對。
         if (slot && !err && c.raw === slot.raw && c.raw !== last) slot.loaded = {before:c.raw, after:last};
@@ -520,8 +531,16 @@ const Game = (() => {
           // noLocal 可能仍記著撤權前的狀態。直接重讀主檔和標記，拒絕讀取時中止，等下次重試。
           if (!canWrite() || owner.result !== undefined || (slot.fallback && localStorage.getItem(slot.key) !== slot.token) ||
               localStorage.getItem(C.SAVE_KEY) !== slot.raw) { t.abort(); pauseSlot('storage'); return; }
-          putMirror(t, slot.raw, +localStorage.getItem(C.SAVE_KEY + '_ts') || Date.now());
-          write(store, {backup:backup.result});
+          // 主檔可能還寫不回去。兩份已提交的鏡像若都指向這份舊主檔，第一筆交易就保留還原進度。
+          const ts = +localStorage.getItem(C.SAVE_KEY + '_ts') || 0;
+          const prior = protectedRec?.previousMain;
+          const paired = prior && prior === idbRec?.previousMain && protectedRec.raw === idbRec.raw &&
+            protectedRec.ts === idbRec.ts;
+          // 原文相同但時間已被改過時，不能沿用舊標記或覆蓋任一方。等重建提交後停寫，重開再選。
+          const conflict = paired && prior !== mainStamp(slot.raw, ts);
+          if (paired) putMirror(t, protectedRec.raw, protectedRec.ts, {previousMain:prior, conflict});
+          else putMirror(t, slot.raw, ts || Date.now());
+          write(store, {backup:backup.result, conflict});
         } catch { t.abort(); }
         return;
       }
@@ -548,6 +567,7 @@ const Game = (() => {
             if (rebuilt) {
               slot.mirrorOwner = undefined;
               tabMirror = rebuilt.backup || null;
+              if (rebuilt.conflict) { pauseSlot('storage'); resolve(false); return; }
               try { if (canWrite()) resume(); }
               catch { restrictStorage(); resolve(false); return; }
             }
@@ -560,32 +580,74 @@ const Game = (() => {
   async function verifyWriter() {
     return canWriteLocal() && !restricted() && (!db || await checkStorage(db)) && canWriteLocal() && !restricted();
   }
-  function putMirror(t, raw, ts, previousMain) {
+  // 上傳回覆前換檔，可能來不及補寫同步紀錄就關頁。標記跟兩份鏡像一起提交，
+  // 只記連線代號和原修訂，不在鏡像另存同步碼，也不放進玩家可匯出的存檔。
+  let uploading = null, syncReview = null, alternateReview = null;
+  // 只修復了其中一份鏡像時，另一份仍可能帶著舊連線的標記。核對成功才統一兩份。
+  function matchesSyncReview(dev, rev, at) {
+    const matches = marker => marker && marker.dev === dev && marker.rev === rev && marker.at === at;
+    if (!matches(syncReview)) {
+      if (!matches(alternateReview)) return false;
+      syncReview = alternateReview;
+    }
+    alternateReview = null;
+    return true;
+  }
+  function trackUpload(source, dev, rev, at) {
+    const task = uploading = {source, marker:{dev,rev,at}};
+    return () => { if (uploading === task) uploading = null; };
+  }
+  // 還原第一格同步備份會補齊舊欄位。只供備份輪替辨認原文，不作同步或選檔依據。
+  let restoredBackup = null;
+  async function backupId(raw) {
+    if (!raw) return;
+    try {
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+      return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+    } catch { /* 無法核對時照常保留兩份不同原文 */ }
+  }
+  function putMirror(t, raw, ts, {previousMain, conflict, origin} = {}) {
     const store = t.objectStore('save'), record = {raw,ts};
-    // 權限未開時沒看過主檔。即使玩家直接關頁，重開仍須比較兩份進度。
-    if (slot?.noLocal) record.unverifiedLocal = true;
+    if (uploading && uploading.source !== state) {
+      syncReview = uploading.marker;
+      alternateReview = null;
+    }
+    if (syncReview) record.syncReview = syncReview;
+    // 原地存檔或補回一份鏡像時，只有完整進度不變才沿用已核對的還原來源。
+    let source = null;
+    if (origin?.id && origin.raw !== raw) source = {id:origin.id, before:origin.raw, after:raw};
+    else if (!origin && restoredBackup?.after === raw) source = restoredBackup;
+    if (source) record.backupId = source.id;
+    // 從未核對過主檔就不能略過選擇。已核對的標記也只對同一份舊主檔有效。
+    if (conflict) record.unverifiedLocal = true;
+    else if (slot?.noLocal && slot.restoredMain && slot.raw !== raw) record.previousMain = slot.restoredMain;
+    else if (slot?.noLocal) record.unverifiedLocal = true;
     else if (previousMain) record.previousMain = previousMain;
-    store.put(record, C.SAVE_KEY);
+    // 尚未讀到同步紀錄就續存時，保留兩份候選，避免先寫入的舊標記遮住有效標記。
+    const main = alternateReview ? {...record, syncReview:alternateReview} : record;
+    store.put(main, C.SAVE_KEY);
     store.put(record, C.SAVE_KEY + '_protected');
     t.addEventListener('complete', () => {
-      idbRec = protectedRec = record;
+      idbRec = main; protectedRec = record;
+      restoredBackup = source;
       pendingChoice = false;
     });
   }
+  function previousMainStamp(raw) {
+    if (!slot?.raw || slot.raw === raw || slot.noLocal) return;
+    try { return mainStamp(slot.raw, +localStorage.getItem(C.SAVE_KEY + '_ts') || 0); }
+    catch { restrictStorage(); }
+  }
   function writeMirror(t, raw, ts) {
     // 在排入交易時記下未更新的主檔，不能把排隊期間另一筆成功寫入的主檔當成舊檔。
-    let previousMain;
-    if (slot?.raw && slot.raw !== raw && !slot.noLocal) {
-      try { previousMain = mainStamp(slot.raw, +localStorage.getItem(C.SAVE_KEY + '_ts') || 0); }
-      catch { restrictStorage(); }
-    }
-    if (slot?.raw === raw && !slot.noLocal && !slot.idbOnly) {
+    const previousMain = previousMainStamp(raw);
+    if (slot && (slot.raw === raw || previousMain) && !slot.noLocal && !slot.idbOnly) {
       const entry = {raw, ts}, done = () => pendingMirrors.delete(entry);
       pendingMirrors.add(entry);
       t.addEventListener('complete', done);
       t.addEventListener('abort', done);
     }
-    checkedMirror(t, () => putMirror(t, raw, ts, previousMain));
+    checkedMirror(t, () => putMirror(t, raw, ts, {previousMain}));
   }
   function mirror(raw, ts) { if (!db) return; try { writeMirror(mirrorTransaction(), raw, ts); } catch (e) { /* 鏡像失敗不影響遊戲 */ } }
   // 寫進 IndexedDB 並等它真的寫完。等太久就中止這筆交易，免得說了失敗之後才寫進去
@@ -623,6 +685,12 @@ const Game = (() => {
       if (!canResume()) return;
       const raw = localStorage.getItem(C.SAVE_KEY);
       if (slot.raw !== undefined ? raw !== slot.raw : raw !== null && raw !== idbRec?.raw)
+        return pauseSlot('storage');
+      // 重建排入後，另一頁仍可能只更新主檔時間。提交完成後、補寫前再核對舊主檔；
+      // 若第一次讀取被拒，下一次恢復也必須通過相同核對。
+      const prior = protectedRec?.previousMain;
+      if (mirrorClosed && raw && raw !== protectedRec?.raw && prior && prior === idbRec?.previousMain &&
+          prior !== mainStamp(raw, +localStorage.getItem(C.SAVE_KEY + '_ts') || 0))
         return pauseSlot('storage');
       if (slot.idbOnly) {
         const owner = localStorage.getItem(slot.key);
@@ -718,6 +786,20 @@ const Game = (() => {
     if (db) [idbRec, protectedRec, tabMirror] = await Promise.all([
       idbGet(), idbGet(C.SAVE_KEY + '_protected'), idbGet(C.SAVE_KEY + '_tabMirror')
     ]);
+    syncReview = protectedRec?.syncReview || idbRec?.syncReview || null;
+    alternateReview = protectedRec?.syncReview && idbRec?.syncReview || null;
+    restoredBackup = null;
+    // 少一份鏡像時，主檔必須與僅存的鏡像逐字相符。兩份存在但彼此不符時不能猜。
+    const copy = idbRec || protectedRec;
+    const agrees = idbRec && protectedRec
+      ? idbRec.raw === protectedRec.raw && idbRec.backupId === protectedRec.backupId
+      : copy?.raw === slot?.raw;
+    if (copy?.backupId && agrees) {
+      try {
+        const before = localStorage.getItem(C.SAVE_KEY + '_cloud');
+        if (await backupId(before) === copy.backupId) restoredBackup = {id:copy.backupId, before, after:copy.raw};
+      } catch { /* 無法讀取就不沿用 */ }
+    }
     for (const {raw} of candidates()) {
       try {
         const data=JSON.parse(raw);
@@ -755,7 +837,7 @@ const Game = (() => {
     return out;
   }
   // 換成另一份進度：先整理、先畫出畫面，都成功才寫入；失敗就退回原本的進度，回傳 false
-  function adopt(data, verifyMain = false, choiceTx = null) {
+  function adopt(data, verifyMain = false, choiceTx = null, origin) {
     if(recovery?.newer || trial || committing || !canWrite())return false;
     const prev = state; importError = '';
     trial = true;
@@ -769,7 +851,7 @@ const Game = (() => {
         writeMain(raw, ts);
         if (localStorage.getItem(C.SAVE_KEY) !== raw) throw new Error('主檔未寫入');
         if (choiceTx) {
-          try { putMirror(choiceTx, raw, ts); } catch { try { choiceTx.abort(); } catch {} }
+          try { putMirror(choiceTx, raw, ts, {origin}); } catch { try { choiceTx.abort(); } catch {} }
         } else mirror(raw, ts);
         last = raw; setStorageOK(true); importError = '';
       }
@@ -822,9 +904,11 @@ const Game = (() => {
       if (backups().some(entry => entry.key === key && entry.raw === raw)) return true;
       result = 'changed'; return false;
     };
+    const origin = db && key === '_cloud' ? {raw, id:await backupId(raw)} : null;
+    if (origin && (trial || committing || !matches())) return result;
     const apply = (t, mirror) => {
       if (!matches(mirror) || !canWriteLocal()) return;
-      result = adopt(JSON.parse(raw), true, t) ? 'ok' : importError || 'blocked';
+      result = adopt(JSON.parse(raw), true, t, origin) ? 'ok' : importError || 'blocked';
       if (result === 'ok') onSaved?.(last);
     };
     if (!db) {
@@ -833,7 +917,7 @@ const Game = (() => {
       apply(null); return result;
     }
     if (slot?.idbOnly || slot?.noLocal) {
-      const ok = await adoptMirror(raw, null, matches, key);
+      const ok = await adoptMirror(raw, null, matches, key, origin);
       if (ok) return 'ok';
       return result === 'blocked' && canWrite() && !missingOwner() && active() ? 'store' : result;
     }
@@ -874,7 +958,7 @@ const Game = (() => {
     }
     return adoptMirror(raw, {raw: raw === tabs.protected ? tabs.other : tabs.protected, ts: Date.now()});
   }
-  async function adoptMirror(raw, backup, matches, key) {
+  async function adoptMirror(raw, backup, matches, key, origin) {
     const prev = state;
     let applied = false;
     trial = true;
@@ -890,7 +974,8 @@ const Game = (() => {
         checkedMirror(t, store => {
           if (matches && !matches(mirror?.result, prev)) { t.abort(); return; }
           if (backup) store.put(backup, C.SAVE_KEY + '_tabMirror');
-          putMirror(t, chosen.raw, chosen.ts);
+          // 還原或貼碼只寫進鏡像時，重開仍須認得已核對的舊主檔。分頁衝突可能另有第三份。
+          putMirror(t, chosen.raw, chosen.ts, {previousMain:matches && previousMainStamp(chosen.raw), origin});
         });
       });
       if (!ok || slot?.noMirror) return false;
@@ -1075,7 +1160,10 @@ const Game = (() => {
   const hasDog = () => state.party.length > 0;
 
   const api = {
+    trackUpload, matchesSyncReview, get hasSyncReview() { return !!syncReview; },
+    clearSyncReview() { syncReview = alternateReview = null; },
     loadedSource: raw => slot?.loaded && slot.loaded.after === raw ? slot.loaded.before : null,
+    backupSource: raw => restoredBackup?.after === raw ? restoredBackup.before : null,
     openSlot, canWrite, canWriteLocal, verifyWriter, pauseSlot, get committing() { return committing || trial; },
     get storageRestricted() { return restricted(); },
     get mainOnly() { return !!slot?.noMirror && !slot.noLocal; },
