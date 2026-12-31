@@ -94,7 +94,7 @@ const RanchUI = (() => {
       barn(r);
     }
     function barn(r){
-      banner(body,false);
+      banner(body,false);btn(body,'memories','畜舍合照與履歷',Neighbors.barn);
       const n=r.herd.length,{lead,helper}=Ranch.team(s,r),today=r.care;
       const ready=Ranch.total(r.basket);
       if(ready){
@@ -116,6 +116,7 @@ const RanchUI = (() => {
         add(body,'p','牧犬 · '+[lead,helper].filter(Boolean).map(name).join('、')+(r.auto?'　夜間代班已開':''));
         if(!Game.isNight()){
           const row=add(body,'div','',null,'rn-actions');
+          btn(row,'ridge','石坡挑戰',()=>graze('ridge')).disabled=!!Ranch.check(s,'graze');
           btn(row,'graze','一起放牧',graze,'rn-main').disabled=!!Ranch.check(s,'graze');
           btn(row,'feed','餵食 −'+n+' 份',()=>run('feed','','全都吃飽了，明早會長大一點。')).disabled=!!Ranch.check(s,'feed');
           add(body,'small','每天選一次，花 1 小時。放牧免消耗牧草，親密度 +8。餵食 +4。');
@@ -127,6 +128,7 @@ const RanchUI = (() => {
         const cared=today&&i<today.count;
         const when=Ranch.next(a)===1&&cared?'明早':cared?'含今晚共 '+Ranch.next(a)+' 晚':'還要照顧 '+Ranch.next(a)+' 晚';
         const line=strip(body,little?Ranch.youngArt(b,Art.icon):b.art,b.name+' · '+(little?'幼年':'成年'),when+' · '+b.good);
+        if(a.nickname){const label=document.createElement('strong');label.textContent=a.nickname;line.querySelector("div").prepend(label)}
         const heart=add(line,'span','♥ '+a.bond,null,'rn-bond');heart.setAttribute('aria-label','親密度 '+a.bond);
       });
       add(body,'small','親密度達 50 會產出優質畜產品。沒照顧只會暫停成長，收成籃會替你留著每份產物。');
@@ -179,11 +181,12 @@ const RanchUI = (() => {
       add(body,'small','今天忘了照顧，入睡時才會消耗牧草，每隻 1 份。牧草不夠就全群休息，不扣金幣。');
       btn(body,'auto',r.rounds<3?'一起放牧 '+r.rounds+' / 3 次後開放':r.auto?'已開啟代班 · 按此關閉':'交給牧犬代班',()=>run('auto','','已變更睡前代班。'),'rn-wide').disabled=!!Ranch.check(s,'auto');
     }
-    function graze(){
+    function graze(mode){
+      const hard=mode==='ridge';
       if(Ranch.check(s,'graze'))return;
-      head('趕羊回家');
+      head(hard?'石坡挑戰 · 繞過岩石':'趕羊回家');
       const session=turn,{lead,helper}=Ranch.team(s);
-      const count=3+Math.min(2,s.ranch.level);
+      const count=(hard?5:3)+Math.min(2,s.ranch.level);
       const header=add(body,'div','',null,'rn-score');
       add(header,'strong',name(lead));const score=add(header,'b','');
       score.setAttribute('role','status');
@@ -199,7 +202,7 @@ const RanchUI = (() => {
       const pup=dog(lead,14,52),buddy=helper&&dog(helper,90,82);
       const flock=Array.from({length:count},(_,i)=>{
         const a=picture(field,i===1?'farm_lamb':'farm_sheep_stand','🐑','rn-sheep');
-        const [x,y]=[[42,30],[58,51],[36,74],[57,80],[61,21]][i];
+        const [x,y]=[[42,30],[58,51],[36,74],[57,80],[61,21],[25,48],[26,81]][i];
         return {pic:a,x:x+Math.random()*6-3,y,vx:0,vy:0};
       });
       let tx=pup.x,ty=pup.y,prev=performance.now(),wait=0,done=false;
@@ -208,6 +211,15 @@ const RanchUI = (() => {
       const bark=btn(controls,'bark','吠叫',woof,'rn-main');
       btn(controls,'cancel','先回畜舍',()=>draw('已回畜舍，沒有扣時間。'));
       add(body,'small','點草地或拖曳，讓小狗從左邊靠近羊，吠叫能趕得更遠。把草場的 '+count+' 隻練習羊趕進右側羊圈，家裡的動物就都吃飽了。');
+      btn(controls,'guide','走到羊後方',()=>{
+        const a=flock.find(x=>!x.home);
+        if(a){tx=Math.max(5,a.x-9);ty=a.y}
+      });
+      const rocks=hard?[[46,52],[60,34]]:[];
+      for(const [x,y] of rocks){
+        const stone=add(field,'span','🪨',null,'rn-rock');
+        stone.style.left=x+'%';stone.style.top=y+'%';
+      }
       const mark=add(field,'i','',null,'rn-mark');
       const place=a=>{
         a.pic.style.left=a.x+'%';a.pic.style.top=a.y+'%';
@@ -284,6 +296,10 @@ const RanchUI = (() => {
           const drag=Math.exp(-dt*4);
           a.vx*=drag;a.vy*=drag;
           a.x=clamp(a.x+a.vx*dt,13,84);a.y=clamp(a.y+a.vy*dt,18,88);
+          for(const [cx,cy] of rocks){
+            const u=a.x-cx,v=(a.y-cy)*.6,r=Math.hypot(u,v);
+            if(r<6){a.x=cx+6*u/(r||1);a.y=cy+10*(v||.01)/(r||1);a.vy+=Math.sign(v||1)*dt*65}
+          }
           if(a.x>=64){
             a.y+=(52-a.y)*Math.min(1,dt*(helper?3:1.35));
             if(a.x>76)a.x+=dt*8;
@@ -298,7 +314,7 @@ const RanchUI = (() => {
         if(score.dataset.n!==String(n)){score.dataset.n=n;score.textContent='入圈 '+n+' / '+count}
         if(n===count){
           done=true;
-          run('graze','','羊都回家了！今晚結算親密度 +8，不用餵草。'+(s.ranch.rounds===2?'牧犬可以代班了。':''),'barn');
+          run('graze',hard?'ridge':'','羊都回家了！今晚結算親密度 +8，不用餵草。'+(s.ranch.rounds===2?'牧犬可以代班了。':''),'barn');
         }else frame=requestAnimationFrame(tick);
       }
       field.focus({preventScroll:true});frame=requestAnimationFrame(tick);

@@ -171,18 +171,90 @@ const CloudSave = (() => {
   // 只比對玩家寫的留言，不把讀過標記、自動對話或空圖鑑當成新進度。
   const lifeKeys = ['ranch','kitchen','regulars','garden','hive','butterflies','mine','depths','stall','coast','pierReply','dogWear'];
   const hasData = value => value && (typeof value !== 'object' || Object.keys(value).length > 0);
+  // 只收錄玩家決定的內容。略過未讀數、打開圖鑑產生的空欄位與自動邀請。
+  // 舊檔沒有預設隊伍時，在副本上使用與讀檔相同的預設值。
+  const sorted = a => Array.isArray(a) ? [...new Set(a)].sort() : [];
+  const entries = o => Object.entries(o || {}).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
+  function choices(s) {
+    const dogs = s.dogs || [], home = s.home || {};
+    const teams = Dogs.presets({...s, dogs, party:s.party || []});
+    const named = (field) => dogs.filter(d=>d[field]).map(d=>[d.id,d[field]]);
+    return {
+      食譜收藏: sorted(s.recipeStars),
+      小狗收藏: dogs.filter(d=>d.favorite).map(d=>d.id),
+      預設隊伍: teams.map(t=>[t.name,t.ids]),
+      委託解除預留: (s.req?.list || []).filter(q=>q.released===true).map(q=>[q.npc,q.key,q.until]),
+      入住: home.live || [], 睡墊: entries(home.beds), 牆壁門洞: sorted((home.walls || []).map(w=>JSON.stringify(w))),
+      工作本領: [...named('fieldSkill'), ...named('workSkill'), ...entries(s.workPrefs)],
+      熟伴置頂: named('pinPal'),
+      稱號: s.flags?.title || '', 服裝: s.wardrobe?.sel || 'auto',
+      相簿: [sorted(s.bookStars),s.displayPage || ''],
+      故事選擇: dogs.map(d=>{
+        const t=d.twig || {};
+        return [d.id,t.mark,t.play,t.end || false,t.decor ?? t.mark,t.habit ?? t.play,
+          !!t.mute,d.after?.route,!!d.after?.end];
+      }),
+      常用加工品: sorted(s.craftStars), 個人保留: entries(s.personalKeep),
+      住宅方案:entries(s.roomPlans),展櫃:s.homeShow||'',年度紀錄:entries(s.farmYears),
+      經營手帳:[sorted(s.parcel?.days),sorted(s.gardenThemes),s.gardenScene,sorted(s.artifacts),s.exhibit,s.trailWeek],
+      村民往來: entries(s.neighbors),共同約定: entries(s.vows),
+      畜舍名字: (s.ranch?.herd||[]).flatMap((a,i)=>a.nickname?[[i,a.nickname]]:[]),
+      行事曆: [...sorted(s.trackedGoals),...(s.skipDeadline?['off']:[])],
+      牧場: [s.meadow?.name || '',entries(s.meadow?.choices),!!s.flags?.muteDogStories]
+    };
+  }
+  function choiceInfo(local, remote) {
+    const a = choices(local), b = choices(remote);
+    const diff = Object.keys(a).filter(k=>JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    const describe = side => diff.slice(0,3).map(k=>{
+      const v=side[k];
+      const other=(side===a?b:a)[k];
+      if (['食譜收藏','小狗收藏','入住'].includes(k)) {
+        const id=v.find(id=>!other.includes(id)) || v.find((id,i)=>id!==other[i]);
+        const name=id && (k==='食譜收藏' ? Kitchen.recipe(id)?.title : DOG_BY_ID[id]?.name);
+        return k+' '+v.length+(name?'（'+name+'）':'');
+      }
+      if (k==='睡墊') {
+        const bed=v.find(([mat,id])=>!other.some(([m,x])=>m===mat&&x===id));
+        const name=bed && DOG_BY_ID[bed[1]]?.name;
+        return k+' '+v.length+(name?'（'+name+'）':'');
+      }
+      if(k==='個人保留'){
+        const pair=v.find(([id,n])=>!other.some(([a,b])=>a===id&&b===n));
+        return '個人保留 '+(pair?Village.itemInfo(pair[0]).name+' × '+pair[1]:v.length+' 項');
+      }
+      if(k==='常用加工品'){
+        const id=v.find(x=>!other.includes(x));
+        return k+' '+v.length+(Processing.goods[id]?'（'+Processing.goods[id].name+'）':'');
+      }
+      if(k==='行事曆')return '追蹤 '+v.filter(k=>k!=='off').length+' 項，睡前提醒'+(v.includes('off')?'關':'開');
+      if (k==='稱號') return '稱號 '+(Titles.byId(v)?.name || (v ? '已佩戴' : '未佩戴'));
+      if (k==='服裝') return '服裝 '+(Outfits.list.find(o=>o.id===v)?.name || '自動');
+      if (k==='預設隊伍') {
+        const i=a[k].findIndex((team,i)=>JSON.stringify(team)!==JSON.stringify(b[k][i]));
+        const dog=v[i][1].find((id,n)=>id!==other[i][1][n]);
+        const name=dog&&DOG_BY_ID[dog]?.name;
+        return '隊伍 '+v[i][0]+'（'+v[i][1].length+' 隻'+(name?'，'+name:'')+'）';
+      }
+      return ['故事選擇','相簿','牧場'].includes(k) ? k+'不同' : k+' '+v.length;
+    }).join('、') + (diff.length>3 ? ' 等 '+diff.length+' 項' : '');
+    return diff.length ? [describe(a),describe(b)] : ['',''];
+  }
   const progress = s => JSON.stringify([
     s.year, s.month, s.day, s.hour, s.gold, s.dogs.map(d => [d.id, d.trust]),
     Object.keys(s.inventory).filter(k => s.inventory[k]).sort().map(k => [k, s.inventory[k]]),
     s.farm.map(t => [t.state, t.crop || '', t.growth || 0]), s.tools, s.deco,
     s.home ? [s.home.type, s.home.items || []] : 0, s.req?.done || 0,
     s.party || [], s.helpers, s.dogBoard?.notes || [],
-    lifeKeys.map(k => hasData(s[k]) ? s[k] : null)
+    lifeKeys.map(k => hasData(s[k]) ? s[k] : null),
+    // 即使取消最後一個收藏，也不可退回舊版比對結果而誤認本機沒有變動。
+    2, choices(s)
   ]);
   // 第一天七點可能已種花、耕作。只有真正的初始狀態才可以略過選擇與備份。
   const fresh = s => !s.dogs.length && s.year === 1 && s.month === 1 && s.day === 1 &&
     s.hour === CONFIG.DAY_START && s.gold === CONFIG.START_GOLD && !s.home &&
-    !s.dogBoard?.notes?.length && !lifeKeys.some(k => hasData(s[k])) && s.farm.every(t => t.state === 'empty');
+    !s.dogBoard?.notes?.length && JSON.stringify(choices(s)) === JSON.stringify(choices({dogs:[]})) &&
+    !lifeKeys.some(k => hasData(s[k])) && s.farm.every(t => t.state === 'empty');
   const code64 = raw => btoa(unescape(encodeURIComponent(raw)));
   const step = async s => (await digest(progress(s))).slice(0, 16), chain = async (log, s) => { const f = await step(s); return [...(log || []).filter(x => x !== f), f].slice(-40); };
   const replaced = () => Object.assign(new Error('同步期間已換檔。請再按「立刻同步」核對兩份進度。'), {kind:'record'});
@@ -415,6 +487,10 @@ const CloudSave = (() => {
     // 查不到剛才的提交或只讀到舊版時，不以補查為由再送出一筆。
     if (unrecorded && (!r || (r.rev <= m.rev && r.raw !== raw))) throw unrecorded;
     const hash = await digest(raw), at = await step(s), log = await chain(m.log, s);
+    const loaded = Game.loadedSource?.(raw);
+    // 舊版同步紀錄沒有納入偏好。僅當原文吻合且讀檔未改動實質進度時承接。
+    const sameBase = hash === m.raw || at === m.fp ||
+      (loaded && await digest(loaded) === m.raw && await step(JSON.parse(loaded)) === at);
     const eligible = await Game.verifyWriter();
     requireWriter();
     if (!eligible || !sameLink(m) || Game.s !== source || Game.committing || document.querySelector('dialog[open]') || (!ask && !idle())) return 'wait';
@@ -426,7 +502,7 @@ const CloudSave = (() => {
       return 'refresh';
     }
     const continued = r && r.log.includes(at) && !m.log?.includes(at);
-    const moved = hash !== m.raw && at !== m.fp && !continued;
+    const moved = !sameBase && !continued;
     if (!r) {
       if (m.rev && !ask) throw fail('none');
       try { await upload(m, raw, s, log, 1, source); }
@@ -443,7 +519,7 @@ const CloudSave = (() => {
     const back = linked && Requests.day(s) < m.day;      // 這台的日期倒退（還原備份、重新開始）：不能悄悄蓋掉雲端
     if (linked && r.rev === m.rev && !back) {
       // 本機只做了讀檔整理，且雲端仍是讀入的原文。不可單靠金幣、進度指紋或修訂號跳過上傳。
-      const restored = r.ut === m.ut && at === m.fp && Game.loadedSource?.(raw) === r.raw;
+      const restored = r.ut === m.ut && sameBase && loaded === r.raw;
       if (hash === m.raw || r.raw === raw || restored) { await mark(m, r.rev, r.ut, raw, s, await chain(r.log, s)); return 'same'; }
       await upload(m, raw, s, log, r.rev + 1, source, r.ut); return 'up';
     }
@@ -458,10 +534,11 @@ const CloudSave = (() => {
     let candidate = r, title = '兩邊的進度不一樣，要用哪一份？';
     for (;;) {
       const cloud = label(candidate.raw), remote = JSON.parse(candidate.raw);
+      const notes = choiceInfo(s,remote);
       const info = data => ' · ' + data.hour + ' 時' + (s.dogBoard?.notes?.length || remote.dogBoard?.notes?.length ? ' · 我的留言 ' + (data.dogBoard?.notes?.length || 0) + ' 則' : '');
       const v = await pick(title, [
-        { name: '這台裝置', text: Game.summary() + info(s), act: '用這一份', value: 'here' },
-        { name: '雲端（另一台裝置）', text: cloud + info(remote), act: '用這一份', value: 'cloud' }], '先不決定');
+        { name: '這台裝置', text: Game.summary() + info(s) + (notes[0] ? ' · '+notes[0] : ''), act: '用這一份', value: 'here' },
+        { name: '雲端（另一台裝置）', text: cloud + info(remote) + (notes[1] ? ' · '+notes[1] : ''), act: '用這一份', value: 'cloud' }], '先不決定');
       requireWriter();
       if (!v) { later = true; return 'later'; }
       const unchanged = () => {
@@ -542,7 +619,10 @@ const CloudSave = (() => {
     leaving = (async () => {
       if (await digest(raw) === m.raw || performance.now() < retryAt && status) return;
       const source = Game.loadedSource?.(raw);
-      if (source && await digest(source) === m.raw && await step(s) === m.fp) return;
+      if (source && await digest(source) === m.raw) {
+        const current = await step(s);
+        if (current === m.fp || current === await step(JSON.parse(source))) return;
+      }
       if (!await Game.verifyWriter()) { pending = true; return; }
       await upload(m, raw, s, await chain(m.log, s), m.rev + 1, origin, m.ut, true);
       SaveUI.refresh?.();

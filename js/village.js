@@ -105,7 +105,7 @@ const Village = {
   sell(s, key, n, npcId) {
     const price=this.sellPrice(key,npcId);
     if(!Number.isSafeInteger(n)||n<=0||price<=0)return 0;
-    n = Math.min(n, s.req?.list?.length?Requests.available(s,key):s.inventory[key]||0);
+    n = Math.min(n, typeof Requests==='undefined' ? s.inventory[key]||0 : Requests.forSale(s,key).free);
     if (!n || !Number.isSafeInteger(s.gold+n*price)) return 0;
     s.inventory[key] -= n; if (!s.inventory[key]) delete s.inventory[key];
     const g = n * price;
@@ -114,7 +114,9 @@ const Village = {
   },
   // key: 'seed_tomato' / 'treat'；回傳是否成功
   buy(s, key, n, unit) {
-    if (s.gold < unit * n) return false;
+    if (!Number.isSafeInteger(n) || n < 1 || !Number.isSafeInteger(unit) || unit < 0 ||
+        !Number.isSafeInteger(unit * n) || !Number.isSafeInteger((s.inventory[key] || 0) + n) ||
+        s.gold < unit * n) return false;
     s.gold -= unit * n;
     s.inventory[key] = (s.inventory[key] || 0) + n;
     return true;
@@ -168,6 +170,6 @@ const Village = {
       const near = DOGS.filter(d => !d.legend && !d.storyOnly && !Dogs.owned(s, d.id) && !s.hints[d.id] && d.season === Wild.season(s) && (n.kind === 'any' || n.kind === 'season' || d.trigger === n.kind));     // 專長：釣魚 / 農田 / 巡山
       if (near.length) { const d = Requests.any(near); D[npcId] = key; Dogs.addHint(s, d.id); return { text: `${Requests.any(n.pre)}\n${Dogs.clueText(d)}`, clue: d.id }; }
     }
-    return { text: Story.season(s, npcId) || Requests.any(NPC_LINES[npcId].concat(n.greet || [])), clue: null };
+    return { text: Story.season(s, npcId) || (typeof Neighbors!=='undefined'&&Neighbors.greeting(s,npcId)) || Requests.any(NPC_LINES[npcId].concat(n.greet || [])), clue: null };
   }
 };

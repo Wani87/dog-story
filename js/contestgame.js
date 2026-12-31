@@ -108,6 +108,7 @@ const ContestGame = (() => {
       quit = () => end(null);
       window.addEventListener('keydown', key, true);
       const frame = now => {
+        if(document.hidden){last=now;raf=requestAnimationFrame(frame);return}
         const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
         step(st, dt); V.paint(num); fill.style.width = (1 - Math.min(1, st.t / CGAME.SEC)) * 100 + '%'; st.note.length = 0;
         if (st.over) { root.classList.add('over'); setTimeout(() => end(perf(st)), 600); return; }

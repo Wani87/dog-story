@@ -5,6 +5,17 @@ const FineryUI=(()=>{
     const c=document.createElement('canvas');c.width=c.height=96;
     const g=c.getContext('2d');g.lineWidth=4;g.strokeStyle='#67361d';g.lineJoin='round';
     // 工坊、背包中的犬隻縮圖與場景共用美術，維持原先 96 px 的對齊基準。
+    if(key==='wear_pearl'){
+      cache.set(key,c);
+      const pearl=new Image();
+      pearl.onload=()=>{
+        g.drawImage(pearl,0,0,96,96);
+        const mat=materials.get(key);if(mat?.map)mat.map.needsUpdate=true;
+        document.querySelectorAll('canvas.pearl-badge').forEach(el=>el.getContext('2d').drawImage(c,0,0));
+      };
+      Art.pic('mine_lake_pearl').then(src=>{if(src)pearl.src=src});
+      return c;
+    }
     const sprite=Art.img('garden_'+key);
     if(sprite){
       g.drawImage(sprite,0,0,c.width,c.height);
@@ -47,7 +58,7 @@ const FineryUI=(()=>{
     cache.set(key,c);return c;
   }
   function badge(parent,key){
-    const glyph=node(parent,'canvas');glyph.width=glyph.height=96;
+    const glyph=node(parent,'canvas');glyph.width=glyph.height=96;if(key==='wear_pearl')glyph.classList.add('pearl-badge');
     glyph.getContext('2d').drawImage(icon(key),0,0);
   }
   // 領航犬的花冠與胸章中心，按 116 像素方格量測。每格依序為頭頂 x、y 和領巾 x、y。
@@ -268,6 +279,7 @@ const FineryUI=(()=>{
     if(id===Pilot.id){
       const [hx,hy,cx,cy]=(pilotAnchors[pose]||pilotAnchors.main)[frame]||pilotAnchors.main[0];
       if(key==='wear_bloom')return [hx/116-.16,hy/116-.16,.32];
+      if(key==='wear_pearl')return [hx/116-.14,hy/116+.03,.11];
       if(key==='wear_crystal')return [hx/116-.18,hy/116+.01,.18];
       const w=key==='pilot_bell'?.22:.27;
       return [cx/116-w/2,cy/116-w/2,w];
@@ -275,6 +287,7 @@ const FineryUI=(()=>{
     const row=fitted[id]?.[pose]||anchors[pose]||anchors.main;
     const [hx,hy,cx,cy]=row[frame]||row[0];
     if(key==='wear_bloom')return [hx/100-.18,hy/100-.18,.36];
+    if(key==='wear_pearl')return [hx/100-.16,hy/100+.04,.12];
     if(key==='wear_crystal')return [hx/100-.20,hy/100+.01,.20];
     return [cx/100-.15,cy/100-.15,.30];
   }

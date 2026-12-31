@@ -14,10 +14,10 @@ const OUTFITS = [
   { id: 'dragon_koi', kind: 'fish', name: '龍鯉盛裝', cost: { fish_goldking: 3, fish_stardragon: 2 }, desc: '兩種傳說魚合力織成的最華麗禮服。' },
   // 塵紅玉（小狗刨土極低機率挖到，全遊戲只有一顆）兌換
   { id: 'inn_red', kind: 'gem', name: '紅塵客棧裝', cost: { gem_dustruby: 1 }, desc: '紅塵客棧的招牌服飾，彷彿沾著一點紅玉般的塵光。' },
-  // 傳說小狗圖鑑累積數量（傳說小狗共 8 隻）
+  // 傳說小狗圖鑑累積數量（圖鑑總數與各套的開放門檻分開）
   { id: 'moon_guard', kind: 'dog', need: 2, name: '月影守護裝', desc: '和傳說小狗結下緣分的第一份禮物。' },
   { id: 'rainbow_walk', kind: 'dog', need: 5, name: '彩虹巡遊裝', desc: '五彩的披肩，走到哪裡都像在慶典。' },
-  { id: 'legend_shepherd', kind: 'dog', need: 8, name: '傳說牧人裝', desc: '集齊所有傳說小狗的牧人才能穿上的正裝。' }
+  { id: 'legend_shepherd', kind: 'dog', need: 8, name: '傳說牧人裝', desc: '與八隻傳說小狗結緣的紀念正裝。' }
 ];
 const OUTFIT_BY_ID = Object.fromEntries(OUTFITS.map(o => [o.id, o]));
 
@@ -73,8 +73,20 @@ const Outfits = (() => {
         row.append(preview(o), (() => { const t = el('div', 'wd-txt'); t.append(el('b', '', own || kind === 'season' ? o.name : '？？？？'), el('span', '', own ? o.desc : condText(o))); return t; })());
         const b = el('button', '', cur.id === o.id ? '穿著中' : own ? '穿上' : (kind === 'fish' || kind === 'gem') ? '兌換' : '未開放');
         b.disabled = cur.id === o.id || (!own && ((kind !== 'fish' && kind !== 'gem') || !canPay(s, o)));
-        b.onclick = () => {
-          if (!own) { if (redeem(s, o.id)) { w.sel = o.id; Game.save(); apply(); UI.toast(`👗 兌換了「${o.name}」`); render(); } return; }
+      b.onclick = async () => {
+        if (s !== Game.s || !box.isConnected || box.inert) return;
+        if (!own) {
+          box.inert = true;
+          const ok = await Game.change(s, ['inventory','wardrobe'], state => {
+            if (!redeem(state, o.id)) return false;
+            state.wardrobe.sel = o.id; return true;
+          });
+          box.inert = false;
+          if (s !== Game.s || !box.isConnected) return;
+          if (ok) { apply(); UI.toast('👗 兌換了「'+o.name+'」'); }
+          else UI.toast('兌換未保存，原有物品與服裝已保留。');
+          render(); return;
+        }
           w.sel = o.id; Game.save(); apply(); render();
         };
         row.appendChild(b); grid.appendChild(row);

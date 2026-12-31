@@ -188,5 +188,63 @@ const Home = (() => {
   }
   // 放一件家具進倉庫。呼叫的人負責存檔：玩家的製作走 craft()，直接呼叫的只有開發者面板
   function give(s, kind, n = 1) { if (!def(s) || !HOME_ITEMS[kind]) return false; for (let k = 0; k < n; k++) s.home.items.push({ id: 'h' + s.home.next++, kind, x: 0, y: 0, dir: 0, on: false }); return true; }
-  return { room, roomOf, nextOf, plan, upgrade, ensure, owned, def, quote, buy, welcome, verify, apply, give, count, plansFor, buyPlan, knows, makeable, craft, residents, bedOf, setLive, setBed };
+  return { tag, room, roomOf, nextOf, plan, upgrade, ensure, owned, def, quote, buy, welcome, verify, apply, give, count, plansFor, buyPlan, knows, makeable, craft, residents, bedOf, setLive, setBed };
+})();
+
+
+// 四季配置只記錄擺出的家具。先保留原編號，缺編號時以同款未占用的家具補足。
+const SeasonRooms=(()=>{
+  function capture(s){
+    const h=s.home;
+    return {type:h.type,items:h.items.filter(i=>i.on).map(({id,kind,x,y,dir})=>({id,kind,x,y,dir})),
+      walls:HOME_ROOMS[Home.def(s).room].free?(h.walls||[]).map(w=>[...w]):[],
+      live:[...Home.residents(s)],beds:{...h.beds}};
+  }
+  function inspect(s,p){
+    const h=s.home,d=Home.def(s);
+    if(!d||p?.type!==h.type)return {why:'房型不同，保留原方案。可另存目前住宅。'};
+    const base=HOME_ROOMS[d.room];
+    if(!Array.isArray(p.items)||!p.items.every(i=>i&&typeof i.id==='string'&&Object.hasOwn(HOME_ITEMS,i.kind))||
+       new Set(p.items.map(i=>i.id)).size!==p.items.length||!Array.isArray(p.walls)||!Array.isArray(p.live)||
+       !p.beds||typeof p.beds!=='object')return {why:'方案資料不完整'};
+    const why=base.free?HomeGrid.checkWalls(base,p.walls):p.walls.length?'這個房型不支援自訂牆壁':'';
+    if(why)return {why};
+    const items=h.items.map(i=>({...i,on:false})),map=new Map(),missing={};
+    for(const i of p.items){
+      const it=items.find(x=>x.id===i.id&&x.kind===i.kind);
+      if(it){it.on=true;map.set(i.id,it)}
+    }
+    for(const i of p.items){
+      const it=map.get(i.id)||items.find(x=>!x.on&&x.kind===i.kind);
+      if(!it){missing[i.kind]=(missing[i.kind]||0)+1;continue}
+      Object.assign(it,{x:i.x,y:i.y,dir:i.dir,on:true});map.set(i.id,it);
+    }
+    if(Object.keys(missing).length)return {why:'缺少 '+Object.entries(missing).map(([k,n])=>HOME_ITEMS[k].name+' × '+n).join('、')};
+    if(p.live.length>d.dogs||new Set(p.live).size!==p.live.length||p.live.some(id=>!Dogs.owned(s,id)))return {why:'入住名單超出上限或缺少夥伴'};
+    const beds={},used=new Set();
+    for(const [k,id] of Object.entries(h.beds||{}))if(h.liveOdd?.includes(id)||h.odd?.some(x=>x?.id===k)){beds[k]=id;used.add(id)}
+    for(const [k,id] of Object.entries(p.beds)){
+      if(beds[k]===id)continue;
+      const mat=map.get(k);
+      if(mat?.kind!=='mat'||!p.live.includes(id)||used.has(id)||Object.hasOwn(beds,mat.id))return {why:'睡墊重複、缺少睡墊或入住夥伴'};
+      beds[mat.id]=id;used.add(id);
+    }
+    const reason=Home.verify(s,items,p.walls);if(reason)return {why:reason};
+    const home={...h,items,live:p.live.slice(),beds};
+    if(base.free)home.walls=p.walls.map(w=>w.slice());
+    const room=Home.roomOf(h.type,p.walls);
+    for(const i of items)Home.tag(room,i);
+    return {home};
+  }
+  function store(s,k){
+    if(!Home.def(s)||!Life.valid(k,3))return;
+    const p=capture(s);if(inspect(s,p).why)return;
+    return {patch:{roomPlans:{...s.roomPlans,[k]:p}}};
+  }
+  function apply(s,k){
+    if(!Life.valid(k,3)||typeof HomeUI!=='undefined'&&HomeUI.isOpen)return;
+    const {home}=inspect(s,s.roomPlans?.[k]);
+    if(home)return {patch:{home}};
+  }
+  return {capture,inspect,store,apply};
 })();

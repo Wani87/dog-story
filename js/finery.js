@@ -1,6 +1,7 @@
 // 製作成品先進背包，佩戴換下時才歸還。每隻犬一件，不佔隨行名額。
 const Finery=(()=>{
   const recipes={
+    wear_pearl:{name:'湖心珍珠耳扣',cost:{lake_pearl:1},price:46,emoji:'🫧',code:'mine_lake_pearl'},
     wear_bow:{name:'羊毛蝴蝶結',cost:{ranch_sheep:2},price:88,emoji:'🎀',code:'garden_wear_bow'},
     wear_bloom:{name:'花冠',cost:{wreath:1},price:68,emoji:'🌸',code:'garden_wear_bloom'},
     wear_star:{name:'森林星章',cost:{pin:1},price:145,emoji:'🏅',code:'garden_wear_star'},
@@ -31,6 +32,7 @@ const Finery=(()=>{
   function act(s,op,key,id,plus=0){
     const r=Object.hasOwn(recipes,key)&&recipes[key];
     if(op==='craft'&&r&&Life.daylight(s)){
+      if(key==='wear_pearl'&&Requests.forSale(s,'lake_pearl').free<1)return;
       const materials=cost(key,plus);
       if(!materials)return;
       const changes={[key]:1};

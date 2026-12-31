@@ -54,6 +54,12 @@ const DogBoardView=(()=>{
       const head=author(p.authorId,month+' 月 '+p.day+' 日　'+time(p.hour),false,p.player);
       if(p.day===data.day)head.append(node('span','','今天'));
       card.append(head,node('p','',p.text));
+      if(p.life?.length&&typeof FarmLog!=='undefined'){
+        const extra=node('details','db-life');
+        extra.append(node('summary','','今天還想告訴你 · '+p.life.length));
+        for(const k of p.life)extra.append(node('p','',FarmLog.remarks[k]));
+        card.append(extra);
+      }
       if(p.likeIds.length)card.append(node('div','db-likes','♥　'+p.likeIds.map(name).join('、')+' 按了讚'));
       for(const r of p.replies){
         const reply=node('div','db-reply');

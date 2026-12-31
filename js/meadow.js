@@ -71,7 +71,7 @@ const Meadow=(()=>{
  }
  function fieldPlan(s){
    const ripe=Farming.ready(s).length,growing=Farming.sown(s);
-   const left=growing.filter(i=>!s.farm[i].farmed&&!CROPS[s.farm[i].crop]?.hardy).length;
+   const left=Farming.remaining(s);
    const empty=Farming.empty(s).length,seeds=Farming.seeds(s).length;
    const task=ripe?'harvest':left||(!s.dogs.length&&growing.length)?'farm':empty&&seeds?'sow':null;
    return {ripe,left,empty,seeds,task};
@@ -120,12 +120,17 @@ const Meadow=(()=>{
  function board(){
    const s=Game.s,d=sheet((data(s).name||'四季牧場')+' · 今日清單'),day=!Game.isNight(s);
    add(d,'h3',Game.dateText()+' · '+Game.clockText(s));
-   const urgent=Requests.ensure(s).list.filter(q=>Requests.left(s,q)<=2).sort((a,b)=>a.until-b.until);
+   link(d,'四季之家 · 住宅方案與年度紀念冊',()=>LifeUI.open('四季之家',Almanac.main)).classList.add('years-open');
+   link(d,'經營手帳 · 花園、訂單、聚餐與山海工藝',()=>LifeUI.open('經營手帳',Studio.home)).classList.add('studio-open');
+   link(d,'一起生活 · 小狗約定、畜舍與村民手帳',Neighbors.home);
+   link(d,'牧場行事曆 · 這個月的安排',FarmCalendar.show).classList.add('cal-open');
+  for(const g of FarmCalendar.goals(s))add(d,'p','★ '+FarmCalendar.progress(s,g));
+  const urgent=Requests.ensure(s).list.filter(q=>Requests.left(s,q)<=2).sort((a,b)=>a.until-b.until);
    for(const q of urgent)link(d,(Requests.left(s,q)===1?'今天到期':'明天到期')+' · '+NPCS[q.npc].name+' · '+(Requests.ready(s,q)?'可交件':Requests.need(s,q)),()=>$('btn-req').click());
    link(d,'四季節慶 · '+Fairs.notice(s),FairsUI.show).classList.add('fair-today');
    const r=s.ranch,h=s.hive;
    const barn='畜舍 · '+(!r?'尚未領養':(r.care?'已照顧 '+r.care.count+' 隻':'待照顧 '+r.herd.length+' 隻')+' · 可領 '+Ranch.total(r.basket)+' 份');
-   const hive='蜂箱 · '+(!h?'尚未選蜜源':h.age===3?'優質蜜可採收':h.age===2?'可採蜜，等一天可升級':'成熟度 '+h.age+'/3')+(h&&h.age<3&&!Hive.count(s,h.source)?' · 缺少盛開蜜源':'');
+   const hive='蜂箱 · '+(!h?'尚未選蜜源':h.age===3?'優質蜜可採收':h.age===2?(Hive.count(s,h.source)?'可採蜜，保留蜜源一晚可升級':'可採蜜，補足蜜源才會升級'):'成熟度 '+h.age+'/3')+(h&&h.age<3&&!Hive.count(s,h.source)?' · 缺少盛開蜜源':'');
    if(!UI.inVillage)link(d,barn,()=>$('btn-ranch').click());else add(d,'p',barn);
    if(Life.daylight(s)&&!UI.inVillage)link(d,hive,()=>$('btn-garden').click());else add(d,'p',hive+' · 白天到花圃');
    if(!UI.inVillage){
@@ -158,7 +163,15 @@ const Meadow=(()=>{
    for(const q of Story.list(s)){
      link(d,NPCS[q.npc].name+' · '+q.title+' · '+(q.ready?'可推進':q.hint),()=>UI.inVillage?document.querySelector('[data-npc="'+q.npc+'"]').click():$('btn-req').click());
    }
-   for(const dog of stories(s))link(d,'📖 '+DOG_BY_ID[dog.id].name+' · 新故事',()=>DogUI.book(dog.id));
+   const unread=stories(s);
+  if(unread.length){
+    const box=add(d,'details','',null,'cal-stories');
+    add(box,'summary','夥伴新故事 · '+unread.length+' 隻');
+    box.ontoggle=()=>{
+      if(!box.open||box.childElementCount>1)return;
+      for(const dog of unread)link(box,'📖 '+DOG_BY_ID[dog.id].name+' · 新故事',()=>DogUI.book(dog.id));
+    };
+  }
    add(d,'p',calendar(s));api.extras?.(d,s);
    link(d,'🌙 結束今天',()=>$('btn-sleep').click());
  }
@@ -216,7 +229,7 @@ const Meadow=(()=>{
      const l=old.log;m.log={date:l.date,last:s.gold,credit:safe(l.credit),debit:safe(l.debit),trust:safe(l.trust)};
    }
    m.stamps=Array.isArray(old.stamps)?[...new Set(old.stamps.filter(v=>Number.isInteger(v)&&v>=0&&v<16))]:[];
-   m.pages=Array.isArray(old.pages)?old.pages.filter(v=>typeof v==='string').slice(0,60).map(v=>v.slice(0,900)):[];
+   m.pages=Array.isArray(old.pages)?old.pages.filter(v=>typeof v==='string').slice(0,60).map(v=>v.slice(0,3200)):[];
    m.name=cleanName(old.name);
    m.mail=(Array.isArray(old.mail)?old.mail:[]).filter(v=>v&&Number.isInteger(v.id)&&letters[v.id]&&typeof v.date==='string'&&/^\d+-\d+-\d+$/.test(v.date)).slice(0,24).map(v=>({id:v.id,date:v.date,read:v.read===true}));
    m.delivery=typeof old.delivery==='string'?old.delivery:'';
@@ -359,6 +372,7 @@ const Meadow=(()=>{
    const a=stamp(s),q=plan(s),today=Wild.dayKey(s);
    const met=s.dogs.filter(d=>d.met?.join('-')===today).map(d=>DOG_BY_ID[d.id].name);
    return [memory(s),Game.recap(),summary(s),...companions(s),
+      ...FarmLog.current(s).map(e=>e.text),
      a.done?'完成手札 · '+a.label+(q.first?' · 首次取得印記':' · 已收藏'):'',
      met.length?'初次相遇 · '+met.slice(0,6).join('、')+(met.length>6?' 等 '+met.length+' 隻':''):'',
      q.jobs?'今天替村民辦好了 '+q.jobs+' 件事。':'',
@@ -615,7 +629,7 @@ const Meadow=(()=>{
    ['秋收市集','為村裡的小攤摘一份作物。'],['楓葉下的魚影','橋下藏著一尾跟楓葉一樣快的魚。'],['濕漉漉的尾巴','回家幫小狗擦乾，陪牠一會。'],['霜降','陪小狗看霜。'],
    ['暖鍋食材','把一份新鮮的收成帶回屋裡。'],['冷溪的燈火','讓冬日的魚竿再彎一次吧。'],['屋簷滴水','陪小狗看雨。'],['雪地雙行印','村長想知道你的腳印旁有沒有小爪印。']
  ];
- letters.push(...outings,['夥伴留的小紙條','門邊多了一條紅白繩子。今晚來陪我玩吧！'],['訓練師的來信','一起走過的日子不會白費。去夥伴中心看看，離下一次成長還有多遠？']);
+ letters.push(...outings,['夥伴留的小紙條','門邊多了一條紅白繩子。白天來莊園陪我拔河吧！'],['訓練師的來信','一起走過的日子不會白費。去夥伴中心看看，離下一次成長還有多遠？']);
  const postcards=[
   ['奶奶想把第一束春花放在哪裡？','放在井邊','送到教室','來打水的人都留了一朵花，井邊快成花圃了。','孩子們照著花瓣畫了一隻粉紅色的小狗。'],
   ['小裁判想辦一場消暑賽，你選哪一種？','溪邊放紙船','樹蔭下接水球','你的小船繞過大石頭，第一個靠岸！','水球沒破，小狗卻把整桶水打翻了。'],
@@ -645,7 +659,7 @@ const Meadow=(()=>{
    const j=s.journal?.date===date?s.journal:{},day=s.hour<18;
    const sky=weather(s),hasDog=s.dogs.length>0;
    const kind=j.harvest?0:j.fish?1:day&&Farming.ready(s).length?0:
-     day&&Farming.sown(s).some(i=>!s.farm[i].farmed)?4:
+     day&&Farming.remaining(s)?4:
      day&&Farming.empty(s).length&&Farming.seeds(s).length&&(Requests.day(s)===1||sky==='晴'||!hasDog)?3:
      day&&sky==='多雲'?1:hasDog&&s.hour<22?2:5;
    return m.plan={date,kind};
@@ -878,4 +892,400 @@ const PlayMouth = (() => {
     if (!p || frames !== 2 || !Number.isFinite(k) || (frame && pose !== 'run')) return Meadow.muzzle(image, frames, frame);
     return { x:p[k]/100, y:p[k+1]/100 };
   };
+})();
+
+// 行事曆只推算固定日期與下一次產出，瀏覽不推進日程、不抽選事件。
+const FarmCalendar=(()=>{
+  const {add,link}=Meadow,limit=CONFIG.DAYS_PER_MONTH;
+  function date(s,n){
+    const index=(s.month-1)*limit+s.day-1+n,span=CONFIG.MONTHS_PER_YEAR*limit;
+    return Game.dateText({year:s.year+Math.floor(index/span),month:Math.floor(index/limit)%CONFIG.MONTHS_PER_YEAR+1,day:index%limit+1});
+  }
+  function harvest(s){
+    const r=s.ranch,h=s.hive,items=[];
+    if(r){
+      if(Ranch.total(r.basket))items.push([0,'收成籃可領 '+Ranch.total(r.basket)+' 份']);
+      const auto=!r.care&&r.auto&&Ranch.team(s).lead&&r.feed>=r.herd.length;
+      const totals=new Map();
+      r.herd.forEach((a,i)=>{
+        const today=r.care?i<r.care.count:auto||Life.daylight(s);
+        const n=Ranch.next(a)+(today?0:1),key=n+' '+a.kind;
+        if(!totals.has(key))totals.set(key,{n,good:Ranch.breeds[a.kind].good,count:0});
+        totals.get(key).count++;
+      });
+      for(const x of totals.values())items.push([x.n,'預計可領'+x.good+' × '+x.count]);
+    }
+    if(h){
+      const ok=Hive.count(s,h.source), name=Hive.names[h.source];
+      if(h.age>=2)items.push([0,(h.age===3?'優質':'')+name+(Life.daylight(s)?'可採收':'已成熟，白天可採')]);
+      if(h.age<3){
+        if(!ok)items.push([0,'缺少盛開的'+Hive.flowers[h.source]+'，蜂箱暫停累積']);
+        else{
+          if(h.age<2)items.push([2-h.age,'預計可採'+name]);
+          items.push([3-h.age,'持續保留蜜源且未採收，預計可採優質'+name]);
+        }
+      }
+    }
+    return items;
+  }
+  function plan(s){
+    const days=Array.from({length:limit},()=>[]),later=[];
+    const addDay=(day,tag,text)=>{
+      if(day>=1&&day<=limit)days[day-1].push({tag,text});
+      else if(day>limit)later.push(date(s,day-s.day)+' · '+text);
+    };
+    const event=Fairs.current(s),past=Fairs.done(s);
+    for(let day=6;day<=9;day++)addDay(day,'節慶',event.name+' · 18–20 時找'+NPCS[event.host].name+
+      (day===9?' · 最後一天':'')+(past?'（今年已參加）':day===s.day&&s.hour>=21?'（已散場）':''));
+    addDay(CONTEST.DAY,'大賽','小狗大賽 · '+Contest.theme(s).name+' · 18–21 時到村莊舞台'+(s.contest.done?'（已參賽）':''));
+    for(const q of s.req?.list||[])addDay(s.day+Requests.left(s,q)-1,'委託',NPCS[q.npc].name+'的委託到期 · '+(Requests.ready(s,q)?'目前可交件':Requests.need(s,q)));
+    for(const dog of s.dogs){
+      const day=(Array.isArray(dog.met)?dog.met:s.metSince)?.[2];
+      if(day&&Surprise.isAnniv({...s,day},dog))addDay(day,'紀念',DOG_BY_ID[dog.id].name+'相遇紀念日');
+    }
+    for(const [n,label] of harvest(s))addDay(s.day+n,'收成',label);
+    return {days,later};
+  }
+  const goals=s=>Keepsakes.goals.filter(g=>Array.isArray(s.trackedGoals)&&s.trackedGoals.includes(g.id));
+  const progress=(s,g)=>g.name+' · '+Math.min(g.value(s),g.max)+' / '+g.max+(g.have(s)?'　已達成':'');
+  async function option(s,button,field,value){
+    if(button.disabled||s!==Game.s||!button.isConnected)return false;
+    button.disabled=true;
+    const ok=await Game.change(s,[field],v=>{v[field]=value;return true});
+    button.disabled=false;
+    if(!ok)UI.toast('無法儲存設定，已保留先前的選擇。');
+    return ok&&s===Game.s&&button.isConnected;
+  }
+  function setting(parent,s){
+    const b=add(parent,'button','',async()=>{
+      if(await option(s,b,'skipDeadline',!s.skipDeadline))paint();
+    },'m-row cal-settings');
+    function paint(){b.textContent='睡前重要提醒 · '+(s.skipDeadline?'已關閉':'已開啟');b.setAttribute('aria-pressed',String(!s.skipDeadline))}
+    paint();
+  }
+  function show(){
+    const s=Game.s,d=Meadow.sheet('牧場行事曆 · 第'+s.year+'年 '+Game.seasonName(s)+'季'+Game.monthInSeason(s)+'月');
+    const {days,later}=plan(s),n=(CONFIG.MONTHS_PER_SEASON-s.month%CONFIG.MONTHS_PER_SEASON)%CONFIG.MONTHS_PER_SEASON*limit+limit-s.day;
+    const season=Wild.season(s);
+    add(d,'b',CONFIG.SEASONS[season]+'季 · '+(n?'今天過後還有 '+n+' 天':'今天是最後一天'));
+    add(d,'p',date(s,n+1)+' 換季。每天 6–9 時及 14–17 時退潮，可從碼頭出航。');
+    const grid=add(d,'div','',null,'cal-grid'),detail=add(d,'article','',null,'cal-detail');
+    detail.setAttribute('aria-live','polite');
+    function select(i){
+      Array.from(grid.children).forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)));
+      detail.replaceChildren();
+      add(detail,'b',Game.seasonName(s)+'季'+Game.monthInSeason(s)+' 月 '+(i+1)+' 日'+(s.day===i+1?' · 今天':''));
+      if(!days[i].length)add(detail,'p','這天沒有登記的事項。');
+      for(const e of days[i])add(detail,'p',e.tag+' · '+e.text);
+    }
+    days.forEach((list,i)=>{
+      const b=add(grid,'button','',()=>select(i));
+      const tags=[...new Set(list.map(e=>e.tag))];
+      if(i+1===s.day)b.setAttribute('aria-current','date');
+      add(b,'strong',(i+1===s.day?'今 ':'')+(i+1));
+      add(b,'small',tags.length?tags[0]+(tags.length>1?'＋'+(tags.length-1):''):'');
+      b.setAttribute('aria-label',(i+1)+'日 '+tags.join(' '));
+    });
+    select(s.day-1);
+    for(const t of later)add(d,'p',t);
+    add(d,'small','點日期查看詳情。畜產品按每天持續照顧估算，下次產出後會更新。');
+    const tracks=add(d,'details');add(tracks,'summary','追蹤收藏目標');
+    const bar=add(d,'div','',null,'cal-goals');
+    const refresh=()=>{
+      bar.replaceChildren();
+      for(const g of goals(s))add(bar,'p','★ '+progress(s,g));
+      if(!bar.childElementCount)add(bar,'small','展開上方清單，選擇想在今日清單看到的目標。');
+    };
+    for(const g of Keepsakes.goals){
+      const b=add(tracks,'button','',async()=>{
+        const ids=goals(s).map(x=>x.id);
+        if(await option(s,b,'trackedGoals',ids.includes(g.id)?ids.filter(k=>k!==g.id):ids.concat(g.id))){paint();refresh()}
+      },'m-row cal-track');
+      function paint(){
+        const on=goals(s).includes(g);
+        b.setAttribute('aria-pressed',String(on));b.textContent=(on?'★ ':'☆ ')+progress(s,g)+'　'+g.hint;
+      }
+      paint();
+    }
+    refresh();setting(d,s);link(d,'返回今日清單',Meadow.board);
+  }
+  function urgent(s){
+    if(s.skipDeadline||s.hour>=CONFIG.DAY_END)return [];
+    const out=[],evening={...s,hour:Math.max(s.hour,CONFIG.NIGHT_START)};
+    if(Contest.canEnter(evening))out.push('小狗大賽尚未參加 · 18–21 時到村莊舞台，目前連勝 '+s.streak+' 次');
+    if(s.day===9&&Fairs.ready(evening))out.push(Fairs.current(s).name+'最後一天 · 18–20 時找'+NPCS[Fairs.current(s).host].name);
+    for(const q of s.req?.list||[])if(Requests.left(s,q)===1&&Requests.ready(s,q))
+      out.push(NPCS[q.npc].name+'的委託今天到期 · '+(q.key?'材料已備齊':'隨行小狗符合條件'));
+    return out;
+  }
+  async function beforeSleep(s){
+    const notes=urgent(s);
+    if(!notes.length)return true;
+    const d=Meadow.sheet('今天還有 '+notes.length+' 件事值得留意');
+    let proceed=false;
+    for(const text of notes)add(d,'article',text);
+    add(d,'button','返回處理',()=>d.close(),'m-row cal-back');
+    add(d,'button','直接睡覺',()=>{proceed=true;d.close()},'m-row cal-sleep');
+    setting(d,s);
+    await new Promise(resolve=>d.addEventListener('close',resolve,{once:true}));
+    return proceed&&Game.s===s&&Game.canWrite();
+  }
+  return {show,plan,urgent,beforeSleep,goals,progress,harvest};
+})();
+
+
+
+// 共用手帳只做查閱和原子交易，播種、出餐、上架仍在各自的玩法內完成。
+const Studio=(()=>{
+  const goods=[
+    ['lake_pearl','珍珠檯燈','小小的湖光，照著窗邊的書頁。'],
+    ['ember','火心暖爐','銅框裡暖紅的礦心，映著牧犬的影子。'],
+    ['tablet','星圖壁掛','石板上的星座，指向回家的路。'],
+    ['coast_glass','海玻璃小桌','玻璃下的藍綠波紋像靜下來的海面。'],
+    ['coast_coral','海岸紀念瓶','一層珊瑚砂，封住那年夏天。'],
+    ['coast_chart','航海地圖壁飾','補綴的航線穿過三座小島。'],
+    ['coast_coin','潮汐銀幣展示盒','開蓋時，彷彿又聽見海浪。']
+  ];
+  const name=k=>Village.itemInfo(k).name;
+  const n=(root,text,tag='p')=>LifeUI.node(root,tag,'',text);
+  const btn=(root,text,fn,c='')=>LifeUI.button(root,c,text,fn);
+  const card=root=>LifeUI.node(root,'article','studio-card');
+  function home({s,root,go}){
+    n(root,'今天想準備什麼？','h3');
+    for(const [label,view] of [['花色手冊與庭院',flowers],['組合訂單與營業報表',orders],['聚餐與備料',meals],['山海圖紙與展示',craft],['密徑練習與本週挑戰',TrailsUI.index()]]){
+      btn(root,label,()=>go(view),'studio-link');
+    }
+    n(root,'播種時選「選區」可預覽地塊、向日葵範圍及收成日期。');
+  }
+  const back=(root,go)=>btn(root,'‹ 經營手帳',()=>go(home));
+  function flowers({s,root,go,save}){
+    back(root,go);
+    const g=s.garden||Garden.empty(),day=Life.day(s),season=Math.floor(day/30),i=season%4;
+    const want=[[0,2],[1,3],[3,4],[2,5]][i],done=want.every(id=>g.beds.some(x=>x?.ready&&x.id===id));
+    const key=['春日茶席','夏日花徑','秋日花窗','冬日星庭'][i];
+    n(root,key+' · 同時盛開 '+want.map(Garden.name).join('、'),'h3');
+    const owned=s.gardenThemes||[];
+    if(!owned.includes(i))btn(root,done?'收下主題布置':'等待花開',()=>save(t=>want.every(id=>t.garden?.beds.some(x=>x?.ready&&x.id===id))?{patch:{gardenThemes:[...owned,i],gardenScene:i}}:null,flowers),'theme-get').disabled=!done;
+    const scene=LifeUI.node(root,'div','garden-scene theme-'+(s.gardenScene??'plain'));
+    for(const b of g.beds){
+      const plot=LifeUI.node(scene,'div');
+      if(b)LifeUI.art(plot,'garden_flower_'+b.id,'ico');
+      n(plot,b?Garden.name(b.id)+(b.ready?'':' · 花苞'):'空地','small');
+    }
+    const themes=LifeUI.node(root,'div','studio-themes');
+    for(const j of owned)btn(themes,(j===s.gardenScene?'✓ ':'')+['茶席','花徑','花窗','星庭'][j],()=>save(()=>({patch:{gardenScene:j}}),flowers));
+    n(root,'種植或採花後隔晨開花。今晚先採蜜，再開花。','small');
+    if(s.hive)n(root,Hive.names[s.hive.source]+' · 盛開蜜源 '+Hive.count(s,s.hive.source)+' 株 · '+s.hive.age+' / 3 晚');
+    for(let id=0;id<6;id++){
+      const q=card(root),sources=Hive.names.filter((_,j)=>Hive.count({garden:{beds:[{id,ready:true}]}},j));
+      n(q,Garden.name(id)+(g.colorsSeen?.includes(id)?' ✓':'')+' · '+sources.join('、'),'strong');
+      const bugs=Butterfly.catalog.filter(b=>b.color===Garden.tones[id]);
+      n(q,bugs.map(b=>b.name+' '+b.seasons.map(z=>CONFIG.SEASONS[z]).join('')+' '+b.from+'–'+b.to+' 時').join(' ／ ')||'尚無偏好這種顏色的蝴蝶','small');
+    }
+    n(root,'已成功育種','h3');
+    for(const code of g.crosses||[]){const [a,b,c]=code.split('-').map(Number);n(root,Garden.name(a)+' ＋ '+Garden.name(b)+' → '+Garden.name(c))}
+    if(!g.crosses?.length)n(root,'相鄰同種花授粉後，隔晨記下親株和子代。');
+  }
+  function orders({s,root,go,save}){
+    back(root,go);
+    const day=Life.day(s),p=s.parcel||{};
+    n(root,'自選組合 · 三件全數成交多 18 金幣，未完成不扣款。');
+    for(const k of [day,day+1]){
+      const a=Parcel.offer(k),box=card(root),on=Parcel.chosen(s,k);
+      n(box,(k===day?'今天':'明天')+' · '+CONFIG.SEASONS[a.season]+'季 · '+NPCS[Stall.tastes[a.id][0]].name,'strong');
+      n(box,a.title+' · '+a.items.map(name).join(' ＋ '));
+      if(k===day&&s.stall?.closed)n(box,s.stall.receipt.some(x=>x.bundle)?'已完成':'已收攤');
+      else btn(box,on?'取消承接':'承接組合',()=>save(t=>Parcel.accept(t,k),orders),'take-parcel');
+      if(s.stallVisits?.[a.id]>=3)n(box,'熟客來訪 · '+a.event,'small');
+    }
+    btn(root,'合併查看餐館備料',()=>go(meals));
+    n(root,'營業報表 · 自更新後起算','h3');
+    for(const [key,label,len] of [['week','本週',7],['season','本季',30],['total','累計',0]]){
+      const id=len?Math.floor(day/len):0;
+      for(const j of len?[id,id-1]:[0]){
+        if(j<0)continue;
+        const x=[p[key],p['last'+key]].find(v=>v?.id===j);
+        n(root,(j===id?label:label.replace('本','上'))+' · '+(x?.n||0)+' 件 ／ '+(x?.gold||0)+' 金幣 ／ '+(x?.orders||0)+' 組合');
+      }
+    }
+    n(root,[3,12,30].map((v,i)=>(p.total?.n>=v?'✓ ':'◇ ')+['開張','街坊好店','村莊名店'][i]+' '+v+' 件').join('　'));
+  }
+  function meals({root,s,go}){
+    back(root,go);
+    const [who,a,b]=Kitchen.banquet(s),day=Life.day(s);
+    n(root,who+' · 季節聚餐','h3');
+    const needs={};
+    const plus=k=>needs[k]=(needs[k]||0)+1;
+    for(const id of [a,b]){
+      const r=Kitchen.recipe(id),served=Kitchen.today(s).includes(id);
+      n(root,(served?'✓ ':'◇ ')+r.title);
+      if(!served)for(const [key,count] of Object.entries(Kitchen.materials(id,Kitchen.suggest(s,r))))for(let j=0;j<count;j++)plus(key);
+    }
+    if(s.kitchen?.banquets?.includes(Wild.season(s)))n(root,'已留下本季聚餐紀念。');
+    n(root,'在餐館同一晚送出兩道菜。下方合計尚未供應的餐點及已接組合，扣除已上架商品。');
+    for(const k of [day,day+1])if(Parcel.chosen(s,k)&&!(k===day&&s.stall?.closed))
+      for(const item of Parcel.offer(k).items)if(k!==day||!s.stall?.slots.some(x=>x?.key===item))plus(item);
+    for(const [key,count] of Object.entries(needs)){
+      const have=Requests.forSale(s,key).free;
+      n(root,name(key)+' · 可動用 '+have+' ／ 需要 '+count+(count>have?'　缺 '+(count-have):' ✓'));
+    }
+    n(root,'此表採扣除個人保留後的數量。料理仍可手動使用個人保留。','small');
+    btn(root,'查看訂單',()=>go(orders));
+    n(root,'特色餐 · 最佳手動完成度','h3');
+    for(const r of Kitchen.specials){
+      const row=s.kitchen?.book[r.id];
+      n(root,r.title+' · '+(r.guest!=null?Bistro.guests[r.guest].name+'熟客':CONFIG.SEASONS[r.season]+'季')+' · '+(row?.best==null?'尚無紀錄':row.best+'/3'));
+    }
+  }
+  function build(s,i){
+    const key=goods[i]?.[0];
+    if(!Number.isInteger(i)||!key||!Life.daylight(s)||s.artifacts?.includes(i)||Requests.forSale(s,key).free<1)return;
+    const inventory=Life.stock(s.inventory,{[key]:-1});
+    if(inventory)return {patch:{inventory,artifacts:[...s.artifacts||[],i],exhibit:i},hours:1};
+  }
+  function display(root,s){
+    if(!s.artifacts?.includes(s.exhibit)||!goods[s.exhibit])return;
+    const [k,title,txt]=goods[s.exhibit],box=LifeUI.node(root,'div','studio-display');
+    LifeUI.art(box,Life.goods[k].code,'ico');n(box,title,'strong');n(box,txt);
+  }
+  function craft({s,root,go,save}){
+    back(root,go);display(root,s);
+    btn(root,'湖心珍珠耳扣 · 前往犬飾工坊',()=>go(FineryUI.view()),'studio-pearl');
+    n(root,'山海材料圖鑑 · 每張圖紙可製作一次，白天花 1 小時，保留探索圖鑑與密徑進度。');
+    for(const [i,[k,title]] of goods.entries()){
+      const box=card(root),free=Requests.forSale(s,k).free;
+      LifeUI.art(box,Life.goods[k].code,'ico');n(box,title,'strong');
+      n(box,name(k)+' × 1 · 可用 '+free);
+      if(s.artifacts?.includes(i))btn(box,s.exhibit===i?'展示中':'換上展臺',()=>save(()=>({patch:{exhibit:i}}),craft),'exhibit').disabled=s.exhibit===i;
+      else btn(box,'製作 · 1 小時',()=>save(t=>build(t,i),craft,'已放上紀念展臺。'),'build-art').disabled=!Life.daylight(s)||!free;
+    }
+  }
+  return {home,flowers,orders,craft,build,display,meals,goods};
+})();
+
+
+// 四季之家共用原有生活視窗與交易。
+const Almanac=(()=>{
+  const line=(r,t)=>LifeUI.node(r,'p','year-line',t);
+  const btn=(r,t,f,c='')=>LifeUI.button(r,c,t,f);
+  const name=id=>DOG_BY_ID[id]?.name||'尚未選出';
+  const back=({root,go})=>btn(root,'‹ 四季之家',()=>go(main));
+  function main({root,s,go}){
+    if(Home.def(s))for(let i=0;i<4;i++)btn(root,'春夏秋冬'[i]+' · '+(s.roomPlans?.[i]?'預覽住宅':'空白方案'),()=>go(room(i)),'slot-'+i);
+    else line(root,'擁有住宅後可保存四季布置。');
+    for(const [label,page,c] of [['住宅紀念櫃',shelf,'shelf'],['年度目標與紀念冊',book(s.year),'book-year'],['歷屆大賽與個犬履歷',history(),'races'],['默契表演賽',show(),'duet']])btn(root,label,()=>go(page),c);
+  }
+  const room=(i,overwrite=false)=>ctx=>{
+    const {s,root,go,save}=ctx,p=s.roomPlans?.[i],data=p||SeasonRooms.capture(s);
+    back(ctx);line(root,'春夏秋冬'[i]+' · '+(p?'已保存':'目前住宅')+'　'+(HOME_ROOMS[Home.def(s).room].name));
+    const {why}=SeasonRooms.inspect(s,data);
+    if(why)line(root,why);
+    else{
+      const r=Home.roomOf(data.type,data.walls),map=LifeUI.node(root,'div','year-map');
+      map.style.gridTemplateColumns='repeat('+r.w+',1fr)';
+      const marks=new Map();
+      marks.set([0,r.door].join(),'門');
+      for(const xy of r.wall||[])marks.set(String(xy),'■');
+      for(const g of r.gates||[])for(const xy of g.cells)marks.set(String(xy),'門');
+      data.items.forEach((it,j)=>{
+        for(const xy of HomeGrid.cells(it))marks.set(String(xy),j+1);
+        marks.set([it.x,it.y].join(),j+1);
+      });
+      for(let y=0;y<r.d;y++)for(let x=0;x<r.w;x++)LifeUI.node(map,'span','',marks.get([x,y].join())||'');
+      line(root,'入住 · '+(data.live.map(name).join('、')||'無')+'　■ 牆');
+      line(root,data.items.map((it,j)=>(j+1)+' '+HOME_ITEMS[it.kind].name+(data.beds[it.id]?'／'+name(data.beds[it.id]):'')).join('　')||'空屋');
+      if(p&&!overwrite)btn(root,'套用布置與入住名單，其他家具收回倉庫',()=>save(t=>SeasonRooms.apply(t,i),room(i),'住宅已更新'),'apply-room');
+    }
+    if(p&&!overwrite)btn(root,'改存目前住宅',()=>go(room(i,true)));
+    else btn(root,overwrite?'確認覆寫此季方案':'保存目前住宅',()=>save(t=>SeasonRooms.store(t,i),room(i),'已保存'),'save-room');
+  };
+  function collection(s){
+    const out=new Map();
+    Fairs.events.forEach((f,i)=>[0,1].forEach(j=>{if(s.fairs?.[i]?.seen&(1<<j))out.set('fair'+i+j,[f.name+' · '+(j+1),f.tales[j]])}));
+    for(const f of FISH){const a=FishLog.get(s,f.id);if(a.n)out.set('fish'+f.id,[f.name,a.max+' 公分 · 共 '+a.n+' 尾','fish_'+f.id])}
+    for(const [k,v] of Object.entries({...s.depths?.collection,...s.coast?.book}))if(v&&Life.goods[k])out.set(k,[Life.goods[k].name,'山海採集紀念',Life.goods[k].code]);
+    for(const i of s.artifacts||[]){const [k,title,desc]=Studio.goods[i];out.set('craft'+i,[title,desc,Life.goods[k]?.code])}
+    for(const d of s.dogs)if(d.honor||Object.values(s.farmYears||{}).some(a=>Object.values(a.races||{}).some(r=>r.win&&r.id===d.id)))out.set('cup'+d.id,['🏆 '+name(d.id),'小狗大賽勝利紀念']);
+    return out;
+  }
+  function showcase(box,s){
+    if(!s.homeShow)return;
+    const item=collection(s).get(s.homeShow);if(!item)return;
+    const [title,desc,icon]=item,b=btn(box,'紀念櫃 · '+title,()=>{b.textContent=b.textContent===desc?'紀念櫃 · '+title:desc},'home-memory');
+    if(icon)LifeUI.art(b,icon,'year-icon');
+  }
+  function shelf(ctx){
+    const {root,s,save}=ctx;back(ctx);
+    line(root,'在家中展示一件紀念品，點選展品可閱讀故事。收藏不會消耗。');
+    if(s.homeShow)btn(root,'收起展品',()=>save(()=>({patch:{homeShow:''}}),shelf,'已收起'));
+    const list=collection(s);
+    if(!list.size)line(root,'參加節慶、大賽、釣魚或探索後再來看看。');
+    for(const [k,[title,desc]] of list)btn(root,(s.homeShow===k?'展示中 · ':'')+title+'　'+desc,()=>save(()=>({patch:{homeShow:k}}),shelf,'已展示'),'display-one');
+  }
+  const years=s=>[...new Set([s.year,...Object.keys(s.yearStats||{}).map(k=>+k.split('-')[0]),...Object.keys(s.farmYears||{}).map(Number)])].sort((a,b)=>b-a);
+  function chooser(root,list,value,fn){
+    const sel=LifeUI.node(root,'select','year-select');
+    for(const [id,label] of list)sel.add(new Option(label,id));
+    sel.value=value;sel.onchange=()=>fn(sel.value);
+  }
+  const book=y=>ctx=>{
+    const {root,s,go,save}=ctx,a=FarmYears.row(s,y),r=FarmYears.summary(s,y),ys=years(s);
+    back(ctx);chooser(root,ys.map(n=>[n,'第 '+n+' 年']),y,n=>go(book(+n)));
+    const best=ys.map(n=>[n,FarmYears.summary(s,n)]).filter(x=>x[1].days).sort((a,b)=>b[1].credit-a[1].credit)[0];
+    if(best)line(root,'最佳牧場 · 第 '+best[0]+' 年，收入 '+best[1].credit);
+    line(root,r.days+' 天 · 收入 '+r.credit+' · 代表犬 '+name(r.star));
+    if(y===s.year&&s.dogs.length)chooser(root,[['','自動選擇相處最多的犬'],...s.dogs.map(d=>[d.id,name(d.id)])],a.star||'',id=>save(t=>FarmYears.change(t,{star:id}),book(y),'已更新代表犬'));
+    line(root,(y===s.year?'目前領先':'年度冠軍')+' · '+name(r.champ)+(r.champ?'　'+r.wins[r.champ]+' 勝':''));
+    line(root,'自由複選，晚間結算，可隨時取消。舊年度只列已知進度。');
+    FarmYears.goals.forEach(([label,unit,n],i)=>{
+      const t=(a.goals?.includes(i)?'★ ':'☆ ')+label+' · '+unit+' '+r.counts[i]+'/'+n+(r.counts[i]>=n?' 達成':'');
+      if(y===s.year)btn(root,t,()=>save(t=>FarmYears.toggle(t,i),book(y),'目標已更新'),'goal-'+i);
+      else line(root,t);
+    });
+    if(y>=2)line(root,'第 '+y+' 年紀念信 · '+(y>=5?'年輪已繞了好多圈，門邊還有當初的小爪印。':y>=3?'村民又送來一籃種子，說第三年的田埂最香。':'第二次春風來時，村裡的孩子已認得你回家的腳步。'));
+    for(const id of a.friends||[])line(root,'滿信賴 · '+name(id)+' 在第 '+y+' 年'+(r.star===id?'陪你拍下牧場的年度合照。':'把最喜歡的玩具留在你的靴子旁。'));
+    for(const [pair,n] of Object.entries(a.show||{}))line(root,'表演賽 · '+pair.split('|').map(name).join('、')+'　最佳 '+n+'/6');
+  };
+  const history=(id='')=>ctx=>{
+    const {root,s,go}=ctx;back(ctx);
+    chooser(root,[['','所有參賽犬'],...s.dogs.map(d=>[d.id,name(d.id)])],id,n=>go(history(n)));
+    const highs=new Map();
+    for(const y of years(s))for(const [m,r] of Object.entries(FarmYears.row(s,y).races||{}).reverse()){
+      if(id&&id!==r.id)continue;
+      const k=name(r.id)+' · '+CONTEST.THEMES.find(t=>t.id===r.theme)?.name;
+      highs.set(k,Math.max(highs.get(k)||0,r.score));
+      line(root,y+' 年 '+m+' 月 · '+k+'　'+r.score+' 比 '+r.other+(r.win?' 勝':' 敗'));
+    }
+    if(!highs.size)line(root,'尚無紀錄，從下次正式大賽開始收錄。');
+    for(const [k,n] of highs)line(root,k+'　個人最高 '+n);
+  };
+  const show=(id,buddy)=>ctx=>{
+    const {s,root,go,save}=ctx;back(ctx);
+    line(root,'記住六個口令，再依序演出。雙犬輪流上場。不消耗時間，不影響連勝。');
+    if(!s.dogs.length)return line(root,'先迎接一隻小狗吧。');
+    id=id||s.dogs[0].id;
+    chooser(root,s.dogs.map(d=>[d.id,name(d.id)]),id,n=>go(show(n)));
+    const pals=s.dogs.filter(d=>d.id!==id&&Pals.isPal(s,id,d.id));
+    chooser(root,[['','單犬表演'],...pals.map(d=>[d.id,'熟伴 · '+name(d.id)])],buddy||'',n=>go(show(id,n)));
+    const seq=Array.from({length:6},()=>Math.floor(Math.random()*3)),moves=['坐下','握手','轉圈'];
+    const cue=line(root,seq.map(n=>moves[n]).join(' › '));
+    const start=btn(root,'記好了，開始',()=>{
+      start.remove();let i=0,score=0;
+      const board=LifeUI.node(root,'div'),prompt=()=>cue.textContent=(i+1)+'/6 · '+name(i%2&&buddy||id);
+      prompt();
+      moves.forEach((m,n)=>btn(board,m,()=>{
+        if(seq[i++]===n)score++;
+        if(i<6)return prompt();
+        go(result=>{
+        const {root,save}=result;back(result);line(root,'演出完成 · '+score+'/6');
+        const key=[id,buddy].filter(Boolean).sort().join('|');
+        btn(root,'記錄成績',()=>save(t=>{
+          const old=FarmYears.row(t).show||{};
+          return FarmYears.change(t,{show:{...old,[key]:Math.max(score,old[key]||0)}});
+        },book(s.year),'已記下表演賽最佳成績'),'save-show');
+        });
+      },'move-'+n));
+    },'begin-show');
+  };
+  return {main,showcase,collection,book,history,show};
 })();

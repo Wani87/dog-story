@@ -15,6 +15,7 @@ const GardenUI=(()=>{
       const locked=i=>p&&(p.a===i||p.b===i);
       const toolbar=node(root,'div','lf-bar');
       node(toolbar,'strong','',Game.clockText()+' · 花圃');
+      button(toolbar,'flower-book','花色手冊',()=>go(Studio.flowers));
       button(toolbar,'fw-open','犬飾工坊',()=>go(FineryUI.view()));
       button(toolbar,'gd-hive',s.hive?.age>=2?'蜂箱 · 可採收':'查看蜂箱',()=>go(HiveUI.view));
       if(g.last!==null&&g.seeds[g.last])node(root,'div','lf-info','最近育成 · '+G.name(g.last)+'　庫存 '+g.seeds[g.last]);
@@ -38,6 +39,10 @@ const GardenUI=(()=>{
       }
       const box=node(layout,'div','lf-stack');
       function act(label,op,j,msg,disabled=false){
+        if(s.hive&&s.hive.age<3&&['clear','craft'].includes(op)&&Hive.count(s,s.hive.source)){
+          const after=G.act(s,op,sel,j);
+          if(after&&!Hive.count({garden:after.patch.garden},s.hive.source))label+=' · 今晚將失去蜜源';
+        }
         const b=button(box,'gd-'+op,label,()=>save(s=>G.act(s,op,sel,j),view(),msg));
         b.disabled=disabled;b.dataset.option=j;return b;
       }

@@ -25,6 +25,7 @@ const Ranch = (() => {
     const b=breeds[a.kind];
     return a.days<b.grow ? b.grow-a.days : b.cycle-(a.days-b.grow)%b.cycle;
   };
+  const stamp=s=>'第'+s.year+'年 '+['春','夏','秋','冬'][Math.floor((s.month-1)/2)]+'季'+(s.month%2||2)+'月'+s.day+'日';
   function team(s,r=s.ranch) {
     const has = id => id && s.dogs.some(d=>d.id===id);
     const lead=has(r?.lead)?r.lead:has(s.party?.[0])?s.party[0]:s.dogs[0]?.id||'';
@@ -42,6 +43,9 @@ const Ranch = (() => {
     const seen={};
     for(const a of r.herd){
       if(!a||typeof a.kind!=='string'||!Object.hasOwn(breeds,a.kind)||!limit(a.days)||!limit(a.bond,100))invalid();
+      if(typeof a.nickname!=='string'||!a.nickname.trim())delete a.nickname;
+      else a.nickname=a.nickname.trim().slice(0,12);
+      for(const k of ['produced','premium'])if(!limit(a[k]))delete a[k];
       if((seen[a.kind]=(seen[a.kind]||0)+1)>3)invalid();
     }
     for(const [key,n] of Object.entries(r.basket)) if(!goods[key]||!limit(n))invalid();
@@ -97,14 +101,14 @@ const Ranch = (() => {
     if(check(s,op,arg))return false;
     if(op==='start'){
       s.ranch=empty();s.ranch.lead=team(s).lead;s.ranch.feed=6;
-      s.ranch.herd.push({kind:'sheep',days:0,bond:0});return true;
+      s.ranch.herd.push({kind:'sheep',adopted:stamp(s),days:0,bond:0});return true;
     }
     const r=s.ranch;
     switch(op){
       case 'collect':
         for(const [k,n] of Object.entries(r.basket))s.inventory[k]=(s.inventory[k]||0)+n;
         r.basket={}; break;
-      case 'buy': s.gold-=breeds[arg].cost;r.herd.push({kind:arg,days:0,bond:0});break;
+      case 'buy': s.gold-=breeds[arg].cost;r.herd.push({kind:arg,adopted:stamp(s),days:0,bond:0});break;
       case 'expand': {
         const lv=levels[++r.level];s.gold-=lv.cost;
         for(const [k,n] of Object.entries(lv.items))use(s,k,n);
@@ -121,6 +125,9 @@ const Ranch = (() => {
             Dogs.together(s,id);Dogs.gainTrust(s,id,2);
             r.training[id]=(r.training[id]||0)+1;
           }
+          const key=lead+'|'+helper;
+          const log=(r.workbook??={})[key]??={n:0,ridge:0,first:stamp(s)};
+          log.n++;if(arg==='ridge')log.ridge++;
           r.rounds++;
         } else r.feed-=r.herd.length;
         r.care={day:Wild.dayKey(s),kind:op,count:r.herd.length};
@@ -144,9 +151,13 @@ const Ranch = (() => {
     }
     for(const a of r.herd.slice(0,count)){
       const b=breeds[a.kind];
-      a.days++;a.bond=Math.min(100,a.bond+(c?.kind==='graze'?8:4));
+      const before=a.bond;a.days++;a.bond=Math.min(100,a.bond+(c?.kind==='graze'?8:4));
+      if(before<100&&a.bond===100)a.friend=stamp(s);
       if(a.days>=b.grow&&(a.days-b.grow)%b.cycle===0){
         const k='ranch_'+a.kind+(a.bond>=50?'_plus':'');
+        if(a.days===b.grow)a.first=stamp(s);
+        a.produced=(a.produced||0)+1;
+        if(a.bond>=50)a.premium=(a.premium||0)+1;
         r.basket[k]=(r.basket[k]||0)+1;
       }
     }

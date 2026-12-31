@@ -81,7 +81,7 @@ const KitchenUI = (() => {
     }
     // 開餐館後可以立即選菜。圖片晚到只填入當頁，不重畫菜單或改變交易狀態。
     function heading(box,r,title=r.title){
-      const code=r.mix?r.dishArt:'dish_'+r.id;
+      const code=r.dishArt||'dish_'+r.id;
       if(!dishes||!code){
         add(box,'h3',title);
         return box;
@@ -104,6 +104,7 @@ const KitchenUI = (() => {
       const q=Kitchen.quote(s,r.id,premium);
       const row=add(box,'article','',null,'lk-recipe');
       const caption=heading(row,r);
+      if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'的熟客餐':CONFIG.SEASONS[r.season]+'季限定');
       if(q.bonus)add(caption,'strong','今日招牌 ＋5',null,'lk-special');
       ingredients(row,r,premium);
       add(row,'p','直接賣 '+q.base+' · 普通 '+q.normal+' · 拿手 '+q.perfect,null,'lk-prices');
@@ -118,7 +119,9 @@ const KitchenUI = (() => {
       add(body,'p','每份 1 小時，每晚最多 2 份，同一道限做一次。'+(grades?'蛋奶可在確認餐點時選等級。':''));
       add(body,'small','食材為可用／需要，不含委託預留。收款以金幣計，已含招牌加價。');
       const list=add(body,'div','',null,'lk-menu');
-      for(const r of Kitchen.recipes){
+      const [guests,a,b]=Kitchen.banquet?.(s)||[];
+      if(guests)add(list,'p',guests+' · 聚餐 '+[a,b].map(id=>(Kitchen.today(s).includes(id)?'✓ ':'')+Kitchen.recipe(id).title).join(' ＋ '));
+      for(const r of [...Kitchen.recipes,...(Kitchen.specials||[]).filter(x=>x.season==null||x.season===Wild.season(s))]){
         const premium=grades?Kitchen.suggest(s,r):[];
         const row=card(list,r,premium),reason=Kitchen.check(s,r.id,premium);
         const b=button(row,r.id,premium.length?'選用優質品':'選這道',()=>choose(r,premium),'lk-primary');
@@ -159,10 +162,12 @@ const KitchenUI = (() => {
       }
       search.oninput=refresh;
       const custom=Object.keys(s.kitchen?.book||{}).filter(id=>id.startsWith('mix:')).map(id=>Kitchen.recipe(id)).filter(Boolean);
-      for(const r of [...Kitchen.recipes,...custom]){
+      for(const r of [...Kitchen.recipes,...(Kitchen.specials||[]),...custom]){
         const id=r.id,row=add(list,'article','',null,'lk-recipe'),entry=s.kitchen?.book[id];
         const caption=heading(row,r),premium=Kitchen.suggest(s,r),reason=Kitchen.check(s,id,premium);
         add(caption,'p',Kitchen.unlocked(s,id)?'累計 '+(entry?.count||0)+' 份 · 拿手 '+(entry?.perfect||0)+' 次':'完成一道家常菜後解鎖');
+        if(entry?.best!=null)add(caption,'small','手動最佳 '+entry.best+'/3');
+        if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'熟客餐':CONFIG.SEASONS[r.season]+'季限定');
         const materials=Object.entries(Kitchen.materials(id,premium)).map(([k,n])=>Village.itemInfo(k).name+' ×'+n).join('、');
         add(row,'p',materials);
         const star=button(row,'star-'+id,'收藏',async()=>{
@@ -251,7 +256,7 @@ const KitchenUI = (() => {
       saving=true;body.inert=true;x.disabled=true;
       const status=await Game.commit(state=>{
         if(state!==s||!active()||s.hour!==hour)return null;
-        const next=Kitchen.plan(s,r.id,perfect,premium);
+        const next=Kitchen.plan(s,r.id,perfect,premium,ticket.manual?hits.filter(Boolean).length:undefined);
         if(!next||next.gold-s.gold!==paid)return null;
         const {gold,inventory,kitchen,journal,regulars}=s;
         const undo=()=>{
@@ -283,6 +288,8 @@ const KitchenUI = (() => {
         const g=Bistro.guest(s),n=s.regulars[Bistro.guests.indexOf(g)];
         if(Bistro.likes(g,r))add(receipt,'p',g.name+' · '+(n>=3?'熟客 「'+g.line+'」':'來訪 '+n+' / 3'));
       }
+      if(ticket.manual&&s.kitchen.book[r.id].best!=null)add(receipt,'p','完成 '+hits.filter(Boolean).length+'/3 · 個人最佳 '+s.kitchen.book[r.id].best+'/3');
+      if(Kitchen.banquet?.(s).slice(1).every(id=>Kitchen.today(s).includes(id)))add(receipt,'strong','聚餐完成 · '+Kitchen.banquet(s)[0]+'一起留下了晚餐紀念。');
       if(first)add(receipt,'p','已解鎖三道畜產菜，現在可以用蛋奶做菜了。');
       add(receipt,'p',remaining());
       const actions=add(receipt,'div','',null,'lk-actions');

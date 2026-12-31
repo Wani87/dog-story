@@ -2,8 +2,8 @@
 // 三種：time 看準時機點、mash 快速連點、hold 按住再放開。每個事件用哪一種寫在 patrol.js 的 TRIP_ACT。
 const ACT = {
   NAME: { time: '看準時機', mash: '快速連點', hold: '按住再放開' },
-  HINT: { time: '跑進綠色範圍的時候，點一下！', mash: '一直點、一直點，把它填滿！', hold: '按住往前走，停在綠色範圍時放開' },
-  BTN: { time: '點！', mash: '連點！', hold: '按住' },
+  HINT: { time: '跑進菱形框的時候，點一下！', mash: '連點或持續按住，填滿木條！', hold: '按住往前走，停在綠色範圍時放開' },
+  BTN: { time: '點！', mash: '連點或按住', hold: '按住' },
   LEVEL: [[0.8, '容易'], [0.6, '普通'], [0.42, '有點難'], [0, '很難']],     // 按鈕上的難度字
   NEED: { time: { safe: 2, bold: 3, dog: 2 }, hold: { safe: 1, bold: 2, dog: 1 } },      // 要成功幾次
   MISS: 1,                                    // 可以失手幾次（連點沒有）
@@ -67,6 +67,8 @@ const ActGame = (() => {
     const paint = () => {
       mark.style.left = st.x * 100 + '%'; mark.classList.toggle('back', st.kind === 'time' && st.dir < 0);
       if (st.kind === 'mash') { fill.style.width = st.x * 100 + '%'; const s = Math.max(0, ACT.mash.SEC - st.t); dots.textContent = st.on ? s.toFixed(1) + ' 秒' : '點了就開始'; return; }
+      green.textContent='◆';
+      btn.textContent=inside(st)?(st.kind==='hold'?'◆ 放開':'◆ 點！'):ACT.BTN[st.kind];
       green.style.left = st.z * 100 + '%'; green.style.width = st.w * 100 + '%';
       dots.textContent = '●'.repeat(st.hit) + '○'.repeat(st.need - st.hit) + (st.miss ? '　可以失手 1 次' : '　不能再失手了');
     };
@@ -79,7 +81,7 @@ const ActGame = (() => {
     };
     return new Promise(res => {
       let last = performance.now(), raf = 0, ended = false;
-      const down = e => { if (e.button) return; e.preventDefault(); press(st); btn.classList.add('on'); noted(); };
+      let repeatAt=0;const down = e => { if (e.button) return; e.preventDefault(); repeatAt=performance.now()+180; press(st); btn.classList.add('on'); noted(); };
       const up = () => { btn.classList.remove('on'); release(st); noted(); };
       const key = e => { if (!['Space', 'Enter', 'KeyE'].includes(e.code)) return; e.preventDefault(); e.stopPropagation(); if (e.type === 'keydown') { if (!e.repeat) down(e); } else up(); };
       const end = v => {
@@ -90,7 +92,10 @@ const ActGame = (() => {
       quit = () => end(null);
       ov.addEventListener('pointerdown', down); ['pointerup', 'pointercancel', 'blur'].forEach(k => window.addEventListener(k, up)); ['keydown', 'keyup'].forEach(k => window.addEventListener(k, key, true));
       const frame = now => {
-        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now; step(st, dt); noted(); paint();
+        if(document.hidden){last=now;raf=requestAnimationFrame(frame);return}
+        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+        if(st.kind==='mash'&&btn.classList.contains('on')&&now>=repeatAt){press(st);repeatAt=now+145}
+        step(st, dt); noted(); paint();
         if (st.result) { root.classList.add(st.result); const win = st.result === 'win'; if (st.kind === 'mash') flash(win ? 'hit' : 'miss', win ? '讚！' : '時間到'); setTimeout(() => end(win), 480); return; }
         raf = requestAnimationFrame(frame);
       };

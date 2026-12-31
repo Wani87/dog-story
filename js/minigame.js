@@ -191,7 +191,7 @@ const FishGame = (() => {
         else if (P.stages) t = `三段搏鬥　第 ${st.stage + 1} 段${known ? '：' + W.name : ''}　還有 ${Math.max(0, Math.ceil(FISHING.TIME_LIMIT - st.time))} 秒`;
         else t = known ? `${W.name}：${W.tip}` : '第一次遇到，看看牠怎麼游';
         if (!timed && !st.hidden && st.time < st.noticeUntil) t = DOG_BY_ID[P.assisted ? P.skill.pal : P.skill.dog.id].name + ' · ' + st.notice;
-        if (t !== said) tip.textContent = said = t;
+        if(!st.hidden)t+=' · '+(st.inside?'◆ 框內':'◇ 框外')+' · ← →'; if (t !== said) tip.textContent = said = t;
       };
       let barkT = 0; const bark = () => { Sound.play('bark',P.guide); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
       const move = e => {
@@ -200,9 +200,17 @@ const FishGame = (() => {
       };
       ov.addEventListener('pointermove', move);
       ov.addEventListener('pointerdown', move);      // 手機：點一下，木框就到那裡
+      const steer=e=>{
+        if(!['ArrowLeft','ArrowRight'].includes(e.key)||ended||document.hidden)return;
+        e.preventDefault();e.stopImmediatePropagation();
+        input.x=Math.min(1,Math.max(0,input.x+(e.key==='ArrowLeft'?-.04:.04)));
+        input.idle=false;st.on=true;
+      };
+      window.addEventListener('keydown',steer,true);
+      tip.textContent+=' · ← → 移動木框';
       let last = performance.now(), ended = false, seenX = null;
       const end = v => {
-        if (ended) return; ended = true; quit = null; clearTimeout(barkT); FX.clear(); $('fish-box').classList.remove('lost'); const sp = $('fish-box').querySelector('.fish-lost'); if (sp) sp.remove();
+        if (ended) return; ended = true; window.removeEventListener("keydown",steer,true); quit = null; clearTimeout(barkT); FX.clear(); $('fish-box').classList.remove('lost'); const sp = $('fish-box').querySelector('.fish-lost'); if (sp) sp.remove();
         ov.classList.add('hidden');
         ov.removeEventListener('pointermove', move);
         ov.removeEventListener('pointerdown', move);
@@ -210,12 +218,13 @@ const FishGame = (() => {
       };
       quit = () => end(timed ? null : false);
       // 真的跑掉了：水花濺起來，再交給後面的失敗演出。取消、限時結束不會走到這裡
-      function escape() {
+      function escape() {if(document.documentElement.classList.contains('quiet'))return end(false);
         const u = Art.icon('fish_fx_escape'); if (!u) { end(false); return; }
         FX.clear(); const im = document.createElement('img'); im.src = u; im.alt = ''; im.className = 'fish-lost'; im.style.left = bar.offsetLeft + st.fish * bar.clientWidth + 'px'; im.style.top = bar.offsetTop + bar.offsetHeight + 'px'; $('fish-box').appendChild(im); $('fish-box').classList.add('lost'); Sound.play('splash'); setTimeout(() => end(false), 620);
       }
       function frame(now) {
         if (ended) return;
+        if(document.hidden){last=now;requestAnimationFrame(frame);return}
         const dt = Math.min(0.05, (now - last) / 1000); last = now;
         if (!timed || st.on) Fishing.step(st, dt, input); else st.box = Math.min(1 - P.boxWidth / 2, Math.max(P.boxWidth / 2, input.x));
         if (st.warned && alert) bark();

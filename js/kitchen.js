@@ -15,6 +15,25 @@ const Kitchen = (() => {
       comments:['這塊南瓜餅吃起來真飽足。','金黃的脆皮裹著綿密南瓜，太好吃了！']}
   ];
   const byId = new Map(recipes.map(r=>[r.id,r]));
+  // 六味紀念章和原招牌輪替仍採原六道。特色餐使用現有料理演出。
+  const specials=[
+    ['gratin','農莊起司焗菜',['made_cheese','crop_carrot'],0,'stew','胡蘿蔔藏在起司底下，還留著一點脆。'],
+    ['chowder','奶油玉米濃湯',['made_butter','crop_corn'],1,'stew','這碗湯比午後的陽光還香。'],
+    ['pancake','草莓果醬鬆餅',['made_strawberry','ranch_hen'],0,'fry','我想把最後一口留給妹妹。'],
+    ['pie','南瓜起司派',['made_pumpkin','made_cheese'],2,'fry','鬆軟的南瓜裡藏著鹹香的起司！'],
+    ['pudding','蜂蜜奶香甜點',['apiary_0','ranch_cow'],3,'sweet','雛菊的香氣還在舌尖。'],
+    ['tropic','海島水果甜品',['coast_mango','coast_pineapple','ranch_cow'],1,'sweet','一口就想起熱帶果園。'],
+    ['basket','奶奶的秋收拼盤',['made_sweetpotato','crop_corn'],null,'fry','這是年輕時收工最愛吃的一盤。',0],
+    ['pier','伯伯的海帶燉湯',['coast_kelp','made_butter'],null,'stew','有家鄉港口的味道。',1],
+    ['cloud','男孩的雲朵蛋卷',['ranch_hen','made_cheese'],null,'fry','像我的小狗一樣蓬鬆！',2]
+  ].map(([id,title,keys,season,art,line,guest])=>({id:'special_'+id,title,season,guest,special:true,
+    items:Object.fromEntries(keys.map(k=>[k,1])),dishArt:'dish_mix_'+art,last:art==='fry'?'flip':'serve',comments:[line,'火候正好！'+line]}));
+  for(const r of specials)byId.set(r.id,r);
+  const banquet=s=>[
+    ['農婦奶奶與小男孩','gratin','pancake'],['老釣客與村長','chowder','tropic'],
+    ['木工與鐵匠','pie','duck_pumpkin'],['訓練師與村長','pudding','milk_corn']
+  ][Wild.season(s)].map((v,i)=>i&&byId.has('special_'+v)?'special_'+v:v);
+
   const home = recipes.slice(0,3);
   const limit = 2;
   const elapsed = s => ((s.year-1)*CONFIG.MONTHS_PER_YEAR+s.month-1)*CONFIG.DAYS_PER_MONTH+s.day-1;
@@ -57,6 +76,9 @@ const Kitchen = (() => {
   }
   function check(s,id,premium){
     if(!recipe(id))return '找不到這道食譜。';
+    const r=recipe(id);
+    if(r.special&&r.season!=null&&r.season!==Wild.season(s))return CONFIG.SEASONS[r.season]+'季限定';
+    if(r.guest!=null&&!(s.regulars?.[r.guest]>=3))return Bistro.guests[r.guest].name+'成為熟客後開放';
     if(!hours(s))return '每天 18:00 至 21:00 可開火。';
     if(!unlocked(s,id))return '先完成一道家常菜。';
     if(today(s).includes(id))return '今晚已出餐，明晚再做。';
@@ -73,7 +95,7 @@ const Kitchen = (() => {
     return '';
   }
   // 先算完整下一狀態，控制器只在 Game.commit 內套用。
-  function plan(s,id,perfect,premium){
+  function plan(s,id,perfect,premium,score){
     if(check(s,id,premium)||typeof perfect!=='boolean')return null;
     const inventory={...s.inventory};
     for(const [key,n] of Object.entries(materials(id,premium))){
@@ -82,7 +104,11 @@ const Kitchen = (() => {
     }
     const book={...s.kitchen?.book},old=book[id]||{count:0,perfect:0};
     book[id]={count:old.count+1,perfect:old.perfect+Number(perfect)};
-    const kitchen={day:Wild.dayKey(s),served:[...today(s),id],book};
+    if(old.best!=null)book[id].best=old.best;
+    if(Number.isInteger(score)&&score>=0&&score<=3)book[id].best=Math.max(old.best||0,score);
+    const kitchen={...s.kitchen,day:Wild.dayKey(s),served:[...today(s),id],book};
+    if(banquet(s).slice(1).every(x=>kitchen.served.includes(x)))
+      kitchen.banquets=[...new Set([...(kitchen.banquets||[]),Wild.season(s)])];
     const q=quote(s,id,premium);
     const next={inventory,kitchen,hour:s.hour+1,gold:s.gold+(perfect?q.perfect:q.normal)};
     if(typeof Bistro!=='undefined')next.regulars=Bistro.record(s,recipe(id));
@@ -108,9 +134,11 @@ const Kitchen = (() => {
       if(!recipe(id)||!object(row)||!Number.isSafeInteger(row.count)||row.count<1||
          !Number.isSafeInteger(row.perfect)||row.perfect<0||row.perfect>row.count||!unlocked(s,id))invalid();
     }
+    if(k.banquets!==undefined)k.banquets=[...new Set((Array.isArray(k.banquets)?k.banquets:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<4))];
+    for(const row of Object.values(k.book))if(!Number.isInteger(row.best)||row.best<0||row.best>3)delete row.best;
     if(k.served.some(id=>!recipe(id)||!Object.hasOwn(k.book,id)))invalid();
     if(typeof Bistro!=='undefined')Bistro.restore(s);
     if(k.day!==Wild.dayKey(s))newDay(s);
   }
-  return {recipes,recipe,limit,featured,today,unlocked,stamp,hours,premiumKey,suggest,materials,quote,check,plan,restore,newDay};
+  return {specials,banquet,recipes,recipe,limit,featured,today,unlocked,stamp,hours,premiumKey,suggest,materials,quote,check,plan,restore,newDay};
 })();

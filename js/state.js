@@ -197,7 +197,7 @@ const Game = (() => {
     return JSON.stringify(state);
   }
   function save() {
-    if (recovery || trial || !canWrite()) return;
+    if (recovery || trial || committing || !canWrite()) return;
     if (missingOwner()) { setStorageOK(false); return; }
     const raw = snapshot(), day = `${state.year}-${state.month}-${state.day}`;
     const ts = Date.now();
@@ -220,25 +220,89 @@ const Game = (() => {
   async function commit(apply) {
     if (committing) return 'busy'; if (recovery || trial || !canWrite() || missingOwner()) return 'fail';
     committing = true; let undo = null;
+    function restoreLog(){
+      if(outings===undefined)delete owner.outings;else owner.outings=outings;
+      if(previous===undefined)delete owner.farmLog;else owner.farmLog=previous;
+    }
+    const owner=state, previous=state.farmLog, outings=state.outings;
+    let stored=false;
     try {
       const target = state;
       const oldLog=typeof Meadow!=='undefined'?{...Meadow.ledger(state)}:null;
       const oldBoard=target.dogBoard;
+      const finishLog=typeof FarmLog!=='undefined'?FarmLog.capture(state):null;
       const revert=apply(state);if(!revert)return 'fail';
       undo=()=>{revert();if(oldLog)target.meadow.log=oldLog;if(oldBoard)target.dogBoard=oldBoard;else delete target.dogBoard};
+      finishLog?.();
       if(oldLog)Meadow.settle(state);
       if(typeof DogBoard!=='undefined')DogBoard.sync(state);
       const raw = JSON.stringify(state), day = `${state.year}-${state.month}-${state.day}`, ts = Date.now(), K = C.SAVE_KEY; let ok = false;
       try { if (bakDay && bakDay !== day && last) rotateBackups(last); writeMain(raw, ts); ok = localStorage.getItem(K) === raw; } catch (e) { /* 改看 IndexedDB */ }
       if (ok) mirror(raw, ts); else ok = await mirrorSure(raw, ts);
-      if (!ok) { undo(); undo = null; emit('inv'); return 'fail'; }
-      undo = null; if (state === target) { last = raw; bakDay = day; setStorageOK(true); } emit('inv'); return 'ok';
+      if (!ok) { undo(); undo = null; restoreLog(); emit('inv'); return 'fail'; }
+      stored=true;undo = null; if (state === target) { last = raw; bakDay = day; setStorageOK(true); } emit('inv'); return 'ok';
     } catch (e) { console.warn('寫入失敗，已還原', e); if (undo) undo(); return 'fail'; }
     finally {
+      if(!stored)restoreLog();
       committing = false;
       // 交易中不更換連線，交付或復原後再處理期間收到的授權通知。
       if (restricted()) resumeStorage();
     }
+  }
+  // 保留既有規則對同一個 state 的操作，只複製本次會寫入的欄位。
+  // 節點、讀檔或分頁變動後，舊操作不可套用到另一份進度。
+  async function change(owner, keys, apply) {
+    let value;
+    const status = await api.commit(s => {
+      if (owner !== s) return;
+      const whole = keys === null;
+      const original = whole && Object.getOwnPropertyDescriptors(s);
+      if (whole) keys = Object.keys(s);
+      const old = new Map(), copy = {};
+      for (const key of keys) if (Object.hasOwn(s, key)) {
+        const v = s[key];
+        old.set(key, v);
+        if (v && typeof v === 'object') copy[key] = JSON.parse(JSON.stringify(v));
+      }
+      const log = s.meadow?.log && {...s.meadow.log};
+      const undo = () => {
+        if (whole) {
+          // 雲端與分頁會比對序列化原文，跨日刪掉的欄位也要回到原來順序。
+          for (const key of Object.keys(s)) delete s[key];
+          Object.defineProperties(s,original);
+          if (log) s.meadow.log = log;
+          return;
+        }
+        for (const key of keys) {
+          if (old.has(key)) s[key] = old.get(key);
+          else delete s[key];
+        }
+        if (log) s.meadow.log = log;
+      };
+      try {
+        Object.assign(s, copy);
+        value = apply(s);
+        if (!value || !Number.isSafeInteger(s.gold) || s.gold < 0 ||
+            (old.has('inventory') && Object.values(s.inventory).some(n => !Number.isSafeInteger(n) || n < 0))) {
+          undo(); return;
+        }
+        return undo;
+      } catch (e) { undo(); throw e; }
+    });
+    return status === 'ok' && owner === state ? value : null;
+  }
+  // 一次工作第一份成果就連同工時與隨行紀錄保存，後續同一批田地不再扣時。
+  function work(owner, start, fields, apply, paid = false) {
+    const keys = paid ? fields : [...fields, 'hour','dogs','grew'];
+    return change(owner, keys, s => {
+      if (s.hour !== start + (paid ? C.ACTION_HOURS : 0) || (!paid && !canSpend())) return;
+      const result = apply(s);
+      if (result && !paid) {
+        for (const id of s.party) Dogs.together(s, id);
+        s.hour += C.ACTION_HOURS;
+      }
+      return result;
+    });
   }
   // 兩個位置都沒寫成時，記憶體裡的同一份進度仍須重試。save 會重新檢查分頁使用權。
   function flush() { if (state && !recovery && !committing && (!storageOK || JSON.stringify(state) !== last)) api.save(); }
@@ -377,6 +441,7 @@ const Game = (() => {
     if(typeof DogBoard!=='undefined')DogBoard.restore(state);
     if(typeof Butterfly!=='undefined')Butterfly.restore(state);
     if(typeof Life!=='undefined')Life.restore(state);
+    if(typeof FarmLog!=='undefined')FarmLog.restore(state);
   }
   // 回傳 'ok'（讀到了）、'none'（本來就沒有存檔，開新遊戲）、'failed'（有存檔但讀不出來，進入還原流程）
   function candidates() {
@@ -1113,8 +1178,10 @@ const Game = (() => {
     if(state.grew?.length)lines.push(state.grew.length+' 隻小狗有了新成長');
     return '晚安 · '+(lines.join('、')||'今天悠閒地過了一天');
   }
-  function sleep() {
+  function settleDay() {
     if(typeof DogBoard!=='undefined')DogBoard.sync(state,true);
+    if(state.ranch?.care?.day===Wild.dayKey(state))record('yearCare',state.ranch.care.count);
+    if(state.hive&&state.hive.age<3&&Hive.count(state,state.hive.source))record('flowerNight',1);
     if(typeof Life!=='undefined')Life.nightly(state);
     if(typeof Meadow!=='undefined')Meadow.record(state);
     delete state.grew;
@@ -1134,9 +1201,14 @@ const Game = (() => {
     state.flags.newReq = (Requests.morning(state) || {}).npc || null;      // 新的村民委託（早上的消息會提到）
     Surprise.morning(state); Memory.morning(state);  // 小狗送禮、相遇紀念日，第一次的記進回憶
     Farming.help(state);                             // 值日小狗先照顧農田
-    save();
-    emit('newday');
   }
+  // 用戶操作先確認跨日已儲存，再進入新的一天。保留既有同步規則入口給開發工具。
+  async function closeDay(owner) {
+    const ok=await change(owner,null,()=>{settleDay();return true});
+    if(ok)emit('newday');
+    return !!ok;
+  }
+  function sleep() { settleDay(); save(); emit('newday'); }
 
 
   // ---------- 背包 ----------
@@ -1173,10 +1245,10 @@ const Game = (() => {
     prime, get recovery() { return recovery; }, get rescued() { return rescued; }, get importError() { return importError; }, backups, keepCopy, resolveRecovery, resolveTab, restoreBackup,
     onStorageChange: fn => storageFns.push(fn), onStorageFail: fn => storageFns.push(ok => { if (!ok) fn(); }),
     count, addItem, activeDog, bonuses, hasDog,
-    init, newGame, save, commit, onChange, emit,
+    init, newGame, save, commit, change, work, onChange, emit,
     get s() { return state; },
     seasonIndex, seasonName, monthInSeason, isNight, dateText, clockText,
-    record, recap, canSpend, spendHours, sleep
+    record, recap, canSpend, spendHours, sleep, closeDay
   };
   return api;
 })();

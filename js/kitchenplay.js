@@ -33,7 +33,7 @@ const KitchenPlay=(()=>{
       item.textContent=steps[key][0];get('ol').append(item);return item;
     });
     // 固定菜只擺主食材，自由配方按配方順序擺兩種。作物共用餐館的採收圖。
-    const mix=typeof Bistro!=='undefined' && Bistro.resolve(model.recipeId);
+    const mix=model.recipeId?.startsWith('special_')?Kitchen.recipe(model.recipeId):typeof Bistro!=='undefined' && Bistro.resolve(model.recipeId);
     const items=mix?Object.keys(model.items||mix.items).map(key=>{
       const {code,name,emoji}=Village.itemInfo(key);
       return [code,name,emoji];

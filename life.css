@@ -398,3 +398,126 @@ span.gd-flower::after{content:"";position:absolute;inset:34%;background:#ffbe28;
   #meadow .trail-grid{gap:4px;padding:6px}
   #meadow .trail-grid button{height:40px;min-height:40px}
 }
+
+/* 行事曆 */
+#meadow .cal-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:12px 0}
+#meadow .cal-grid button{display:grid;place-content:center;min-width:0;min-height:52px;line-height:1.3;padding:4px 0;background:#fff8e1;border:1px solid #caa778}
+#meadow .cal-grid small{font-size:12px;min-height:1.3em}
+#meadow .cal-grid [aria-current]{outline:2px solid #c47e25;outline-offset:0}
+#meadow .cal-grid [aria-pressed=true],#meadow .cal-back,#meadow .cal-open{background:#295c46;color:#fff9e6}
+#meadow .cal-detail{border-left:4px solid #619156;max-height:38dvh;overflow:auto}
+#meadow :is(.cal-stories,.cal-settings,.cal-track,.cal-goals){margin:6px 0}
+#meadow .cal-track[aria-pressed=true]{background:#dff1ce}
+#meadow .cal-stories summary{padding:10px 4px;min-height:44px;cursor:pointer}
+
+/* 大量小狗名單 */
+.roster-bar,.roster-pages{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:5px 0;min-width:0}
+.roster-bar :is(input,select){flex:1 1 95px;min-width:0;max-width:100%;min-height:44px;color:#523821;background:#fffdf6;border-radius:10px;border:1px solid #caa778;font:inherit;font-size:16px;padding:6px}
+.roster-bar [hidden]{display:none!important}
+.roster-pages{justify-content:center;gap:10px}
+:is(#panel,#meadow) :is(.roster-clear,.roster-pages button,.dex-next,.care-find){border:0;background:#ffe3a7;color:#56381b;border-radius:12px;font-weight:bold;min-height:44px;min-width:44px;padding:6px 10px;font-size:14px}
+.roster-pages button:disabled{opacity:.52}
+.roster-empty,.dex-next{grid-column:1/-1}
+#meadow.care-choose .roster-list{display:grid;overflow:auto;max-height:48dvh;gap:5px;overscroll-behavior:contain}
+#meadow .roster-dog{display:flex;align-items:center;gap:8px;text-align:left;background:#fff7e2;color:#573617;width:100%;padding:6px}
+.roster-dog small{display:block;line-height:1.5}
+#panel .care2 .care-tabs{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;max-width:100%;min-width:0}
+#panel .care-tabs button{flex:none}
+#panel .care-tabs .care-find{position:sticky;left:0;z-index:1;width:62px;white-space:normal;line-height:1.25;box-shadow:1px 1px 5px #783c1420}
+#panel .race-roster .pick{border:1px solid #d8bd8f;background:#fffaf0;color:#4d3319;border-radius:12px;padding:8px;line-height:1.55;min-height:60px}
+#panel .race-roster .pick:is(:hover,:focus-visible){background:#ffedbd}
+#panel .roster-bar select,#meadow .roster-bar select{font-size:15px}
+#panel .race-roster .roster-list{max-height:42dvh;min-height:100px;overflow-y:auto}
+#panel .lv-list .roster-list{min-height:95px}
+#panel .lv-list{min-width:0;overflow-y:auto}
+.team-compare{width:100%;min-width:0}
+.team-compare summary{padding:10px 0;cursor:pointer}
+.team-compare table{border-collapse:collapse;width:100%;font-size:14px;text-align:center}
+.team-compare tr{border-bottom:1px solid #ebd6b3}
+.team-compare td,.team-compare th{padding:5px 1px}
+.team-compare .higher{color:#276133;font-weight:bold}
+.team-compare .lower{color:#a13d1f}
+@media(max-height:520px){
+ #meadow.care-choose .roster-list{max-height:none}
+ #panel .lv-list .roster-list{min-height:135px}
+}
+
+.db-life{margin:6px 0;border-left:3px solid #98b07c;padding:0 10px;background:#f6f6e5;color:#435538;border-radius:6px}
+.db-life summary{cursor:pointer;padding:10px 0;min-height:44px}
+.db-life p{padding-bottom:8px}
+
+/* 批次製作、選貨與保留 */
+#meadow .batch-card{display:flex;flex-direction:column;gap:3px;min-width:0}
+#meadow .batch-card .process-item{flex:auto;width:100%;min-width:0}
+#meadow .batch-card .process-star{min-height:44px;font-size:14px;background:#f2e3bd;color:#643d17;padding:5px}
+#meadow .batch-filters,.batch-row,.personal-reserve{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
+#meadow .batch-filters button{flex:1 1 auto;min-height:44px;font-size:15px;padding:6px 9px}
+#meadow :is(.batch-filters button,.process-star)[aria-pressed=true]{color:white;background:#346448}
+#meadow .batch-row :is(input:not([type=checkbox]),select),.personal-reserve input{background:#fffaf1;font:inherit;font-size:16px;color:#573619;border-radius:10px;border:1px solid #cba56c;max-width:100%;min-width:0;min-height:44px;width:6em;flex:1 1 90px;padding:6px}
+#meadow .batch-row label{display:flex;align-items:center;min-height:44px}
+#meadow .st-item[hidden]{display:none!important}
+.personal-reserve{background:#fbedd3;border-radius:12px;padding:8px;line-height:1.55}
+#meadow .batch-row .st-only{appearance:auto;width:22px;min-width:22px;height:22px;min-height:22px;margin:0 6px 0 0;accent-color:#356347}
+#meadow .batch-row label{white-space:nowrap}
+.personal-reserve small{flex:1 1 100%}
+.personal-reserve button{padding:6px 12px;border-radius:12px;background:#416748;color:#fff;min-height:44px}
+
+
+/* 一起生活 */
+#meadow .joint-card{background:#fff8e7;border:1px solid #bc9b69;border-radius:14px;padding:10px;margin:8px 0;color:#4c371d;overflow-wrap:anywhere}
+.joint-card summary{cursor:pointer;font-weight:bold;padding:10px 2px;min-height:44px}
+.joint-card input{font:inherit;width:100%;box-sizing:border-box;padding:9px;border-radius:8px}
+.joint-photo{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:4px;padding:12px;background:linear-gradient(#dcefd7,#b3d38b);border-radius:16px}
+#meadow .joint-photo button{background:#ffffffe0;color:#3e552d;min-width:0;overflow-wrap:anywhere;padding:6px;height:auto;white-space:normal}
+.joint-photo img{display:block;max-width:100%;height:54px;object-fit:contain;margin:auto}
+.rn-rock{position:absolute;transform:translate(-50%,-50%);pointer-events:none;font-size:clamp(22px,5vw,44px)}
+.act-zone{color:#243f2e;text-align:center;font-style:normal;outline:2px dashed white}
+#meadow .rn-actions button,.act-btn,#meadow .m-row{min-height:44px;touch-action:manipulation}
+#meadow .rn-actions{flex-wrap:wrap}
+#meadow button:focus-visible,.act-btn:focus-visible{outline:3px solid #165e86;outline-offset:2px}
+.quiet :is(.act-pop,.act-mark,.rn-call,.cg-pop,#fish-tip,#fish-dog,#twig-story *,#meadow *){animation:none!important;transition:none!important}
+@media(orientation:landscape) and (max-height:500px){
+ #meadow,dialog#twig-story,dialog[open]:has(.m-row){max-height:94dvh;overflow-y:auto;overscroll-behavior:contain}
+ #meadow .joint-card{padding:5px 10px}
+ #meadow .rn-field{max-height:48dvh}
+}
+
+@media(max-height:500px) and (orientation:landscape){
+ #choose-box{max-height:92dvh;overflow:auto;overscroll-behavior:contain}
+ #choose-list{max-height:62dvh;overflow:auto}
+ #choose-list button{min-height:44px;white-space:normal}
+}
+
+#meadow .studio-card,.studio-display{padding:12px;background:#fff9e9;color:#493724;border:1px solid #cfb584;border-radius:14px;margin:9px 0;overflow-wrap:anywhere}
+.studio-card small,.plot-plan small{display:block;line-height:1.6}
+#meadow .studio-link,#meadow .studio-card button{display:block;width:100%;min-height:44px;margin:6px 0}
+.studio-display{text-align:center;background:linear-gradient(#daeae9,#fff5dc)}
+#meadow .studio-display img{width:76px;height:76px;display:block;margin:auto;object-fit:contain}
+.garden-scene{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:12px;background:#d7e7bd;border-radius:18px;gap:8px}
+.garden-scene small{display:block}
+#meadow .garden-scene img{width:46px;height:46px;object-fit:contain}
+.garden-scene.theme-0{background:#ffdfdf;border:6px double #a46659}
+.garden-scene.theme-1{background:repeating-linear-gradient(90deg,#dcefc6 0 29%,#f2e3b9 29% 36%)}
+.garden-scene.theme-2{background:#f3c879;border:6px ridge #c79356}
+.garden-scene.theme-3{background:radial-gradient(white 1px,transparent 2px) 0 0/27px 23px,#304165;color:white}
+.plan-tools,.plot-grid{display:grid;gap:4px;margin:8px 0}
+.plan-tools{grid-template-columns:repeat(4,1fr)}
+@media(max-width:360px){body.touch #meadow.plot-plan{width:98vw;max-width:98vw;padding:8px}body.touch #meadow.plot-plan .plot-grid{gap:2px}body.touch #meadow.plot-plan .plot-grid button{min-width:0!important;font-size:12px}}
+#meadow.plot-plan button{min-height:44px;padding:5px;white-space:pre-line;overflow-wrap:anywhere;min-width:0}
+#meadow.plot-plan .plot-grid button{font-size:13px;line-height:1.2;padding:3px 1px}
+#meadow.plot-plan button[aria-pressed=true]{background:#205d44;color:white}
+#meadow.plot-plan .plan-confirm{margin-top:10px}
+#field-overlay .fd-row .plan-area{flex:0 0 auto;padding-inline:10px}
+
+.year-line{line-height:1.55;overflow-wrap:anywhere;margin:.5em 0}
+.year-map{display:grid;max-width:340px;margin:8px auto;background:#f8eed2;gap:1px;border:3px solid #b58a57}
+.year-map span{background:#e9d5ac;text-align:center;aspect-ratio:1;font-size:11px;min-width:0}
+.year-select,.room-search>*{max-width:100%;padding:6px;color:#493624;background:#fff9e5;border:1px solid #be9966;border-radius:8px;font:inherit}
+.year-select{margin:5px;max-width:95%}
+.year-icon{width:24px;height:24px}
+#home .room-search{display:grid;flex:none;width:96px;font-size:13px;gap:3px}
+#home .room-search>*{min-width:0;width:100%;box-sizing:border-box}
+#home [data-kind][hidden]{display:none!important}
+
+#meadow.life-sheet .life-body select.year-select{box-sizing:border-box;margin:6px 0;width:100%;max-width:100%}
+#meadow.life-sheet .life-body:has(.year-line) > button{display:block;margin:5px 0;max-width:100%;white-space:normal;overflow-wrap:anywhere}

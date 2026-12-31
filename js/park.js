@@ -144,12 +144,14 @@ const DogPark=(()=>{
     function play(kind,x,index){
       if(!ready||!alive()||running||!!hunt!==(kind==='parkFind'))return;
       lock(true);
-      const runner=actors[turn%actors.length],start=performance.now();
+      const runner=actors[turn%actors.length];let elapsed=0,last=performance.now();
       const quiet=document.documentElement.classList.contains('quiet');
       const found=!hunt||index===hunt.answer;
       function move(now){
         if(!alive())return;
-        const t=quiet?1:Math.max(0,Math.min(1,(now-start)/1450));
+        if(document.hidden){last=now;frame=requestAnimationFrame(move);return}
+        elapsed+=Math.max(0,Math.min(80,now-last));last=now;
+        const t=quiet?1:Math.min(1,elapsed/1450);
         const out=Math.min(1,t*2),back=Math.max(0,t*2-1);
         for(const a of actors){
           const active=a===runner;

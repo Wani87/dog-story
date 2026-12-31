@@ -69,6 +69,14 @@ const DogBoard = (() => {
     }
     if(s.dogs.length && !daily.length)post('morning');
     if(s.dogs.length && extra && !daily.some(p=>p.id.endsWith('-event')))post('event',extra);
+    // 每天沿用一則現有犬帖附記生活反應，不擠掉迎新或玩家留言。
+    if(typeof FarmLog!=='undefined'&&s.dogs.length){
+      const i=b.posts.findIndex(p=>today(p)&&p.id.endsWith('-morning'));
+      const kinds=[...new Set(FarmLog.current(s).map(e=>e.kind))];
+      if(i>=0&&kinds.length&&kinds.some(k=>!b.posts[i].life?.includes(k))){
+        b.posts[i]={...b.posts[i],life:kinds};b.revision++;
+      }
+    }
     // 遇到跨時段或提早睡覺，只處理尚未結算且不早於發文的時段。
     b.posts.forEach((p,i)=>{
       if(!today(p))return;
@@ -127,6 +135,10 @@ const DogBoard = (() => {
         !Array.isArray(p.replies)||p.replies.length>2||!Array.isArray(p.likeIds)||p.likeIds.length>4)return false;
       if(p.newcomers!==undefined&&(!Array.isArray(p.newcomers)||p.newcomers.length>owned.size||
         !p.newcomers.every(id=>owned.has(id)&&id!==p.authorId)))return false;
+      if(p.life!==undefined){
+        if(!Array.isArray(p.life)||typeof FarmLog==='undefined')delete p.life;
+        else p.life=[...new Set(p.life.filter(k=>typeof k==='string'&&Object.hasOwn(FarmLog.remarks,k)))];
+      }
       const lines=topic(p.topicId);
       const peers=a=>new Set(a).size===a.length && a.every(i=>i!==p.authorId && owned.has(i));
       return Array.isArray(lines)&&p.text===lines[0]&&peers(p.likeIds)&&peers(p.replies.map(r=>r?.authorId))&&
@@ -154,7 +166,7 @@ const DogBoard = (() => {
   }
   function view(s) {
     const b=s.dogBoard?.monthKey===month(s)?s.dogBoard:null;
-    const posts=(b?.posts||[]).map(({through,newcomers,...p})=>({...p,replies:p.replies.map(r=>({...r})),likeIds:p.likeIds.slice()}));
+    const posts=(b?.posts||[]).map(({through,newcomers,...p})=>({...p,...(p.life?{life:p.life.slice()}:{}),replies:p.replies.map(r=>({...r})),likeIds:p.likeIds.slice()}));
     const threads=new Map(posts.map(p=>[p.id,p])),mine=[];
     for(const n of (b?.notes||[]).slice().reverse()){
       const item={id:n.id,player:true,text:n.text,day:n.day,hour:n.hour};

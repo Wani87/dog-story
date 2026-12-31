@@ -65,6 +65,12 @@ const Requests = {
       });
     return {have,free,held:have-free,entries};
   },
+  // 個人保留只約束加工與出售，不更動主動交件、餵食或料理。
+  forSale(s,key) {
+    const stock=this.stock(s,key),want=s.personalKeep?.[key];
+    const personal=Number.isSafeInteger(want)&&want>0?Math.min(want,stock.free):0;
+    return {...stock,personal,free:stock.free-personal};
+  },
   available(s,key) { return this.stock(s,key).free; },
   // 已解除的委託仍能手動交件，但不可挪用其他委託的份額。
   portion(s,q) {

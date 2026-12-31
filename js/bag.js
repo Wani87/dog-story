@@ -30,7 +30,7 @@ const BagUI = (() => {
     const cap = DOG_RULES.DAILY_CAP + (s.deco.cabin ? DOG_RULES.CABIN_BONUS : 0), feed = g => `餵小狗，信賴度 +${g}（和其他互動共用每隻每天 ${cap} 點上限）`;
     if (kind === 'seed') {
       const c = CROPS[k.slice(5)], best = Village.sellPrice('crop_' + k.slice(5)), nt = Farming.nights(k.slice(5), s.tools.hoe);
-      o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, '當天「務農」照顧過，長得比較快，也不會有蟲害');
+      o.use.push(`白天到農田播種，一包種一塊空地`, `每天照顧 ${nt.tended} 晚成熟，沒照顧約 ${nt.idle} 晚；每株收成 ${FARM.HARVEST_YIELD} 個${c.name}（每個約賣 ${best} 金幣）`, c.hardy?'不需照顧也能正常成長，不會有蟲害。':c.noBug?'不會有蟲害，務農照顧能加快成長。':'當天「務農」照顧過，長得比較快，也不會有蟲害');
       if (c.tip && SHOP.seeds[k.slice(5)]) o.use.push(`特色：${c.tip}`); if (c.season !== undefined) { o.tag = `持有 ${n}・${CONFIG.SEASONS[c.season]}天限定`; o.from.push(`只有${CONFIG.SEASONS[c.season]}天才買得到、種得下去；沒種完可以留到明年`); }
       if (!SHOP.seeds[k.slice(5)]) { o.rarity = '珍稀'; o.from.push('買不到。讓小狗在挖掘點挖挖看，或在巡山冒險的深林、山頂和散步奇遇中碰運氣'); }
     } else if (kind === 'crop') { o.use.push(feed(CROPS[k.slice(5)].feed || DOG_RULES.FEED_CROP)); o.from.push(`在農田種下${CROPS[k.slice(5)].name}種子，成熟後收成`); }
@@ -53,9 +53,10 @@ const BagUI = (() => {
       if(it.premium)o.rarity='稀有';
     }
     if(typeof Ranch!=='undefined'&&Ranch.goods[k]){
-      o.from.push('在畜舍照顧'+it.breed+'，隔天從收成籃領取。');
+      const breed=Ranch.breeds[k.split('_')[1]];
+      o.from.push('照顧'+it.breed+'滿 '+breed.grow+' 天開始生產，之後每照顧 '+breed.cycle+' 天生產一次，隔天從收成籃領取。');
       o.use.push('晚上到村莊找雜貨商出售。');
-      o.text='親密度達 50 後會產出優質'+Ranch.breeds[k.split('_')[1]].good+'。';
+      o.text='親密度達 50 後會產出優質'+breed.good+'。';
       if(it.premium)o.rarity='稀有';
     }
     if(typeof Processing!=='undefined'){
@@ -85,7 +86,7 @@ const BagUI = (() => {
     const out = [];
     for (const t in TOOLS) {
       const T = TOOLS[t], lv = s.tools[t], legend = t === 'rod' && s.flags.legendRod, i = legend ? 3 : lv - 1;
-      const o = { key: 'gear_' + t, kind: 'gear', code: t + '_' + (i + 1), emoji: T.icon, name: legend ? '傳奇釣竿' : T.names[i], n: 0, tag: 'Lv.' + (i + 1), rarity: ['普通', '稀有', '珍稀', '傳說'][i], text: TOOL_TEXT[t][i] || '', use: [legend ? `判定框 +${Math.round(CONTEST.RODS.BOX * 100)} 個百分點，非普通魚權重 +20%，傳奇犬出現率翻倍` : T.desc(lv)], from: [], sell: [] };
+      const o = { key: 'gear_' + t, kind: 'gear', code: t + '_' + (i + 1), emoji: T.icon, name: legend ? '傳奇釣竿' : T.names[i], n: 0, tag: 'Lv.' + (i + 1), rarity: ['普通', '稀有', '珍稀', '傳說'][i], text: TOOL_TEXT[t][i] || '', use: [legend ? `判定框 +${Math.round(CONTEST.RODS.BOX * 100)} 個百分點，非普通魚權重 +20%，釣魚時傳說犬出現率翻倍` : T.desc(lv)], from: [], sell: [] };
       if (!legend && lv < T.maxLv) { const c = T.cost[lv]; o.next = { name: T.names[lv], desc: T.desc(lv + 1), gold: c.gold, items: c.items }; } else if (t === 'rod' && !legend) o.from.push('更高一級的傳奇釣竿，要靠小狗大賽連勝才能得到');
       out.push(o);
     }
@@ -109,6 +110,31 @@ const BagUI = (() => {
     if (!u) return el('span', cls + ' emo', o.emoji); const i = el('img', cls); i.src = u; i.alt = ''; return i; };
   function section(box, title, lines) { if (!lines.length) return; box.appendChild(el('h4', '', title)); const u = el('ul'); lines.forEach(t => u.appendChild(el('li', '', t))); box.appendChild(u); }
   function need(s, k, n) { const it = Village.itemInfo(k), have = Requests.available(s,k), r = el('span', 'bag-need' + (have >= n ? ' ok' : '')); r.append(pic({ code: it.code, emoji: it.emoji }, 'bag-mini'), `${it.name} ${have}/${n}`); return r; }
+  function reserve(parent,s,key){
+    const sale=Requests.forSale(s,key);
+    const box=el('div','personal-reserve'),q=el('input'),b=el('button','','保存數量');
+    q.type='number';q.min='0';q.max='999999';q.inputMode='numeric';
+    q.setAttribute('aria-label','個人保留數量');q.value=String(s.personalKeep?.[key]||0);
+    const refresh=()=>{b.disabled=!Number.isSafeInteger(q.valueAsNumber)||!q.validity.valid||q.valueAsNumber<0};
+    q.oninput=refresh;
+    b.onclick=async()=>{
+      refresh();if(b.disabled||s!==Game.s||!b.isConnected||box.inert)return;
+      box.inert=true;
+      const n=q.valueAsNumber;
+      const ok=await Game.change(s,['personalKeep'],v=>{
+        if(!Number.isSafeInteger(n)||n<0||n>999999)return;
+        const next={...v.personalKeep};if(n)next[key]=n;else delete next[key];
+        v.personalKeep=next;return true;
+      });
+      box.inert=false;
+      if(!box.isConnected||s!==Game.s)return;
+      if(!ok){q.value=String(s.personalKeep?.[key]||0);UI.toast('未能儲存，已保留原本的數量。');return}
+      render();UI.toast(n?'已設定個人保留 '+n+' 份。':'已取消個人保留。');
+    };
+    box.append(el('b','','個人保留'),q,b,el('small','','委託優先，另保留 '+sale.personal+' 份。適用於加工房、雜貨商與新上架商品。填 0 取消。'));
+    parent.append(box);return sale;
+  }
+
   function detail(s, o) {
     const d = el('div', 'bag-detail');
     if (!o) { d.appendChild(el('p', 'bag-empty', '點一個物品，看看它的說明。')); return d; }
@@ -139,7 +165,8 @@ const BagUI = (() => {
       for (const k in o.next.items || {}) w.appendChild(need(s, k, o.next.items[k])); d.appendChild(w);
     }
     section(d, '哪裡取得', o.from);
-    if (o.sell.length) section(d, '出售', o.sell.map(x => `${x.name}收購，一個 ${x.price} 金幣${o.request?.held?'（可賣 '+o.request.free+' 份，共 '+x.price*o.request.free+' 金幣）':o.n > 1 ? `（全部 ${x.price * o.n}）` : ''}`));
+    const sale=o.sell.length&&reserve(d,s,o.key);
+    if (sale) section(d, '出售', o.sell.map(x => `${x.name}收購，一個 ${x.price} 金幣${sale.held||sale.personal?'（可賣 '+sale.free+' 份，共 '+x.price*sale.free+' 金幣）':o.n > 1 ? `（全部 ${x.price * o.n}）` : ''}`));
     else if (o.kind === 'mat' || o.kind === 'seed' || o.key === 'treat') section(d, '出售', ['沒有人收購，留著自己用吧']);
     return d;
   }

@@ -2,7 +2,7 @@
 const LiveUI = (() => {
   const $ = id => document.getElementById(id), el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined) Art.fill(n, String(x)); return n; };
   const TABS = [['all', '全部', () => true], ['party', '隨行', (d, s) => s.party.includes(d.id)], ['s0', '春', d => !DOG_BY_ID[d.id].legend && DOG_BY_ID[d.id].season === 0], ['s1', '夏', d => !DOG_BY_ID[d.id].legend && DOG_BY_ID[d.id].season === 1], ['s2', '秋', d => !DOG_BY_ID[d.id].legend && DOG_BY_ID[d.id].season === 2], ['s3', '冬', d => !DOG_BY_ID[d.id].legend && DOG_BY_ID[d.id].season === 3], ['legend', '傳說', d => DOG_BY_ID[d.id].legend]];
-  let done = null, wait = false, tab = 'all';
+  let done = null, wait = false;
   function close(v = null) { if (!done) return; const d = done; done = null; window.removeEventListener('keydown', key, true); $('panel').classList.add('hidden'); d(v); }
   const key = e => { if (e.code === 'Escape' && !wait && $('choose').classList.contains('hidden')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
   const btn = (t, fn, c = '', off = false) => { const b = el('button', c, t); b.type = 'button'; b.disabled = off || wait; b.addEventListener('click', fn); return b; };
@@ -28,19 +28,20 @@ const LiveUI = (() => {
     const act = el('div', 'lv-act'); act.append(btn(bed ? '換睡墊' : '指定睡墊', () => close(id), 'main', !mats), btn('搬出去', () => save(Home.residents(Game.s).filter(x => x !== id), `${DOG_BY_ID[id].name}搬回莊園了`))); mid.appendChild(act); c.append(DogUI.thumb(id, 128, 0, o.shiny), mid); return c;
   }
   function draw() {
-    const old = $('panel-body').querySelector('.lv-grid'), top = old ? old.scrollTop : 0, s = Game.s, live = Home.residents(s), max = Home.def(s).dogs, box = el('div', 'v-box wide lv' + (max > 2 ? ' lv4' : '')), out = $('home-live'); if (out) out.textContent = `小狗入住 ${live.length}／${max}`;      // 後面房間的按鈕一起更新
+    const s = Game.s, live = Home.residents(s), max = Home.def(s).dogs, box = el('div', 'v-box wide lv' + (max > 2 ? ' lv4' : '')), out = $('home-live'); if (out) out.textContent = `小狗入住 ${live.length}／${max}`;      // 後面房間的按鈕一起更新
     box.appendChild(el('h2', '', `小狗入住　${live.length}／${max}`));
     const many = max > 2, slots = el('div', 'lv-slots' + (many ? ' many' : '')); for (let i = 0; i < max; i++) slots.appendChild((many ? row : slot)(live[i])); box.appendChild(slots); const list = el('div', 'lv-list');
     if (!s.dogs.length) list.appendChild(el('div', 'sub', '還沒有小狗。去務農、釣魚，遇見第一隻小狗之後就能接牠回家。'));
     else {
-      const tabs = el('div', 'lv-tabs'); TABS.forEach(([k, t, f]) => { const n = s.dogs.filter(d => f(d, s)).length; if (!n && k !== 'all') return; const b = btn(`${t} ${n}`, () => { tab = k; draw(); $('panel-body').querySelector('.lv-grid').scrollTop = 0; }, k === tab ? 'on' : ''); b.dataset.tab = k; tabs.appendChild(b); }); list.appendChild(tabs);
-      const f = (TABS.find(x => x[0] === tab) || TABS[0])[2], grid = el('div', 'lv-grid'); s.dogs.filter(d => f(d, s)).sort((a, b) => live.includes(b.id) - live.includes(a.id) || s.party.includes(b.id) - s.party.includes(a.id) || (b.trust || 0) - (a.trust || 0)).forEach(d => {
-        const on = live.includes(d.id), b = btn('', () => pick(d.id), on ? 'on' : '', on); b.dataset.dog = d.id; b.append(DogUI.thumb(d.id, 96, 0, d.shiny), el('span', '', `${Dogs.prefix(d)}${DOG_BY_ID[d.id].name}`), el('small', '', on ? '已入住' : s.party.includes(d.id) ? '隨行中' : `信賴 ${d.trust || 0}`)); grid.appendChild(b);
-      }); list.appendChild(grid); requestAnimationFrame(() => { grid.scrollTop = top; });
+      const grid=el('div','lv-grid');
+      DogRoster.mount(s,'live',list,grid,d=>{
+              const on = live.includes(d.id), b = btn('', () => pick(d.id), on ? 'on' : '', on); b.dataset.dog = d.id; b.append(DogUI.thumb(d.id, 96, 0, d.shiny), el('span', '', `${Dogs.prefix(d)}${DOG_BY_ID[d.id].name}`), el('small', '', on ? '已入住' : s.party.includes(d.id) ? '隨行中' : `信賴 ${d.trust || 0}`)); grid.appendChild(b);
+      },{tabs:TABS,sort:(a,b)=>Number(live.includes(b.id))-Number(live.includes(a.id)) ||
+          Number(s.party.includes(b.id))-Number(s.party.includes(a.id)) || (b.trust||0)-(a.trust||0)});
     }
     box.append(list, btn('回到房間', () => close(), 'ok')); $('panel-body').replaceChildren(box);
   }
   // 打開；關掉時 resolve。回傳小狗 id＝要去房間裡替牠挑睡墊，null＝沒事
-  function open() { if (done) return Promise.resolve(null); return new Promise(r => { done = r; wait = false; tab = 'all'; draw(); $('panel').classList.remove('hidden'); window.addEventListener('keydown', key, true); }); }
+  function open() { if (done) return Promise.resolve(null); return new Promise(r => { done = r; wait = false; draw(); $('panel').classList.remove('hidden'); window.addEventListener('keydown', key, true); }); }
   return { open, abort: () => close(), get isOpen() { return !!done; } };
 })();

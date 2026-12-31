@@ -95,6 +95,8 @@ const Pals = {
     const peer=Dogs.owned(s,b);
     const previous=skill.dog.fieldPair?.with===b ? skill.dog.fieldPair.day : peer.fieldPair?.with===a ? peer.fieldPair.day : null;
     const story={farm:0,fish:2,patrol:4}[skill.job]+Number(skill.second);
+    if(!previous&&!skill.dog.teamDays?.[b]&&!peer.teamDays?.[a]&&typeof FarmLog!=='undefined'&&s===Game.s)
+      FarmLog.note(s,'pair',DOG_BY_ID[a].name+'與'+DOG_BY_ID[b].name+'初次合作 · '+({farm:'務農',fish:'釣魚',patrol:'巡山'}[skill.job]));
     const first=skill.dog.teamDays?.[b] || peer.teamDays?.[a] || previous || [s.year,s.month,s.day,story];
     for(const [id,other] of [[a,b],[b,a]]){
       const d=Dogs.owned(s,id);

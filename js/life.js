@@ -32,6 +32,8 @@ const Life=(()=>{
         for(const [k,v] of prev)s[k]=v;
       };
       try{
+        const returned=patch.inventory&&((s.mine?.run&&patch.mine&&!patch.mine.run)||(s.depths?.run&&patch.depths&&!patch.depths.run)||(s.coast?.trip&&patch.coast&&!patch.coast.trip))&&Object.keys(patch.inventory).some(k=>patch.inventory[k]>(s.inventory[k]||0));
+        if(returned){s.journal={...s.journal};Game.record('expeditions',1)}
         Object.assign(s,patch);s.hour+=hours;
         if(log){s.journal={...s.journal};Game.record(...log)}
         return revert;

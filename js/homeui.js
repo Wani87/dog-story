@@ -701,7 +701,7 @@ const HomeUI = (() => {
     const btn = (t, fn, c = '', off = false) => { const b = el('button', c, t); b.type = 'button'; b.disabled = off; b.addEventListener('click', fn); return b; }, row = c => box.appendChild(el('div', c));
     if (S.assign) { const d = S.dogs.find(a => a.id === S.assign); row('home-tip good').textContent = `點一張睡墊，給${d ? d.name : '牠'}當床`; row('home-row').append(btn('先不指定', () => { S.assign = null; panel(); })); return; }
     if (S.real && S.real.view) { row('home-tip').textContent = S.real.tip || ''; row('home-row').append(btn('看完了', exit, 'main')); return; }
-    if (S.real && !S.edit) { Yearbook.display(box); const n = HomeGrid.placed(S.items).length; row('home-tip').textContent = S.items.length ? `擺了 ${n}／${S.real.max} 件，倉庫 ${S.items.length - n} 件` : '還沒有家具，先用材料做一件吧'; if (S.dogs.length) { const w = row('home-who' + (S.dogs.length > 4 ? ' two' : '')); w.id = 'home-who'; S.dogs.forEach(a => { const d = w.appendChild(el('div')); d.addEventListener('click', () => { if (!S || !wide() || S.wait) return; S.follow = false; if (S.zoom < 1.8) zoomTo(Math.min(zoomMax(), 2)); centerOn(a.x - 0.4, a.y - 0.4); viewBar(); }); }); who(); } row('home-row').append(btn('布置家具', editOn, S.items.length ? 'main' : '', !!S.wait), btn('製作家具', craft, S.items.length ? '' : 'main', !!S.wait), Object.assign(btn(`小狗入住 ${S.dogs.length}／${S.real.dogs}`, manage, '', !!S.wait), { id: 'home-live' })); if(roommates().length){const b=btn('',inviteDuo,'',!!S.wait);b.id='home-duo';box.querySelector('.home-tip').prepend(b);duoLabel()} return; }
+    if (S.real && !S.edit) { Yearbook.display(box); Almanac.showcase(box,Game.s); const n = HomeGrid.placed(S.items).length; row('home-tip').textContent = S.items.length ? `擺了 ${n}／${S.real.max} 件，倉庫 ${S.items.length - n} 件` : '還沒有家具，先用材料做一件吧'; if (S.dogs.length) { const w = row('home-who' + (S.dogs.length > 4 ? ' two' : '')); w.id = 'home-who'; S.dogs.forEach(a => { const d = w.appendChild(el('div')); d.addEventListener('click', () => { if (!S || !wide() || S.wait) return; S.follow = false; if (S.zoom < 1.8) zoomTo(Math.min(zoomMax(), 2)); centerOn(a.x - 0.4, a.y - 0.4); viewBar(); }); }); who(); } row('home-row').append(btn('布置家具', editOn, S.items.length ? 'main' : '', !!S.wait), btn('製作家具', craft, S.items.length ? '' : 'main', !!S.wait), Object.assign(btn(`小狗入住 ${S.dogs.length}／${S.real.dogs}`, manage, '', !!S.wait), { id: 'home-live' })); if(roommates().length){const b=btn('',inviteDuo,'',!!S.wait);b.id='home-duo';box.querySelector('.home-tip').prepend(b);duoLabel()} return; }
     if (!S.edit) {
       const mat = S.items.find(i => i.kind === 'mat'); row('home-tip').textContent = mat.on ? (Mobile.on ? '點地板走動。移動睡墊，小狗會重新找過去' : '點地板或按 WASD 走動。移動睡墊，小狗會重新找過去') : '試試看：打開布置，把小狗睡墊放到窗邊';
       const r = row('home-row'); r.append(btn('布置家具', editOn, 'main'), Object.assign(btn('', () => { setDog((S.size + 1) % 3); rethink(); }), { id: 'home-size' })); $('home-size').textContent = `示範犬：${DOGS3[S.size][0]}型`; return;
@@ -731,6 +731,18 @@ const HomeUI = (() => {
 
   // 正式住宅的倉庫：同一種家具一格，顯示倉庫剩幾件、擺了幾件。點了拿倉庫的；倉庫沒有就選房間裡已經擺的，再點換下一件
   function stock(tr, H, btn) {
+    const bar=el('div','room-search'),q=el('input'),sel=el('select');
+    q.type='search';q.placeholder='搜尋家具';q.value=S.query||'';
+    for(const name of ['全部','倉庫','已擺','睡墊'])sel.add(new Option(name,name));
+    sel.value=S.category||'全部';bar.append(q,sel);tr.append(bar);
+    q.oninput=sel.onchange=()=>{
+      S.query=q.value;S.category=sel.value;
+      for(const b of tr.querySelectorAll('[data-kind]')){
+        const k=b.dataset.kind;
+        b.hidden=!HOME_ITEMS[k].name.includes(q.value.trim())||!S.items.some(i=>i.kind===k&&
+          (sel.selectedIndex===0||[false,!i.on,i.on,k==='mat'][sel.selectedIndex]));
+      }
+    };
     for (const k in HOME_ITEMS) {
       const all = S.items.filter(i => i.kind === k); if (!all.length) continue; const inn = all.filter(i => !i.on), out = all.filter(i => i.on), f = HOME_ITEMS[k];
       const next = () => { if (H && H.kind === k && !H.isNew) { const j = out.findIndex(i => i.id === H.id); return inn[0] || out[(j + 1) % out.length]; } return inn[0] || out[0]; };
@@ -738,6 +750,7 @@ const HomeUI = (() => {
       b.append(s, el('span', '', f.name), el('small', '', `倉庫 ${inn.length}・擺 ${out.length}`)); if (H && H.kind === k) b.classList.add('sel'); tr.appendChild(b);
       b.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button === 0 && inn.length && !S.wait) S.press = { id: e.pointerId, x: e.clientX, y: e.clientY, item: inn[0].id, tray: true }; });
     }
+    q.oninput();
   }
 
   // ---------- 滑鼠、手指 ----------
@@ -805,6 +818,7 @@ const HomeUI = (() => {
   }
   const KEY = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
   function keydown(e) {
+    if(e.target.closest?.('.room-search'))return;
     if (!S || S.wait || $('twig-story') || !$('overlay').classList.contains('hidden') || !$('choose').classList.contains('hidden')) return; const k = KEY[e.code]; if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (k || /^(KeyR|KeyZ|KeyE|KeyI|Enter|Escape|Delete|Backspace|Digit[1-9])$/.test(e.code)) { if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return; e.preventDefault(); e.stopImmediatePropagation(); } else return;
     if (!S.edit) { if (k) S.keys[k] = true; else if (e.code === 'Escape' && !e.repeat) exit(); return; }

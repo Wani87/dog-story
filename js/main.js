@@ -147,6 +147,14 @@
     }
   }
   async function fishRound(secret){
+    const owner = Game.s, start = owner.hour;
+    // 秘境垂釣沿用獨立竿數，不再扣一般行動時間。
+    async function settle(apply) {
+      const keys = ['inventory','fishLog','journal','flags'];
+      const r = secret ? await Game.change(owner, keys, apply) : await Game.work(owner, start, keys, apply);
+      if (!r) UI.toast('未能保存釣魚結果，已還原物品和時間。');
+      return r;
+    }
     const skill = secret ? null : WorkSkill.pick(Game.s,'fish');
     const bonus = Game.bonuses();
     const rod = Game.s.flags.legendRod;                            // 傳奇釣竿（取代鍛造釣竿的加成）
@@ -156,17 +164,28 @@
     if (!secret) World.setHeroPose('fish'); World.dogBounce(0.8);
     UI.toast('拋竿…', 1500); Sound.play('cast');
     await wait(1500 + Math.random() * 800);
-    if (!secret && Math.random() > FISHING.BITE_CHANCE) { UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
+    if (!secret && Math.random() > FISHING.BITE_CHANCE) { if (!await settle(() => true)) return false; UI.toast('今天魚兒不咬餌…沒有收穫'); await wait(600); return true; }
     Sound.play('bite');
     const fish = Fishing.rollFish(bonus.fishRarity, 1, Game.seasonIndex(), secret);
     const legend = fish.rarity === 3, key = 'fish_' + fish.id;
     if (legend) await Moments.show('react_fish_legend_meet');      // 點一下才開始拉竿，不會措手不及
     const params=Fishing.params(fish,bonus,Fishing.guide(Game.s),skill);
     const ok = await FishGame.play(params);
-    if (params.assisted) Pals.cooperate(Game.s,skill);
+    const outcome = await settle(s => {
+      if (params.assisted) Pals.cooperate(s, skill);
+      if (!ok) return true;
+      const rec = FishLog.record(s, fish);
+      const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1;
+      Game.record('fish',count);
+      s.inventory[key] = (s.inventory[key] || 0) + count;
+      const title = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]);
+      if (title && !Titles.worn(s)) s.flags.title = title.id;
+      return {rec,count};
+    });
+    if (!outcome) return secret ? '未能保存本次漁獲。' : false;
     if (ok) {
-      const rec = FishLog.record(Game.s, fish);
-      const count = fish.rarity === 0 && Math.random() < bonus.extraFish ? 2 : 1; Game.record('fish',count); Game.addItem(key, count); Sound.play('win');
+      const {rec,count} = outcome;
+      Sound.play('win');
       World.dogBounce(1.5);
       const poodle=Dogs.owned(Game.s,'poodle_wreath');
       if(poodle?.after?.end && Game.s.party.includes(poodle.id)){
@@ -177,7 +196,6 @@
       if (legend) await Moments.show(Moments.legendFish(Game.s), { item: key, sub: `${fish.name}　${rec.size.toFixed(1)} cm` });
       else if (fish.rarity === 2 || rec.first) await Moments.show('react_fish_rare', { item: key, quiet: true, sub: rec.first ? `第一次釣到${fish.name}！` : `${fish.name}　${rec.size.toFixed(1)} cm` });
       UI.toast(`釣到了 [[fish_${fish.id}|${fish.emoji}]]${fish.name}${count === 2 ? " ×2" : ""}！（${RARITY[fish.rarity].name}）${rec.size.toFixed(1)} cm${rec.first ? '　第一次釣到！' : rec.isMax ? '　最大紀錄！' : rec.isMin ? '　最小紀錄！' : ''}`, 3200);
-      const nt = rec.titles.length && Titles.all().find(x => x.name === rec.titles[0]); if (nt) Titles.autoWear(Game.s, nt.id);
       for (const t of rec.titles) { await wait(900); Sound.play('fanfare'); await UI.showOverlay(t === FISH_LEGEND_TITLE ? '👑 獲得傳奇稱號' : '🏆 獲得稱號', `「${t}」` + (t === FISH_LEGEND_TITLE ? '\n所有魚種的釣魚王，瀑布潭的魚都認得你了！' : `\n累計釣到 ${FishLog.get(Game.s, fish.id).n} 隻${fish.name}`)); }
     } else {
       UI.toast('魚脫鉤了…');
@@ -196,7 +214,8 @@
         if (await travelTo('farm') === false) return false;
         if (!await goTo('farm')) return false;
         World.setHeroPose('farm');
-        const got = await FieldUI.sow(); if (!got) return false;      // 一次可以種好幾種，合起來 1 小時（js/fieldui.js）
+        const got = await FieldUI.sow(); if (!got) return false;
+        if (got.partial) return true;      // 一次可以種好幾種，合起來 1 小時（js/fieldui.js）
         Game.emit('inv');
         const cs = Object.keys(got), nt = Farming.nights(cs[0], s.tools.hoe);
         UI.toast('播下了 ' + cs.map(c => `${CROPS[c].name} ${got[c]} 顆`).join('、') + (cs.length === 1 ? `，每天照顧 ${nt.tended} 晚成熟（沒照顧約 ${nt.idle} 晚）` : ''));
@@ -206,9 +225,9 @@
     },
     farm: {
       async run() {
-        const s = Game.s, all = Farming.sown(s);
+        const s = Game.s, start = s.hour, all = Farming.sown(s);
         if (!all.length) { UI.toast('還沒有播種的作物，先去播種吧'); return false; }
-        if (all.every(i => s.farm[i].farmed) && !await UI.choose('今天的作物都照顧好了，還要在田裡多待一會兒嗎？', [{ label: '🐾 找找看有沒有小狗 -1h', value: true }])) return false;
+        if (!Farming.remaining(s) && !await UI.choose('今天沒有需要照顧的作物，還要在田裡多待一會兒嗎？', [{ label: '🐾 找找看有沒有小狗 -1h', value: true }])) return false;
         const cap = TOOLS.hoe.cap[s.tools.hoe - 1];
         const skill = FieldSkill.info(s);
         const list = Farming.tendTargets(s, cap, skill);
@@ -228,13 +247,20 @@
         }
         World.setHeroPose(null); await goTo('farm', false);          // 走出田地（避免站在田裡被擋住）
         const bugged = list.filter(i => s.farm[i].bug).length;
+        const needed=list.filter(i=>Farming.needsCare(s.farm[i])).length;
         const tended=list.filter(i=>!s.farm[i].farmed).length;
-        if(tended){FieldSkill.note(s,skill);Game.record('tended',tended)}
-        if(bugged)Game.record('pests',bugged);
-        Farming.tend(s, list); Game.save(); sync(); Sound.play('sparkle');
+        const done = await Game.work(s, start, ['farm','journal'], state => {
+          if (tended) { FieldSkill.note(state,skill); Game.record('tended',tended); }
+          if (bugged) Game.record('pests',bugged);
+          Farming.tend(state,list);
+          return true;
+        });
+        if (!done) { UI.toast('未能保存務農結果，已還原田地和時間。'); return false; }
+        sync(); Sound.play('sparkle');
         if (bugged) await Moments.sad(['react_farm_bug'], { quiet: true, sub: `抓掉 ${bugged} 處蟲害` });
-        const left = all.length - list.length;
-        UI.toast(`照顧了 ${list.length} 株作物` + (bugged ? `，抓掉 ${bugged} 處蟲害` : '，明天會長得更快') + (left ? `（農具等級不足，還有 ${left} 塊沒處理）` : ''));
+        const left = Farming.remaining(s);
+        const detail = needed ? '照顧了 '+needed+' 塊田'+(bugged?'，抓掉 '+bugged+' 處蟲害':'') : '巡過田地，今天不用再照顧作物了';
+        UI.toast(detail + (left ? '，還有 '+left+' 塊待照顧' : ''));
         return true;
       }
     },
@@ -245,7 +271,8 @@
         if (await travelTo('farm') === false) return false;
         if (!await goTo('farm')) return false;
         World.setHeroPose('farm');
-        const bumper = Math.random() < FARM.BUMPER, r = await FieldUI.harvest({ bonus: Game.bonuses(), bumper }); if (!r) return false;      // 滑動採收（js/fieldui.js）
+        const bumper = Math.random() < FARM.BUMPER, r = await FieldUI.harvest({ bonus: Game.bonuses(), bumper }); if (!r) return false;
+        if (r.partial) return true;      // 滑動採收（js/fieldui.js）
         const got = r.got; Sound.play('coin'); Game.emit('inv');
         if (bumper) await Moments.show('react_farm_bumper', { item: 'crop_' + Object.keys(got).sort((a, b) => got[b] - got[a])[0], sub: `每塊田都多收了 1 份` });
         else { const n = Object.values(got).reduce((a, b) => a + b, 0); if (n >= 24 && Fun.take(s, 'react_harvest_heavy', 1, 3)) await Moments.show('react_harvest_heavy', { quiet: true, sub: `一口氣收了 ${n} 個` }); }
@@ -259,8 +286,7 @@
       async run() {
         if (await travelTo('forest') === false) return false;
         if (!await goTo('stream')) return false;
-        await cast();
-        return true;
+        return !!await cast();
       }
     },
     // 巡山冒險：第一段一定成功，之後每段選一次（js/patrol.js 的 Trip、js/patrolui.js）。快速巡山只走第一段
@@ -288,18 +314,19 @@
   let encounterMult = 1;                    // 巡山跟著腳印走時，這趟的遇見機率倍數
 
   async function doAction(key, arg) {
-    const a = ACTIONS[key];
+    const a = ACTIONS[key], owner = Game.s, start = owner.hour;
     if (!a || Busy.is()) return;
     if (!Game.canSpend()) { UI.toast('時間不夠了，該休息囉'); return; }
     Busy.set(true);
     let spent = false, met = false, since = Moments.shown; encounterMult = 1;
     try { spent = await a.run(arg); } catch (e) { console.error(e); }
+    if (owner !== Game.s || !Game.canWrite()) { Busy.set(false); return; }
     World.setHeroPose(null);
     sync();
     if (spent) {
-      // 新遇見的小狗沒有參與這次工作。巡山在第一段存檔時已記錄。
-      if (MEET[key] === 'farm' || key === 'fish') Game.s.party.forEach(id => Dogs.together(Game.s, id));
-      Game.spendHours();
+      // 巡山保留原本的 tripOpen；其餘工作已將成果與時間寫在同一筆。
+      if (MEET[key] === 'patrol') Game.spendHours();
+      else Game.emit(start < CONFIG.NIGHT_START && Game.isNight() ? 'nightfall' : 'time');
       if (MEET[key] && (key === MEET[key] || Game.s.dogs.length)) met = await checkEncounter(MEET[key], encounterMult);
       if (MEET[key] === 'farm') { const d = Requests.day(Game.s); if (work.day !== d) work = { day: d, n: 0 }; if (++work.n >= 4 && Fun.take(Game.s, 'react_tired', 0.5, 2)) { Game.save(); await Moments.show('react_tired', { quiet: true, sub: '休息一下再繼續吧' }); } }
       // 四季演出排在最後：這次行動已經有別的演出、或遇到新小狗，就不播
@@ -522,8 +549,8 @@
       say((partner ? partner + '一起看田' : '看苗預估') + '（不務農 → 務農一次）');
       say('明早 ' + pair('first') + (skill.pal ? '　後天 ' + pair('second') : '') + ' 新成熟');
       say((result.marks.length ? '圈內可提早成熟。' : '') + '預估未計新蟲害和促長。');
-    } else if (planted.every(i => s.farm[i].farmed)) {
-      say('今天已經照顧好了');
+    } else if (!Farming.remaining(s)) {
+      say('今天沒有需要照顧的作物');
     } else {
       say(partner ? partner + '幫忙分頭檢查' : '優先抓蟲，再照顧能提早成熟的作物');
       if (result.marks.length) {
@@ -837,14 +864,20 @@
   const bedOf = s => { const d = Home.def(s), b = d && s.home.items.find(i => i.kind === 'bed' && i.on); return b ? b.id : null; };
   async function goToSleep() {
     Busy.set(true); let left = null,brief;
+    const today=Game.s;
+    if(!await FarmCalendar.beforeSleep(today)||today!==Game.s){Busy.set(false);return}
     await leaveArea();
     if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
     if (Game.s.hour >= 21 && Fun.take(Game.s, 'react_sleepy', 0.35, 3)) await Moments.show('react_sleepy', { quiet: true, sub: '今天也辛苦了，睡吧' });
     else if (Game.isNight()) await seasonal('night');
     sleeping=!Game.s.flags.eveningOff;paintBgm();
-    await Meadow.night(Game.s);
+    await Meadow.night(today);
+    sleeping=false;
+    if(!await Game.closeDay(today)){
+      Busy.set(false);paintBgm();
+      UI.toast('未能保存跨日進度，已保留原本的日子，請再試一次。',4200);return;
+    }
     await UI.fade(500, 500, 700, () => {
-      sleeping=false;Game.sleep();
       // 先保存晨報，避免在換季公告或小狗演出期間離開而遺失。
       brief=prepareMorning();
       World.teleportHeroHome();
@@ -1171,6 +1204,7 @@
     });
     // 🆘 脫困：解除忙碌鎖、關掉所有視窗、把主角移到可站的位置
     document.getElementById('btn-unstick').addEventListener('click', () => {
+      if (Game.committing) { UI.toast('正在存檔，請稍候再試。'); return; }
       ['panel', 'choose', 'overlay', 'fish-overlay', 'log-overlay'].forEach(id => document.getElementById(id).classList.add('hidden')); PatrolUI.abort(); FieldUI.abort(); Moments.abort(); FishGame.abort(); Tug.abort(); Toss.abort(); ContestUI.abort(); CraftUI.abort(); LiveUI.abort(); MoveUI.abort(); HomeUI.abort();
       World.cancelRoute(); World.unstick(); World.setHeroPose(null);
       Busy.set(false);

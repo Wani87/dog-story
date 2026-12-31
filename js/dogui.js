@@ -104,7 +104,9 @@ const DogUI = (() => {
       };
       const preview=el('small');
       preview.textContent=team.ids.map((id,j)=>(j?'':'隊長 ')+DOG_BY_ID[id].name+' · '+WorkSkill.info(s,id).spec.label).join('、')||'尚未保存';
-      line.append(name,save,use,preview);teams.append(line);
+      line.append(name,save,use,preview);
+        if(team.ids.length)DogRoster.compare(line,s,team.ids);
+        teams.append(line);
     });
     box.append(teams);
     const grid = el('div', 'dex-grid');
@@ -120,7 +122,7 @@ const DogUI = (() => {
       select.onchange=()=>{query[key]=select.value;filter();};
       controls.append(select);
     }
-    menu('group','篩選',{'':'全部',fav:'收藏',party:'隨行',help:'值日',story:'可讀故事',near:'接近成長',pal:'熟伴合作'});
+    menu('group','篩選',{'':'全部',fav:'收藏',gain:'今日可增信賴',party:'隨行',help:'值日',story:'可讀故事',near:'接近成長',pal:'熟伴合作'});
     menu('job','工作特長',{'':'全部特長',farm:'田間',fish:'釣魚',patrol:'巡山'});
     menu('sort','排序',{'':'圖鑑順序',up:'信賴由低到高',down:'信賴由高到低',recent:'最近加入'});
     const clear=el('button','','清除條件');
@@ -137,6 +139,7 @@ const DogUI = (() => {
         const skill=WorkSkill.info(s,id);
         if(query.job && skill.job!==query.job) return false;
         switch(query.group){
+          case 'gain':return DogRoster.canGain(s,d);
           case 'fav':return d.favorite;
           case 'party':return s.party.includes(id);
           case 'help':return duty.includes(id);
@@ -153,7 +156,19 @@ const DogUI = (() => {
       });
       count.textContent=results.length+' 隻';
       if(!results.length)grid.append(el('p','hint','沒有符合條件的小狗，試試清除條件。'));
-      results.forEach(renderCard);
+      if(query.last!==[query.text,query.group,query.job,query.sort].join('|')){
+          query.last=[query.text,query.group,query.job,query.sort].join('|');query.shown=12;
+        }
+        function batch(){
+          const from=grid.childElementCount;
+          results.slice(from,query.shown).forEach(renderCard);
+          if(results.length>query.shown){
+            const b=el('button','dex-next','再顯示 12 隻 · 目前 '+query.shown+' / '+results.length);
+            b.onclick=()=>{b.remove();query.shown+=12;batch()};
+            grid.append(b);
+          }
+        }
+        if(results.length)batch();
     }
     function renderCard(def) {
       const mine = Dogs.owned(s, def.id);
@@ -329,7 +344,11 @@ const DogUI = (() => {
   function pat(id, then) {
     const p = World.dogPos(id), msg = Dogs.pet(Game.s, id);
     World.dogJump(id, 1.2); Sound.play('bark',id,'pet'); Bgm.cue('pet',id); World.pop('💖', p.x, p.z, 1.6, 0.8); World.dogEmote(id, 'fx_happy');
-    Game.save(); UI.refresh(Game.s); UI.toast(msg); if (then) then();
+    const friend=Dogs.owned(Game.s,id),story=PromiseBook.tales[id];
+    const memory=friend?.trust===100&&story&&friend.after?.end
+      ? '還記得「'+story.choices[friend.after.route]+'」嗎？'+(Game.s.vows?.[id]?.length===3?'牠像約好的一樣，停下來等你。':story.replies[friend.after.route])
+      : msg;
+    Game.save(); UI.refresh(Game.s); UI.toast(memory); if (then) then();
     if (!inCare) setTimeout(() => playful(id, 'react_licked', 0.3), 700);      // 信賴度滿 100 的演出；陪伴面板裡等手放開再播
   }
 
@@ -430,7 +449,7 @@ const DogUI = (() => {
         if (!stats) return;
         const d = Dogs.owned(s, sel);
         stats.bar.style.width = d.trust + '%';
-        stats.txt.textContent = `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`;
+        stats.txt.textContent = `信賴度 ${d.trust}/100　今日一般互動還可加 ${Math.min(100-d.trust,Dogs.remainingToday(s, sel))} 點`;
       }
 
       // 丟球：換成丟球畫面，玩完回到這裡
@@ -585,7 +604,11 @@ const DogUI = (() => {
         const box = el('div', 'care care2');
         box.appendChild(el('h2', '', (Game.isNight() ? '🌙' : '☀️') + ' 互動時間　' + Game.clockText()));
         const tabs = el('div', 'care-tabs');
-        s.dogs.forEach(x => {
+        const find=el('button','care-find','搜尋與篩選');
+        find.onclick=()=>{if(!busy&&alive)DogRoster.care(s,sel,id=>{if(!busy&&alive){sel=id;render()}})};
+        tabs.appendChild(find);
+        const first=Math.floor(s.dogs.indexOf(d)/12)*12;
+        s.dogs.slice(first,first+12).forEach(x => {
           const b = el('button', x.id === sel ? 'on' : ''); b.appendChild(thumb(x.id, 44, 0, x.shiny));
           b.title = DOG_BY_ID[x.id].name; b.onclick = () => { if (busy) return; sel = x.id; render(); };
           tabs.appendChild(b);
@@ -599,7 +622,7 @@ const DogUI = (() => {
         left.appendChild(el('div', 'enc-name', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name));
         left.appendChild(el('div', 'sub', `性格：${Dogs.traitText(d)}　${TRAITS[d.trait] ? TRAITS[d.trait].desc : ''}`));
         const bar = el('div', 'trust big'); const f = el('i'); f.style.width = d.trust + '%'; bar.appendChild(f); left.appendChild(bar);
-        const txt = el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, sel)} 點`); left.appendChild(txt);
+        const txt = el('div', 'sub', `信賴度 ${d.trust}/100　今日一般互動還可加 ${Math.min(100-d.trust,Dogs.remainingToday(s, sel))} 點`); left.appendChild(txt);
         stats = { bar: f, txt };
         main.appendChild(left);
         // 右：丟球（白天） / 食物 / 手掌
@@ -636,7 +659,7 @@ const DogUI = (() => {
         const c = el('button', 'ok', '結束陪伴'); c.onclick = () => { if (!busy) finish(); }; box.appendChild(c);
         open(box);
         const active = tabs.querySelector('.on');
-        if (active) tabs.scrollLeft = active.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
+        if(active)tabs.scrollLeft=Math.max(0,active.offsetLeft-tabs.offsetLeft-(tabs.clientWidth-active.offsetWidth)/2);
       }
       render();
     });
@@ -720,7 +743,7 @@ const DogUI = (() => {
         box.appendChild(el('div', 'enc-name', Dogs.prefix(d) + (def.legend ? '⭐ ' : '') + def.name));
         box.appendChild(el('div', 'sub', `性格：${Dogs.traitText(d)}　${TRAITS[d.trait] ? TRAITS[d.trait].desc : ''}`));
         const bar = el('div', 'trust big'); const f = el('i'); f.style.width = d.trust + '%'; bar.appendChild(f); box.appendChild(bar);
-        box.appendChild(el('div', 'sub', `信賴度 ${d.trust}/100　今日還能獲得 ${Dogs.remainingToday(s, id)} 點`));
+        box.appendChild(el('div', 'sub', `信賴度 ${d.trust}/100　今日一般互動還可加 ${Math.min(100-d.trust,Dogs.remainingToday(s, id))} 點`));
         box.appendChild(el('div', 'sub', statText(Dogs.workStats(s, id))));
         const row = el('div', 'care-row');
         if (!Game.isNight()) { const tug = el('button', '', '[[brook_toy|🧸]] 拔河（免費）'); tug.onclick = () => finish('tug'); row.appendChild(tug);

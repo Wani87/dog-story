@@ -108,7 +108,7 @@ const Orchard = (() => {
     if(marks.length)return;
     const visited=new Set();
     for(const [i,t] of s.farm.entries()){
-      const label=t.state==='ready'?'🌱':t.bug?'🐛':t.state==='sown'&&!t.farmed?'💧':t.state==='empty'?'🌱':'';
+      const label=t.state==='ready'?'🌱':t.bug?'🐛':Farming.needsCare(t)?'💧':t.state==='empty'?'🌱':'';
       if(!label||visited.has(label+t.state))continue;
       visited.add(label+t.state);
       const mark=element('div','',document.body);mark.className='plot-guide';

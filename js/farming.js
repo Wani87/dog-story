@@ -91,7 +91,7 @@ const FieldSkill = {
   preview(s, skill) {
     const list = Farming.tendTargets(s, TOOLS.hoe.cap[s.tools.hoe - 1], skill);
     if (!skill.scout) {
-      const rest = Farming.sown(s).filter(i => !s.farm[i].farmed && !list.includes(i));
+      const rest = Farming.sown(s).filter(i => Farming.needsCare(s.farm[i]) && !list.includes(i));
       const urgent = skill.pal ? rest.sort((a,b) => this.priority(s,a) - this.priority(s,b))[0] : undefined;
       return { list, urgent, marks: Number.isInteger(urgent) ? [urgent] : [] };
     }
@@ -118,9 +118,9 @@ const Farming = {
   idleSeeds(s) { return Object.keys(CROPS).filter(c => (s.inventory['seed_' + c] || 0) > 0 && !this.inSeason(s, c)); },
 
   // 在第 i 塊種一顆；種不了（不是空地、沒種子、不是當季）回傳 false
-  plant(s, i, crop, bonus = Dogs.partyStats(s)) {
+  plant(s, i, crop, bonus = Dogs.partyStats(s), note) {
     if (!s.farm[i] || s.farm[i].state !== 'empty' || (s.inventory['seed_' + crop] || 0) <= 0 || !this.inSeason(s, crop)) return false;
-    if(typeof Meadow!=='undefined')Meadow.count(s,crop,0);
+    if (note) note(crop,0); else if(typeof Meadow!=='undefined')Meadow.count(s,crop,0);
     s.inventory['seed_' + crop]--;
     if (SHOP.seeds[crop] && Math.random() < bonus.saveSeed) s.inventory['seed_' + crop]++;
     const rich = s.farm[i].rich;
@@ -141,6 +141,8 @@ const Farming = {
     if (CROPS[s.farm[i].crop].boost) return 0;
     return Math.max(0, ...this.beside(s, i).map(k => { const t = s.farm[k]; return t.state !== 'empty' && CROPS[t.crop] && CROPS[t.crop].boost || 0; }));
   },
+  needsCare(t) { return t.state === 'sown' && !t.farmed && (!CROPS[t.crop]?.hardy || !!t.bug); },
+  remaining(s) { return s.farm.filter(t => this.needsCare(t)).length; },
   // 務農（耕田→澆水→捉蟲）：清除蟲害並標記今天已照顧
   // 本次務農實際處理的田：受農具等級限制，優先處理還沒照顧過的
   tendTargets(s, cap, skill = FieldSkill.info(s)) {
@@ -158,7 +160,7 @@ const Farming = {
   // 值日小狗的早晨：各自照顧幾塊田（澆水＋捉蟲，等於玩家務農一次），有蟲害的先顧。睡覺換日後呼叫一次
   // 結果留在 s.help = { day, by: [[小狗id, 塊數, 捉到幾隻蟲]], left: 還沒照顧的塊數 }，給早上的提示和田邊的動作用
   help(s, preview = false) {
-    const todo = this.sown(s).filter(i => !s.farm[i].farmed && !CROPS[s.farm[i].crop].hardy).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
+    const todo = this.sown(s).filter(i => this.needsCare(s.farm[i])).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
     for (const id of Dogs.helpers(s)) {
       const list = todo.splice(0, Dogs.helpPlots(s, id)); if (!list.length) break;
       if (!preview) Dogs.together(s, id);
@@ -191,9 +193,9 @@ const Farming = {
     }
   },
   // 採第 i 塊：回傳 { crop, n 個數, again 還會再長 }；是巨大作物就四塊一起採，多回傳 big＝四塊的編號。bumper＝大豐收，多 1 份；extra＝連採多的份數
-  pick(s, i, farmBonus = Dogs.partyStats(s), bumper = false, extra = 0, one = 0) {      // one：巨大作物裡的一塊，收成乘幾倍（只有自己呼叫時用）
+  pick(s, i, farmBonus = Dogs.partyStats(s), bumper = false, extra = 0, one = 0, note) {      // one：巨大作物裡的一塊，收成乘幾倍（只有自己呼叫時用）
     const t = s.farm[i]; if (!t || t.state !== 'ready') return null;
-    const big = one ? null : this.bigOf(s, i); if (big) return { crop: t.crop, n: big.reduce((a, k) => a + this.pick(s, k, farmBonus, bumper, k === i ? extra : 0, GIANT.TIMES).n, 0), again: false, big };
+    const big = one ? null : this.bigOf(s, i); if (big) return { crop: t.crop, n: big.reduce((a, k) => a + this.pick(s, k, farmBonus, bumper, k === i ? extra : 0, GIANT.TIMES, note).n, 0), again: false, big };
     const c = t.crop, C = CROPS[c];
     let n = FARM.HARVEST_YIELD + (t.fat || 0) + (bumper ? 1 : 0);
     if (Math.random() < TOOLS.hoe.double[s.tools.hoe - 1]) n *= 2;                                                       // 秘銀農具：雙倍收成
@@ -204,7 +206,7 @@ const Farming = {
     const again = C.times > 1 && (t.cut || 0) + 1 < C.times;      // 草莓：收完留在田裡再長
     s.farm[i] = again ? { state: 'sown', crop: c, growth: this.need(c) - C.regrow, bug: false, farmed: false, cut: (t.cut || 0) + 1 } : { state: 'empty' };
     if (C.enrich && !again) s.farm[i].rich = C.enrich;
-    if(typeof Meadow!=='undefined')Meadow.count(s,c,n);
+    if (note) note(c,n); else if(typeof Meadow!=='undefined')Meadow.count(s,c,n);
     return { crop: c, n, again };
   },
   // 一次收全部：回傳 { crop: 數量 }。list 沒給就是所有成熟的

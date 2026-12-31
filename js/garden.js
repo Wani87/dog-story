@@ -18,6 +18,8 @@ const Garden=(()=>{
   function restore(s){
     if(s.garden==null){delete s.garden;return}
     const g=s.garden,p=g.pending;
+    if(g.colorsSeen!==undefined)g.colorsSeen=[...new Set((Array.isArray(g.colorsSeen)?g.colorsSeen:[]).filter(slot))];
+    if(g.crosses!==undefined)g.crosses=[...new Set((Array.isArray(g.crosses)?g.crosses:[]).filter(x=>typeof x==='string'&&/^[0-5]-[0-5]-[0-5]$/.test(x)))];
     const six=(a,test)=>Array.isArray(a)&&a.length===6&&a.every(test);
     if(!six(g.beds,b=>b===null||slot(b?.id)&&typeof b.ready==='boolean')||
        !six(g.seeds,n=>Life.valid(n))||g.last!==null&&!slot(g.last)||
@@ -52,7 +54,16 @@ const Garden=(()=>{
   }
   function nightly(s){
     const g=s.garden;if(!g)return;
-    for(const b of g.beds)if(b)b.ready=true;
+    for(const b of g.beds)if(b){
+      b.ready=true;
+      if(!g.colorsSeen?.includes(b.id))(g.colorsSeen??=[]).push(b.id);
+    }
+    if(g.pending){
+      const {a,b,id}=g.pending;
+      const code=[...[g.beds[a].id,g.beds[b].id].sort(),id].join('-');
+      if(!g.crosses?.includes(code))(g.crosses??=[]).push(code);
+      if(!g.colorsSeen?.includes(id))(g.colorsSeen??=[]).push(id);
+    }
     if(g.pending){g.last=g.pending.id;++g.seeds[g.last];g.pending=null}
   }
   return {goods,name,tones,empty,colors,adjacent,pair,restore,act,nightly};

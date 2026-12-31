@@ -160,7 +160,8 @@ const Toss = (() => {
       }
       const NOTE = { throw: () => Sound.play('rustle'), bounce: () => Sound.play('plant'), grass: () => Sound.play('rustle'), catch: () => { Sound.play('heart'); }, found: () => Sound.play('bark', id, 'play'), pick: () => Sound.play('pick', 3), give: () => { Sound.play('pick', 6); Sound.play('bark', id, 'play'); } };
       function frame(now) {
-        if (shut) return; const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+        if (shut) return; if(document.hidden){last=now;raf=requestAnimationFrame(frame);return}
+        const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
         step(st, dt); const n = st.note; st.note = ''; if (NOTE[n]) NOTE[n](); if (st.done && !over) finish();
         mood(); draw(now, dt); raf = requestAnimationFrame(frame);
       }

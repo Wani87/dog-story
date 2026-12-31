@@ -17,16 +17,16 @@ const ContestUI = (() => {
       box.appendChild(el('h2', '', practice ? '🏆 練習：選一隻小狗' : `${Contest.badge(th)} 本月小狗大賽：${th.name}`));
       box.appendChild(el('div', 'sub', practice ? '不花時間，也不影響成績' : `連勝紀錄 ${Math.min(s.streak, CONTEST.WIN_TARGET)} / ${CONTEST.WIN_TARGET}　選一隻小狗參賽：`));
       const list = el('div', 'v-list');
-      s.dogs.forEach(d => {
+      box.classList.add('race-roster');
+      DogRoster.mount(s,'contest',box,list,d=>{
         const def = DOG_BY_ID[d.id];
         const row = el('button', 'pick');
         row.appendChild(DogUI.thumb(d.id, 56, 0, d.shiny));
-        const t = el('span', '', `${Dogs.prefix(d)}${def.legend ? '⭐ ' : ''}${def.name} ${Dogs.traitText(d)}　信賴度 ${d.trust}` + (practice ? '' : `　預估戰力 ${Math.round(Contest.score(s, d.id, th.id, 0.5))}`));
+        const t = el('span', '', `${(d.favorite?'★ ':'')+Dogs.prefix(d)}${def.legend ? '⭐ ' : ''}${def.name} ${Dogs.traitText(d)}　信賴度 ${d.trust}` + (practice ? '' : `　預估戰力 ${Math.round(Contest.score(s, d.id, th.id, 0.5))}`));
         row.appendChild(t);
         row.onclick = () => { res(d.id); };
         list.appendChild(row);
-      });
-      box.appendChild(list);
+      },{score:d=>Contest.score(s,d.id,th.id,0.5)});
       const later = el('button', 'cancel', practice ? '返回' : '先不參賽'); later.onclick = () => res(null);
       box.appendChild(el('div', 'v-row')).appendChild(later);
       open(box);
@@ -132,9 +132,19 @@ const ContestUI = (() => {
       if (go === 'play') { perf = await ContestGame.play(th.id, id, false); if (perf === null) { close(); return false; } }
       break;
     }
-    const r = Contest.resolve(s, id, perf);      // 先算好並存檔，再播動畫
-    if (r.newHonor) Memory.note(s, id, 'champion'); Story.raced(s, id);
-    Game.save(); Game.emit('res'); if (perf !== null) await review(perf, false);
+    const r = await Game.change(s, ['contest','farmYears','dogs','story','flags','streak','gold'], state => {
+      if (dead || !Contest.canEnter(state) || !Dogs.owned(state,id)) return;
+      const result = Contest.resolve(state, id, perf);
+      if(result)FarmYears.race(state,result);
+      if (result.newHonor) Memory.note(state, id, 'champion');
+      Story.raced(state, id);
+      return result;
+    });
+    if (!r || dead) {
+      if (!dead) { close(); UI.toast('比賽結果未保存，已還原，可重新參賽。'); }
+      return false;
+    }
+    Game.emit('res'); if (perf !== null) await review(perf, false);
     const box = await race(s, r);
     await Moments.show(r.win ? 'react_contest_win' : 'react_contest_lose', { dog: id, quiet: true, sub: `${DOG_BY_ID[id].name}　${r.player} 分` });
     const lines = [`得分 ${r.player}＝養成 ${r.parts.grow}${r.parts.title ? `＋稱號 ${r.parts.title}` : ''}＋臨場 ${Math.max(0, r.player - r.parts.grow - r.parts.title).toFixed(1)}`];
@@ -153,7 +163,7 @@ const ContestUI = (() => {
     await asking(res => { ok.onclick = () => res(true); });
     close();
     if (r.rod) Sound.play('fanfare');
-    if (r.rod) await UI.showOverlay('[[rod_4|🎣]] 傳奇釣竿！', `連續 ${CONTEST.WIN_TARGET} 個月拿下小狗大賽冠軍！\n村長親手頒給你終極神器「傳奇釣竿」：\n判定框 +5 個百分點，非普通魚權重 +20%，傳奇犬出現率翻倍！`, '太棒了');
+    if (r.rod) await UI.showOverlay('[[rod_4|🎣]] 傳奇釣竿！', `連續 ${CONTEST.WIN_TARGET} 個月拿下小狗大賽冠軍！\n村長親手頒給你終極神器「傳奇釣竿」：\n判定框 +5 個百分點，非普通魚權重 +20%，釣魚時傳說犬出現率翻倍！`, '太棒了');
     Game.emit('res');
     return true;
   }
