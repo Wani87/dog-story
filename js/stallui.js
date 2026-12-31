@@ -47,7 +47,12 @@ const StallUI=(()=>{
       for(const key of Stall.choices(s)){
         const b=button(list,'st-item','',()=>go(pricing(i,key)));b.dataset.key=key;
         const it=info(key),label=node(b,'strong','',it.name+' × '+s.inventory[key]);
-        if(/^(ranch_|mine_|coast_|garden_)/.test(it.code))Art.fill(label,'[['+it.code+'|'+it.emoji+']] '+label.textContent);
+        // 選貨與貨架按同一商品代號取圖，找不到時保留名稱及數量。
+        const src=Art.icon(it.code);
+        if(src){
+          const img=new Image();img.className='ico';img.alt='';
+          img.onerror=()=>img.remove();img.src=src;label.prepend(img);
+        }
         node(b,'div','',Stall.base(key)+' 金幣');
       }
       if(!list.childElementCount)node(root,'p','','背包裡沒有可上架的商品。');

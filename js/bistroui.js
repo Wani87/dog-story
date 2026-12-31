@@ -1,6 +1,6 @@
 // 仍由 KitchenUI 確認、開火和收款，只在此組合食材與顯示熟客手帳。
 const BistroUI=(()=>{
-  function entry({s,add,button,body,page,menu,choose}){
+  function entry({s,add,button,body,page,menu,choose,heading}){
     const g=Bistro.guest(s),i=Bistro.guests.indexOf(g);
     const bar=add(body,'div','',null,'br-bar');
     const count=s.regulars?.[i]||0;
@@ -18,15 +18,14 @@ const BistroUI=(()=>{
         if(first)add(box,'strong','已選 '+Village.itemInfo(first).name+'，再選一種。點同一項可重選。');
         const grid=add(box,'div','',null,'lf-grid two');
         for(const k of keys){
-          const b=button(grid,'pick-'+k,Village.itemInfo(k).name+' × '+s.inventory[k],()=>{
+          const it=Village.itemInfo(k);
+          const b=button(grid,'pick-'+k,it.name+' × '+s.inventory[k],()=>{
             if(!first||k===first)return lab(first?null:k);
             const r=Bistro.combine(first,k);
             if(r&&!Kitchen.check(s,r.id))choose(r);
           });
-          if(/^(ranch_|coast_|apiary_)/.test(k)){
-            const it=Village.itemInfo(k);
-            Art.fill(b,'[['+it.code+'|'+it.emoji+']] '+b.textContent);
-          }
+          if(k.startsWith('crop_'))Art.kitchenCrop?.(b,it.code);
+          else Art.fill(b,'[['+it.code+'|'+it.emoji+']] '+b.textContent);
           b.setAttribute('aria-pressed',String(k===first));
           if(first&&k!==first){
             const r=Bistro.combine(first,k),reason=Kitchen.check(s,r.id);
@@ -39,7 +38,9 @@ const BistroUI=(()=>{
       if(!saved.length)add(box,'p','還沒有自創料理。原本菜單有的搭配會沿用原食譜。');
       for(const [id,row] of saved){
         const r=Bistro.resolve(id),reason=Kitchen.check(s,id);
-        add(box,'p',r.title+' · '+row.count+' 份，拿手 '+row.perfect+' 份');
+        const totals=row.count+' 份，拿手 '+row.perfect+' 份';
+        if(heading)add(heading(box,r),'p',totals);
+        else add(box,'p',r.title+' · '+totals);
         button(box,'repeat-'+id,reason||'再做一份',()=>choose(r)).disabled=!!reason;
       }
       add(box,'h3','熟客手帳');

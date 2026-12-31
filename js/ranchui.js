@@ -126,7 +126,7 @@ const RanchUI = (() => {
         const b=Ranch.breeds[a.kind],little=a.days<b.grow;
         const cared=today&&i<today.count;
         const when=Ranch.next(a)===1&&cared?'明早':cared?'含今晚共 '+Ranch.next(a)+' 晚':'還要照顧 '+Ranch.next(a)+' 晚';
-        const line=strip(body,little&&b.small&&Art.icon(b.small)?b.small:b.art,b.name+' · '+(little?'幼年':'成年'),when+' · '+b.good);
+        const line=strip(body,little?Ranch.youngArt(b,Art.icon):b.art,b.name+' · '+(little?'幼年':'成年'),when+' · '+b.good);
         const heart=add(line,'span','♥ '+a.bond,null,'rn-bond');heart.setAttribute('aria-label','親密度 '+a.bond);
       });
       add(body,'small','親密度達 50 會產出優質畜產品。沒照顧只會暫停成長，收成籃會替你留著每份產物。');
@@ -139,7 +139,7 @@ const RanchUI = (() => {
       add(body,'h3','迎接新夥伴　'+r.herd.length+' / '+Ranch.size(r));
       add(body,'small','每種最多 3 隻。'+(r.care?'今天照顧過了，新夥伴明天開始成長。':'成年時會有第一份收穫。'));
       for(const [k,b] of Object.entries(Ranch.breeds)){
-        const preview=(k==='cow'||k==='duck')&&b.small&&Art.icon(b.small)?b.small:b.art;
+        const preview=k==='sheep'?b.art:Ranch.youngArt(b,Art.icon);
         const row=strip(body,preview,b.name+' · '+b.grow+' 晚成年','每 '+b.cycle+' 晚產'+b.good+' · '+b.price+' 金幣');
         const reason=Ranch.check(s,'buy',k);
         const button=btn(row,'buy-'+k,(reason&&reason!=='金幣不足')?reason:b.cost+' 金幣',()=>confirm('迎接'+b.name,'花 '+b.cost+' 金幣，讓'+b.name+'住進畜舍？','buy',k,b.name+'到家了！'));

@@ -46,24 +46,52 @@ const ButterflyUI=(()=>{
     };
   }
   function grass(parent){
-    const field=node(parent,'div','bf-field');
-    const bg=Art.icon('ground_grass_'+['spring','summer','autumn','winter'][Game.seasonIndex()]);
-    if(bg)field.style.backgroundImage='url("'+bg+'")';
-    for(let i=0;i<5;i++)art(field,['deco_bush_b','deco_grass_tall','deco_bush_b','deco_flowers','deco_grass_tuft'][i],'bf-leaf leaf'+i);
+    const season=Game.seasonIndex(),winter=season===3;
+    const field=node(parent,'div',winter?'bf-field bf-winter':'bf-field');
+    const ground='ground_grass_'+['spring','summer','autumn','winter'][season];
+    const bush=winter?'deco_bush_b_winter':'deco_bush_b';
+    const tuft=winter?'deco_grass_tuft_winter':'deco_grass_tuft';
+    // 保留花叢提示。特殊訪花蝶會用自己的蜜源花取代第四格。
+    const codes=[bush,winter?tuft:'deco_grass_tall',bush,'deco_flowers',tuft];
+    const leaves=codes.map((code,i)=>art(field,code,'bf-leaf leaf'+i));
+    function paint(){
+      const bg=Art.icon(ground);
+      if(bg)field.style.backgroundImage='url("'+bg+'")';
+      return !!bg;
+    }
+    if(!paint())Art.needSeason(season).then(()=>{
+      if(!field.isConnected)return;
+      paint();
+      leaves.forEach((img,i)=>{
+        const url=Art.icon(codes[i]);
+        if(!img.hasAttribute('src')&&url)img.src=url;
+      });
+      const fallback=winter&&Art.icon(tuft);
+      if(fallback)for(const img of field.querySelectorAll('.bf-patch img:not([src])'))img.src=fallback;
+    });
     return field;
   }
   function trail({root,s,go}){
     if(!Life.daylight(s))return go(book(false));
     const list=Butterfly.patches(s),withDog=s.party.length>0;
     const best=Math.max(0,list.findIndex(k=>!s.butterflies?.[k.id]));
+    const winter=Game.seasonIndex(s)===3;
     const grid=node(root,'section','bf-layout'),field=grass(grid),help=node(grid,'div','bf-help');
     const order=['左','中','右'];
     list.forEach((k,i)=>{
       const b=button(field,'bf-patch p'+i,'',()=>go(hunt(k,i)));
       b.dataset.slot=i;
       b.setAttribute('aria-label',order[i]+'邊草叢，'+k.hint);
-      art(b,'deco_grass_tall','');node(b,'span','',order[i]+' · '+k.hint);
+      art(b,winter?'deco_grass_tuft_winter':'deco_grass_tall','');
+      node(b,'span','',order[i]+' · '+k.hint);
       if(i===best&&withDog){b.classList.add('sniff');b.dataset.focus='';dog(field,'bf-dog p'+i)}
+    });
+    // 冬季先用當季枯草，積雪草叢到齊後只換圖，保留按鈕焦點與小狗提示。
+    if(winter)Art.pic('park_bush_winter').then(async src=>{
+      if(!src||!field.isConnected)return;
+      const img=new Image();img.src=src;
+      try{await img.decode()}catch{return}
+      if(field.isConnected)for(const patch of field.querySelectorAll('.bf-patch img'))patch.src=src;
     });
     node(help,'h3','',Game.seasonName()+'季 '+time(s.hour)+'　觀察草叢');
     node(help,'p','',withDog?'小狗在'+order[best]+'邊聞到了花香，會在圈外等你。':'選一處晃動的草叢，看看是誰躲在裡面。');

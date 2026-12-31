@@ -3,6 +3,12 @@ const ShrineStories = (() => {
   const tales = {
     peak: {
       dog:'divine_cedar', actions:{nuzzle:'伸出手心',bell:'喊鈴森'}, name: '鈴森', title: '橋的另一頭',
+      captions: [
+        '夕陽照著木橋，鈴森嗅了嗅女孩伸出的手心。',
+        '木橋被沖斷，鈴森冒雨沿著岸邊尋找女孩。',
+        '水蓮托著一顆有齒痕的星莓，漂到鈴森面前。',
+        '古杉下的石像已經裂開，鈴森閉著眼睛把鼻尖埋進你的掌心。'
+      ],
       pages: [
         '一百多年前，古杉下有座小木橋。每天傍晚，放學的孩子走到橋頭，就會喊一聲：「鈴森，點名囉！」\n\n小狗便挨個兒嗅過他們的手心。等最後一個孩子也過了橋，牠才肯搖響頸上的鈴鐺。',
         '有一年，山洪沖走了橋。鈴森沿著河岸來回跑了三趟，怎麼數，都少了一雙手。\n\n是那個總把星莓藏在掌心，等牠用鼻尖拱開的小女孩。',
@@ -12,6 +18,12 @@ const ShrineStories = (() => {
     },
     pool: {
       dog:'divine_lotus', actions:{lotus:'接住水蓮',shake:'甩甩水'}, name: '澪', title: '逆流的水蓮',
+      captions: [
+        '澪銜著一朵水蓮甩動長耳，女孩笑著躲開水花。',
+        '澪站穩腳步，咬住女孩的衣袖拉她爬上石階。',
+        '女孩把咬過的星莓放在花心，澪用鼻尖輕推水蓮。',
+        '魚神龕前，澪把水蓮推向你的指尖，水面泛起兩道漣漪。'
+      ],
       pages: [
         '水潭邊曾住著一隻叫澪的小狗。牠有個怪習慣，總把落花一朵朵銜回上游。\n\n「花也要回家呀？」來潭邊玩的小女孩問。澪甩了甩長耳朵，濺得她一臉水。',
         '山洪來的那晚，澪在一截斷木旁聽見很小的哭聲。牠咬住女孩的衣袖，四爪踩著水，一步步把她拖上石階。\n\n女孩抱著牠，聽見遠處傳來一聲鈴。\n\n「糟了，鈴森還在等我過橋。」',
@@ -28,12 +40,18 @@ const ShrineStories = (() => {
       book.id = 'shrine-book';
       book.className = place;
       book.setAttribute('aria-labelledby','tale-name');
-      book.innerHTML = '<small>一聲鈴，兩道水紋</small><h2 id="tale-name"></h2><p aria-live="polite"></p><footer><button>上頁</button><span></span><button>下頁</button></footer><button class="leave">收起故事</button>';
-      const [prev,next,leave] = book.querySelectorAll('button');
+      book.innerHTML = `
+        <header><div><small>一聲鈴，兩道水紋</small><h2 id="tale-name"></h2></div><button class="leave">收起故事</button></header>
+        <div class="tale-page" tabindex="0" role="region" aria-labelledby="tale-name">
+          <div class="tale-copy" aria-live="polite"></div>
+        </div>
+        <footer><button>上頁</button><span></span><button>下頁</button></footer>`;
+      const [prev,next] = book.querySelectorAll('footer button');
+      const leave = book.querySelector('.leave'), content = book.querySelector('.tale-page');
       book.querySelector('h2').textContent = tale.name + ' · ' + tale.title;
       const scene = document.createElement('section');
       scene.className = 'tale-scene';
-      book.querySelector('footer').before(scene);
+      content.append(scene);
       let page = 0, timer, loaded = false;
       async function illustrate() {
         if (loaded) return;
@@ -70,14 +88,34 @@ const ShrineStories = (() => {
         }
         scene.querySelector('button').click();
       }
+      // 每篇只在開書時載入。翻頁和關閉都會淘汰舊圖，載入失敗仍可閱讀和互動。
+      function showPageArt(index) {
+        content.querySelector('img')?.remove();
+        const img = new Image(608,304);
+        img.alt = '';
+        img.onload = () => { img.alt = tale.captions[index]; };
+        img.onerror = () => img.remove();
+        content.prepend(img);
+        Art.pic('memo_shrine_' + place + '_' + index).then(src => {
+          if (!img.isConnected || !book.open) return;
+          if (src) img.src = src;
+          else img.remove();
+        });
+      }
       function paint() {
-        book.querySelector('p').textContent = tale.pages[page];
+        showPageArt(page);
+        const paragraphs = tale.pages[page].split('\n\n').map(text => {
+          const p = document.createElement('p');
+          p.textContent = text;
+          return p;
+        });
+        content.querySelector('.tale-copy').replaceChildren(...paragraphs);
         book.querySelector('span').textContent = (page+1) + ' / ' + tale.pages.length;
         scene.hidden = page !== tale.pages.length-1;
         if (!scene.hidden) illustrate();
         prev.disabled = page === 0;
         next.textContent = page === tale.pages.length-1 ? '讀完' : '下頁';
-        book.scrollTop = 0;
+        content.scrollTop = 0;
       }
       prev.onclick = () => { page--; paint(); };
       next.onclick = () => { if (page+1 === tale.pages.length) book.close(); else { page++; paint(); } };

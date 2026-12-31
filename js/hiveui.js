@@ -1,5 +1,19 @@
 const HiveUI=(()=>{
   const {node,button,dog,art}=LifeUI;
+  const bees={2:'garden_bee_petal',3:'garden_bee_starry'};
+  function showBees(scene,source){
+    const src=bees[source]&&Art.icon(bees[source]);
+    if(!src)return;
+    const bee=new Image();bee.alt='';bee.draggable=false;
+    bee.onload=()=>{
+      if(!scene.isConnected)return;
+      // 原蜂箱左側畫有兩隻田園蜂。新蜂圖到齊才遮住牠們，缺圖可沿用原景。
+      const pair=node(scene,'span','hv-swarm');
+      pair.append(bee,bee.cloneNode());
+      scene.classList.add('hv-flying');
+    };
+    bee.src=src;
+  }
   function view({root,s,save,go}){
     const h=s.hive,ripe=h?.age>=2;
     const bar=node(root,'div','lf-bar');
@@ -11,6 +25,7 @@ const HiveUI=(()=>{
     const blooms=[0,3,2,5].map(id=>'garden_flower_'+id);
     const bloom=blooms[h?.source];
     art(scene,bloom&&Art.icon(bloom)?bloom:'deco_flowers','hv-blooms');art(scene,'farm_beehive','hv-house');
+    showBees(scene,h?.source);
     if(ripe&&s.party.length)dog(scene,'hv-dog lf-dog');
     node(left,'strong','',h?Hive.bees[h.source]+' · '+Hive.names[h.source]+'　成熟度 '+h.age+' / 3':'先選一種花作為蜜源');
     const track=node(left,'div','hv-track');for(let i=0;i<3;i++)node(track,'i',i<h?.age?'filled':'');
@@ -26,7 +41,9 @@ const HiveUI=(()=>{
       if(i===2)node(side,'small','','混色花盛開後可邀請特殊蜂群。牠們只採對應的花，缺花會暫停。');
       const name=Hive.flowers[i],chosen=i===h?.source;
       const b=button(side,'hv-source',(chosen?'釀蜜中 · ':i>=2?Hive.bees[i]+' · ':'')+name+'　盛開 '+Hive.count(s,i)+' 株',()=>save(s=>Hive.act(s,'choose',i),view,Hive.bees[i]+'會採集'+name+'。'));
-      Art.fill(b,'[['+blooms[i]+'|]]'+b.textContent);
+      const bee=bees[i]?'[['+bees[i]+'|]]':'';
+      Art.fill(b,bee+'[['+blooms[i]+'|]]'+b.textContent);
+      for(const img of b.querySelectorAll('img'))img.onerror=()=>img.remove();
       b.dataset.source=i;b.disabled=!Hive.act(s,'choose',i);
     }
     if(ripe||h?.age===1)node(side,'small','',!ripe&&!Hive.count(s,h.source)?'現在換蜜源會捨棄這一晚的進度。':'採收後可改換蜜源。');

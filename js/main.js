@@ -1098,7 +1098,7 @@
       const setter='set'+key[0].toUpperCase()+key.slice(1);
       const paint=()=>{
         const on=Sound.prefs[key],v=on?Sound.prefs[key+'Vol']:0;
-        Art.fill(button,on?icon:'🔇');
+        Art.fill(button,on?icon:key==='ambient'?'[[icon_ambient_off|🔇]]':'🔇');
         button.setAttribute('aria-pressed',String(on));
         button.setAttribute('aria-label',button.dataset.label);
         slider.value=v;slider.style.setProperty('--v',v+'%');

@@ -121,7 +121,11 @@ const Toss = (() => {
         g.fillStyle = 'rgba(90,60,20,.16)'; g.beginPath(); g.ellipse(dx, FOOT, size * 0.32, 7, 0, 0, 7); g.fill();
         if (F) {
           const w = F.im.width / F.n, S = size * F.k, m = PlayMouth(id, F.p, F.im, F.n, F.f), foot = dy - 0.94 * S;
-          mouth = [dx + face * (m.x - 0.5) * S, foot + m.y * S]; g.save(); g.translate(dx, foot); g.scale(face, 1); g.drawImage(F.im, F.f * w, 0, w, F.im.height, -S / 2, 0, S, S); g.restore();
+          mouth = [dx + face * (m.x - 0.5) * S, foot + m.y * S];
+          g.save(); g.translate(dx, foot); g.scale(face, 1);
+          g.drawImage(F.im, F.f * w, 0, w, F.im.height, -S / 2, 0, S, S);
+          FineryUI.drawAt(g, id, F.p, F.f, -S / 2, 0, S);
+          g.restore();
         }
         // 球：手上 → 空中 → 嘴裡 → 手上
         let b = null, turn = 0; const Z = 34;

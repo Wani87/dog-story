@@ -8,7 +8,7 @@ const KitchenPlay=(()=>{
   };
   const produce={
     tomato_soup:['crop_tomato','番茄'],corn_cake:['crop_corn','玉米'],
-    carp_soup:['fish_carp','鯽魚'],tomato_egg:['crop_tomato','番茄'],
+    carp_soup:['fish_carp_s','小鯽魚'],tomato_egg:['crop_tomato','番茄'],
     milk_corn:['crop_corn','玉米'],duck_pumpkin:['crop_pumpkin','南瓜']
   };
   function mount(root,model,onDone){
@@ -32,7 +32,7 @@ const KitchenPlay=(()=>{
       const item=document.createElement('li');
       item.textContent=steps[key][0];get('ol').append(item);return item;
     });
-    // 研發食譜用菜單現有的圖示，六道固定菜和獨立預覽沿用原圖。
+    // 固定菜只擺主食材，自由配方按配方順序擺兩種。作物共用餐館的採收圖。
     const mix=typeof Bistro!=='undefined' && Bistro.resolve(model.recipeId);
     const items=mix?Object.keys(mix.items).map(key=>{
       const {code,name,emoji}=Village.itemInfo(key);
@@ -43,11 +43,43 @@ const KitchenPlay=(()=>{
     ingredient.className='kp-ingredient';food.append(ingredient);
     root.dataset.dish=model.recipeId;
     for(const [code,label,emoji] of items){
+      if(/^crop_/.test(code)&&typeof Art!=='undefined'&&Art.kitchenCrop){
+        Art.kitchenCrop(ingredient,code,label);
+        continue;
+      }
       const src=typeof Art!=='undefined'&&Art.icon(code);
       if(src){
         const im=new Image();im.src=src;im.alt=label;
         ingredient.append(im);
       }else ingredient.append(emoji||label);
+    }
+    // 先用原有料理檯。圖片解碼成功再套上，避免翻面或取消後還換到上一個步驟的圖。
+    if(typeof Art!=='undefined'&&Art.pic){
+      const bench=get('.kp-bench');
+      async function load(code){
+        const url=Art.icon(code)||await Art.pic(code);
+        if(!url)return;
+        const img=new Image();img.src=url;
+        try{await img.decode();return 'url("'+url+'")'}catch{return null}
+      }
+      function set(name,url){
+        if(!url||state==='closed'||!bench.isConnected)return;
+        bench.style.setProperty('--'+name,url);
+        bench.classList.add('kp-has-'+name);
+      }
+      for(const id of ['room','board','knife','pot'])
+        load('kitchen_'+id).then(url=>set(id,url));
+      if(model.steps.includes('flip')){
+        Promise.all([load('kitchen_pan'),load('kitchen_cake')]).then(([pan,cake])=>{
+          if(pan&&cake){set('pan',pan);set('cake',cake)}
+        });
+      }else{
+        load('kitchen_ladle').then(url=>set('ladle',url));
+        const dish=mix?mix.dishArt:'dish_'+model.recipeId;
+        Promise.resolve(Art.icon(dish)||Art.needDishes?.()).then(ok=>{
+          if(ok&&state!=='closed')load(dish).then(url=>set('plate',url));
+        });
+      }
     }
     function dispose(){
       if(state==='closed')return;

@@ -23,9 +23,26 @@ const DogPark=(()=>{
     const target=add(field,'button','',null,'park-target');
     target.setAttribute('aria-label','點草地丟球');
     const ball=add(field,'span','',null,'park-ball');ball.hidden=true;
-    Art.pic('play_bg_'+['spring','summer','autumn','winter'][season]).then(url=>{
-      if(url&&field.isConnected)field.style.backgroundImage='url("'+url+'")';
-    }).catch(()=>{});
+    const seasonId=['spring','summer','autumn','winter'][season];
+    async function picture(code){
+      const url=Art.icon(code)||await Art.pic(code);
+      if(!url)return;
+      const img=new Image();img.src=url;
+      try{await img.decode();return 'url("'+url+'")'}catch{return null}
+    }
+    // 同一季的場景和草叢共用請求。慢載圖不重設尋寶、換犬或跑動。
+    picture('park_'+seasonId).then(url=>url||picture('play_bg_'+seasonId)).then(url=>{
+      if(url&&field.isConnected)field.style.backgroundImage=url;
+    });
+    picture('park_bush_'+seasonId).then(url=>{
+      if(url&&field.isConnected){
+        field.style.setProperty('--park-bush',url);
+        field.classList.add('park-grass');
+      }
+    });
+    picture('prop_ball').then(url=>{
+      if(url&&ball.isConnected)ball.style.background='center / contain no-repeat '+url;
+    });
     const note=add(d,'p','',null,'park-note');note.setAttribute('role','status');
     const retry=add(d,'button','重新載入小狗',reset,'park-retry');
     retry.hidden=true;
@@ -105,6 +122,7 @@ const DogPark=(()=>{
       if(hunt&&index!==hunt.answer){
         const b=field.querySelectorAll('.park-spot')[index];
         b.dataset.tried='yes';b.textContent=index<hunt.answer?'→':'←';
+        b.setAttribute('aria-label',b.getAttribute('aria-label')+'，已找過，往'+(index<hunt.answer?'右':'左')+'邊找');
         note.textContent=name(runner.id)+'朝'+(index<hunt.answer?'右':'左')+'邊嗅了嗅，再找找看！';
         lock(false);toss.disabled=true;return;
       }

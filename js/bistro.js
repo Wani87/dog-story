@@ -20,6 +20,7 @@ const Bistro=(()=>{
     const fry=!sweet&&keys.some(k=>/^ranch_(hen|duck)$/.test(k));
     return {id:'mix:'+keys.join(':'),title:keys.map(k=>Village.itemInfo(k).name).join('＋')+(sweet?'小點':fry?'煎餅':'燉盅'),
       items:{[keys[0]]:1,[keys[1]]:1},last:fry?'flip':'serve',mix:true,
+      dishArt:sweet?'dish_mix_sweet':fry?'dish_mix_fry':'dish_mix_stew',
       comments:['這個搭配真新鮮，下回也想試試。','兩種滋味剛好合在一起了！']};
   }
   function resolve(id){

@@ -69,23 +69,28 @@ const KitchenUI = (() => {
       for(const [key,n] of Object.entries(r.items)){
         const it=Village.itemInfo(key),have=s.inventory[key]||0;
         const row=add(list,'li','',null,have<n?'lk-short':'');
-        add(row,'span','[['+it.code+'|'+it.emoji+']] '+it.name+' '+have+'／'+n);
+        const label=it.name+' '+have+'／'+n;
+        if(key.startsWith('crop_')){
+          const caption=add(row,'span',label);
+          Art.kitchenCrop?.(caption,it.code);
+        }else add(row,'span','[['+it.code+'|'+it.emoji+']] '+label);
         if(have<n||key==='crop_corn')add(row,'small',' · '+(sources[key]||it.from||'從背包取用'));
       }
     }
     // 開餐館後可以立即選菜。圖片晚到只填入當頁，不重畫菜單或改變交易狀態。
     function heading(box,r,title=r.title){
-      if(!dishes||r.mix){
+      const code=r.mix?r.dishArt:'dish_'+r.id;
+      if(!dishes||!code){
         add(box,'h3',title);
         return box;
       }
-      const row=add(box,'div','',null,'lk-plating');
+      const row=add(box,'div','',null,r.mix?'lk-plating lk-mix':'lk-plating');
       const img=add(row,'img','',null,'lk-dish');
       img.alt='';
       img.onerror=()=>img.remove();
       dishes.then(ok=>{
         if(!img.isConnected||!active())return;
-        const src=ok&&Art.icon('dish_'+r.id);
+        const src=ok&&Art.icon(code);
         if(src)img.src=src;
         else img.remove();
       });
@@ -107,7 +112,7 @@ const KitchenUI = (() => {
       if(msg)add(body,'p',msg,null,'lk-message').setAttribute('role','status');
       add(body,'strong',remaining(),null,'lk-time');
       button(body,'book','食譜簿',book);
-      if(hasBistro() && typeof BistroUI!=='undefined')BistroUI.entry({s,add,button,body,page,menu,choose});
+      if(hasBistro() && typeof BistroUI!=='undefined')BistroUI.entry({s,add,button,body,page,menu,choose,heading});
       add(body,'p','每份 1 小時，每晚最多 2 份，同一道限做一次。只用背包裡的一般品。');
       add(body,'small','食材為持有／需要。收款以金幣計，已含招牌加價。');
       const list=add(body,'div','',null,'lk-menu');

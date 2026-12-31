@@ -90,6 +90,7 @@ const Tug = (() => {
         if (F) {
           const fw = F.im.width / F.n, S = size * F.k, m = PlayMouth(id, F.pose, F.im, F.n, F.f), x = Math.max(over ? 6 : -40, mouth[0] - m.x * S), y = FOOT - 0.94 * S; mouth[0] = x + m.x * S; mouth[1] = y + m.y * S;
           g.beginPath(); g.ellipse(x + S * 0.5, FOOT, S * 0.34, 9, 0, 0, 7); g.fill(); g.drawImage(F.im, F.f * fw, 0, fw, F.im.height, x, y, S, S);
+          FineryUI.drawAt(g, id, F.pose, F.f, x, y, S);
         }
         const action = pic.playArt.sheet, hs = action || Assets.get(World.actors.hero.sheet || 'hero') || Assets.get('hero'), hh = 262; lean += ((st.on && !over && !(st.stun > 0) ? (action ? 0.055 : 0.13) : 0.02) - lean) * 0.2;
         const fw = hs.source.width / hs.frames, hw = hh * fw / hs.source.height, grip = action ? [1-action.points[2][0]/543, action.points[2][1]/724] : FIST;

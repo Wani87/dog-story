@@ -81,9 +81,19 @@ const Moments = (() => {
     }
     const draw = () => {
       if (dead) return; g.clearRect(0, 0, N, N);
-      if (im) { const w = im.naturalWidth / 2; g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N); if (petting) fitPet(); if (tip) fitTip(); return; }
-      if (!Art.dogReady(id)) return;
-      const d = Dogs.owned(Game.s, id), sh = Assets.get(Assets.dogSheetName(id, !!(d && d.shiny && CONFIG.SHINY_ENABLED))), w = sh.source.width / sh.frames; g.drawImage(sh.source, Math.min(base, sh.frames - 1) * w, 0, w, sh.source.height, 0, 0, N, N); if (tip) fitTip();
+      const d = Dogs.owned(Game.s, id);
+      if (im) {
+        const w = im.naturalWidth / 2;
+        g.drawImage(im, f * w, 0, w, im.naturalHeight, 0, 0, N, N);
+        if (petting) fitPet();
+      } else {
+        if (!Art.dogReady(id)) return;
+        const sh = Assets.get(Assets.dogSheetName(id, !!(d && d.shiny && CONFIG.SHINY_ENABLED))), w = sh.source.width / sh.frames;
+        g.drawImage(sh.source, Math.min(base, sh.frames - 1) * w, 0, w, sh.source.height, 0, 0, N, N);
+      }
+      // 先量原犬圖的頭頂與鼻尖，避免花冠改變安慰、舔臉的對位。
+      if (tip) fitTip();
+      if (d && !shade) FineryUI.drawAt(g, id, im ? pose : 'main', im ? f : base, 0, 0, N);
     };
     draw(); if (!Art.dogReady(id)) Art.needDog(id).then(draw);
     if (pose !== 'sit' && pose !== 'leap') Art.needPoses(KIND(pose), id).then(u => { if (!u || !u[pose] || dead) return; const m = new Image(); m.onload = () => { im = m; draw(); }; m.src = u[pose]; }, () => { /* 沒有就維持一般圖 */ });

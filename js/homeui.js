@@ -219,7 +219,14 @@ const HomeUI = (() => {
   const DRAW = { doghouse: drawDen, fireplace: drawFire }, drawSolid = it => (DRAW[it.kind] || drawItem)(it);
   // 影子、角色。a＝{ x, y 格座標, face 1 右 -1 左 }，腳底中心站在 (x, y)
   function shadow(a, r, dy = -0.08, flat = 0.55) { const g = S.g, [x, y0] = pt(a.x, a.y), y = y0 + dy * S.u; g.fillStyle = 'rgba(60,40,20,.22)'; g.beginPath(); g.ellipse(x, y, r * S.u, r * S.u * flat, 0, 0, 7); g.fill(); }
-  function sprite(src, sx, sw, sh, x, y, h, face, o = {}) { const g = S.g, w = h * sw / sh; g.save(); g.translate(x, y - (o.y || 0) * S.u); g.scale(face * (o.sx || 1), o.sy || 1); g.drawImage(src, sx, 0, sw, sh, -w / 2, -h * 0.96, w, h); g.restore(); }
+  function sprite(src, sx, sw, sh, x, y, h, face, o = {}) {
+    const g = S.g, w = h * sw / sh;
+    g.save(); g.translate(x, y - (o.y || 0) * S.u); g.scale(face * (o.sx || 1), o.sy || 1);
+    g.drawImage(src, sx, 0, sw, sh, -w / 2, -h * 0.96, w, h);
+    // 和犬圖一起鏡射，仍受狗屋前層、家具與碗緣遮擋。樣品屋的示範犬不讀玩家裝備。
+    if (o.dog?.real) FineryUI.drawAt(g, o.dog.id, o.pose, sx / sw, -w / 2, -h * 0.96, w, h);
+    g.restore();
+  }
   function drawHero() {
     const a = S.hero, o = Outfits.current(Game.s), sh = o && Assets.get('outfit_' + o.id) || Assets.get('hero'), fw = sh.source.width / sh.frames, f = a.moving ? (Math.floor(a.t * 6) % 2 ? 1 : 0) : 0;
     shadow(a, 0.42); sprite(sh.source, f * fw, fw, sh.source.height, ...pt(a.x, a.y), 2.2 * (sh.artScale || 1) * S.u, a.face, { y: a.moving ? Math.abs(Math.sin(a.t * 12)) * 0.08 : 0 });
@@ -230,8 +237,13 @@ const HomeUI = (() => {
     if (a.rest || p && (p.p === 'lie' || p.p === 'sleep')) shadow(a, h / S.u * 0.38, low - 0.12, 0.28); else { if (a.meal) drawItem(a.meal.it); shadow(a, 0.36); } if (!Art.dogReady(a.id)) { tag(S.real ? '小狗準備中' : '示範犬載入中', at[0], at[1] - S.u * 0.4, 0.26); return; }
     let top = h * 0.7;      // 頭頂離腳底多高，情緒圖示放在這上面
     if (im) { const w = im.naturalWidth / 2; top = h * K * (0.96 - crown(im, (p.f || 0) * w, w, im.naturalHeight)) + (p.y || 0) * S.u - low * S.u; const m = a.meal && p.p === 'eat' && p.f ? a.meal.m : null, H = h * K; if (m) { at[0] += m.dx * H * a.face; at[1] += m.dy * H; }      // 抬頭那格對齊後半身，換格時身體不跳
-      sprite(im, (p.f || 0) * w, w, im.naturalHeight, ...at, H, a.face, { sy: p.sy, y: (p.y || 0) - low }); }
-    else { const sh = Assets.get(Assets.dogSheetName(a.id, a.shiny)), w = sh.source.width / sh.frames; top = h * (0.96 - crown(sh.source, 0, w, sh.source.height)); const f3 = a.moving || p && /^(walk|sniff|eat|stretch|hello)$/.test(p.p) ? 1 : p && p.p === 'ball' && p.f ? 2 : 0; sprite(sh.source, Math.min(f3, sh.frames - 1) * w, w, sh.source.height, ...at, h, a.face); }
+      sprite(im, (p.f || 0) * w, w, im.naturalHeight, ...at, H, a.face, { dog: a, pose: p.p, sy: p.sy, y: (p.y || 0) - low }); }
+    else {
+      const sh = Assets.get(Assets.dogSheetName(a.id, a.shiny)), w = sh.source.width / sh.frames;
+      top = h * (0.96 - crown(sh.source, 0, w, sh.source.height));
+      const f3 = a.moving || p && /^(walk|sniff|eat|stretch|hello)$/.test(p.p) ? 1 : p && p.p === 'ball' && p.f ? 2 : 0;
+      sprite(sh.source, Math.min(f3, sh.frames - 1) * w, w, sh.source.height, ...at, h, a.face, { dog: a, pose: 'main' });
+    }
     if (a.meal) { if (p && p.f && a.meal.m.lift) drawItem(a.meal.it, 1, true); else bowlFront(a.meal.it); }      // 頭抬起來時整個碗都在前面，才不會像踩在碗上
     if (a.emo) drawEmo(a, at, h, top);
   }
@@ -260,11 +272,18 @@ const HomeUI = (() => {
     g.translate(x, y - r * 0.8); g.rotate(b.r); if (im) g.drawImage(im, -r, -r, r * 2, r * 2); else { g.fillStyle = '#e8d34a'; g.beginPath(); g.arc(0, 0, r * 0.9, 0, 7); g.fill(); } g.restore();
   }
   // 睡墊的使用者：前角放小狗的頭像；挑選睡墊時每一張都標出來
-  const faces = {};
-  function face(d) { const k = d.id + (d.shiny ? '+' : ''); return faces[k] || (faces[k] = DogUI.thumb(d.id, 96, 0, d.shiny)); }
+  // 睡墊頭像不是面板內的 DOM，隨入住犬保留一張，換裝時就地重畫。
+  function face(d) {
+    const c = d.portrait;
+    if (!c || c.dataset.pet !== d.id || d.portraitShiny !== d.shiny) {
+      d.portraitShiny = d.shiny;
+      d.portrait = DogUI.thumb(d.id, 96, 0, d.shiny);
+    } else if (c.dataset.charm !== FineryUI.worn(d.id)) c.paint();
+    return d.portrait;
+  }
   function drawOwner(it) {
     const g = S.g, d = S.dogs.find(a => a.bed === it.id), q = pt(it.x + 1.86, it.y + 1.86), r = Math.max(9, S.u * 0.3), y = q[1] - r * 0.5; if (S.assign) { poly(quad(it.x + 0.04, it.y + 0.04, 1.92, 1.92), 'rgba(70,180,80,.32)', '#2f7a1e', 3); }
-    if (d) { g.save(); g.beginPath(); g.arc(q[0], y, r, 0, 7); g.fillStyle = '#fff8e8'; g.fill(); g.save(); g.clip(); g.drawImage(face(d), q[0] - r * 1.15, y - r * 1.05, r * 2.3, r * 2.3); g.restore(); g.strokeStyle = '#b5563f'; g.lineWidth = Math.max(1.5, r * 0.14); g.stroke(); g.restore(); }
+    if (d && Art.dogReady(d.id)) { g.save(); g.beginPath(); g.arc(q[0], y, r, 0, 7); g.fillStyle = '#fff8e8'; g.fill(); g.save(); g.clip(); g.drawImage(face(d), q[0] - r * 1.15, y - r * 1.05, r * 2.3, r * 2.3); g.restore(); g.strokeStyle = '#b5563f'; g.lineWidth = Math.max(1.5, r * 0.14); g.stroke(); g.restore(); }
     if (S.assign || S.edit) tag(d ? d.name : '還沒指定', q[0], pt(it.x + 1, it.y + 1)[1], 0.26);
   }
   // 前後順序：兩兩比較占地範圍，誰完全在後面就先畫（x、y 都越大越靠前）

@@ -1,14 +1,32 @@
 const CoastUI=(()=>{
   const {node,button,art,dog}=LifeUI,C=Coast;
   const summary=bag=>Object.entries(bag).map(([k,n])=>C.goods[k].name+' × '+n).join('、')||'空';
+  // 圖片載好才換掉原圖或符號。回航、翻頁或關閉後不再動舊畫面。
+  const pictures=new Map();
+  async function paint(el,key){
+    const code='shore_'+key,src=Art.icon(code)||await Art.pic(code);
+    if(!src||!el.isConnected)return;
+    if(!pictures.has(src)){
+      const img=new Image();img.src=src;
+      pictures.set(src,img.decode().then(()=>true,()=>{pictures.delete(src);return false}));
+    }
+    if(!await pictures.get(src)||!el.isConnected)return;
+    if(el.tagName==='IMG')el.src=src;
+    else el.style.backgroundImage='url("'+src+'")';
+    el.classList.add('shore-painted');
+  }
   function dock({root,s,save,go}){
-    const c=s.coast;
+    const c=s.coast,night=Game.isNight();
     if(c?.trip)return go(island);
     const bar=node(root,'div','lf-bar');
-    node(bar,'strong','',Game.clockText()+' · '+(Game.isNight()?'已入夜':C.tide(s)?'退潮中':'漲潮中'));
+    node(bar,'strong','',Game.clockText()+' · '+(night?'已入夜':C.tide(s)?'退潮中':'漲潮中'));
     if(c)button(bar,'cs-book','海岸圖鑑 '+Object.keys(c.book).length+' / '+(Object.keys(C.goods).length-1),()=>go(book));
     const grid=node(root,'div','lf-split'),left=node(grid,'div','lf-stack'),side=node(grid,'div','lf-stack');
-    const sea=node(left,'div','cs-sea');art(sea,'river_boat','cs-boat');art(sea,'river_stones','cs-stones');
+    const sea=node(left,'div','cs-sea shore-dock'),boat=art(sea,'river_boat','cs-boat');
+    boat.alt=c?'碼頭上已修好的藍白小船':'碼頭上船身破損的老船';
+    art(sea,'river_stones','cs-stones');
+    if(night)sea.classList.add('shore-night');
+    paint(sea,night?'night':'dock');paint(boat,c?'boat':'wreck');
     node(left,'small','','退潮時段　06:00–10:00、14:00–18:00\n往返共 1 小時，每趟可探索三處。');
     if(!c){
       node(side,'h3','','修復碼頭老船');
@@ -41,12 +59,20 @@ const CoastUI=(()=>{
     const r=s.coast.trip,list=C.sites(r),treasure=list.indexOf('coast_pearl');
     node(root,'h3','',C.routes[r.route]+' · 還可探索 '+(3-r.found.length)+' 次');
     const grid=node(root,'div','lf-split'),board=node(grid,'div','lf-grid cs-tide '+(r.route?'pool':'')),side=node(grid,'div','lf-stack');
+    board.classList.add('shore-board');
+    paint(board,r.route?'reef':'beach');
     list.forEach((key,i)=>{
       const found=r.found.includes(i),it=C.goods[key];
       const b=button(board,'cs-site','',()=>save(s=>C.act(s,'dig',i),island,'挖到了'+it.name+'！'));
       b.dataset.site=i;b.disabled=found||r.found.length>=3;
-      Art.fill(node(b,'span','cs-art'),found?LifeUI.iconTag(key,it.emoji):['◎','∿','⋯'][i%3]);
-      node(b,'strong','',found?it.name:(i+1)+' 號'+(r.route?'潮池':'沙丘'));
+      const face=node(b,'span','cs-art shore-face');
+      face.setAttribute('aria-hidden','true');
+      if(found)Art.fill(face,LifeUI.iconTag(key,it.emoji));
+      else{
+        node(face,'span','',['◎','∿','⋯'][i%3]);
+        paint(face,r.route?'pool':'dune');
+      }
+      node(b,'strong','shore-name',found?it.name:(i+1)+' 號'+(r.route?'潮池':'沙丘'));
     });
     if(s.party.length&&!r.found.includes(treasure)&&r.found.length<3){
       const tip=node(side,'div','lf-tip');dog(tip,'lf-dog');node(tip,'span','','小狗在'+['左','中','右'][treasure%3]+'邊聞到了寶物。');
@@ -66,5 +92,5 @@ const CoastUI=(()=>{
     }
     button(box,'cs-back','回碼頭',()=>go(dock));
   }
-  return {island,dock,open:()=>LifeUI.open('莊園碼頭',dock)};
+  return {island,dock,paint,open:()=>LifeUI.open('莊園碼頭',dock)};
 })();

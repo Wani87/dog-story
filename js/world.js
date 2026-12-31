@@ -1483,7 +1483,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       const b=Ranch.breeds[kind],base={sheep:1.75,hen:1.05,cow:2.35,duck:1.15}[kind];
       locs.forEach(([dx,dz],slot)=>{
         for(const young of [true,false]){
-          const code=young&&b.small&&Assets.get(b.small)?b.small:b.art,x=ox+dx,z=oz+dz,w=base*(young ? .74 : 1),flip=slot===1;
+          const code=young?Ranch.youngArt(b,Assets.get):b.art,x=ox+dx,z=oz+dz,w=base*(young ? .74 : 1),flip=slot===1;
           const sp=artSprite(code,x,z,w,null,flip);
           if(!sp)continue;
           lit(sp.material,'actor'); // 入夜仍和跟隨犬一樣清楚，保留動作圖與原本的深度。
@@ -3147,7 +3147,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
   }
 
-  const mobileFarmArt = /^farm_(duck|duckling|cow|calf|sheep_stand|sheep_graze|lamb|hen_a|hen_b|chicks)$/;
+  const mobileFarmArt = /^farm_(duck|duckling|cow|calf|sheep_stand|sheep_graze|lamb|hen_a|hen_b|chick|chicks)$/;
   const herd = [], bees = [];
   let hiveParts;
   function addBees(hive, w, seed) {
@@ -3177,7 +3177,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
   }
   function addFarmAnimal(A, sp, code, x, z, w) {
-    const bird = /hen|chicks/.test(code);
+    const bird = /hen|chick/.test(code);
     const pond = (code === 'farm_duck' || code === 'farm_duckling') && (A.name==='ranch'?RanchMap.terrain:FARM_MAP).ponds.find(p => ((x-p.x)/p.rx)**2 + ((z-p.z)/p.rz)**2 < 1);
     const foot = A.polys.find(o => o.sp === sp);
     const offsets = foot && (foot.p || [[foot.x, foot.z]]).map(([px, pz]) => [px-x, pz-z]);
@@ -3197,7 +3197,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     s.children.forEach(m => { if (m.geometry === old) m.geometry = s.geometry; });
   }
   // 動作格留白比待機多，依不透明輪廓對齊身形。小羊從坐姿站起時保留高度差。
-  const stepScale = { cow: 1.19, calf: 1.19, duck: 1.16, duckling: 1.16, hen_a: 1.16, hen_b: 1.24, chicks: 1.2,
+  const stepScale = { cow: 1.19, calf: 1.19, duck: 1.16, duckling: 1.16, hen_a: 1.16, hen_b: 1.24, chick: 1, chicks: 1.2,
     sheep_stand: 1.21, sheep_graze: 1.16, lamb: 1 };
   function farmStepFrame(a, distance) {
     // 依實際位移換腳，停步或被擋住時恢復定稿。鴨蹼向前、向下、向後、收回。
@@ -3207,8 +3207,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       a.stride = (a.stride + distance / length) % a.frames.length;
       map = a.frames[Math.floor(a.stride)] || a.idle;
     }
-    // 手機遠景下雞舍前的褐色小雞容易融進夜色。只調整畫面大小，不動移動半徑和落腳位置。
-    const chick = touchPx && a.area==='ranch' && a.code==='farm_hen_b';
+    // 手機遠景下雞舍前的幼雞容易融進夜色。只調整畫面大小，不動移動半徑和落腳位置。
+    const chick = touchPx && a.area==='ranch' && (a.code==='farm_chick'||a.code==='farm_hen_b');
     const visibleWidth = chick ? a.w*((ranchFrame ? clamp(22.56/ranchFrame.px,.86,.94) : .86)/.74) : a.w;
     const width = visibleWidth * (map === a.idle ? 1 : stepScale[a.code.slice(5)]);
     a.sp.scale.set(width, width, 1);

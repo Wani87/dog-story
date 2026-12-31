@@ -10,12 +10,13 @@ const DogUI = (() => {
     }
   }, {rootMargin:'120px'});
   const forget = () => document.querySelectorAll('.dex-grid canvas').forEach(c => lazy.unobserve(c));
-  function thumb(id, size = 72, frame = 0, shiny = false, defer = false) {
+  function thumb(id, size = 72, frame = 0, shiny = false, { defer = false, opponent = false } = {}) {
     const c = document.createElement('canvas'); c.width = c.height = size;
     const draw = () => {
       const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames, g = c.getContext('2d');
       g.clearRect(0, 0, size, size); g.drawImage(sh.source, frame * fw, 0, fw, sh.source.height, 0, 0, size, size);
-      if(typeof FineryUI!=='undefined')FineryUI.draw(g,size,id);
+      // 對手只借用同款犬圖，不能登記為我方可換裝的頭像。
+      if(!opponent && typeof FineryUI!=='undefined')FineryUI.draw(g,size,id,frame);
     };
     c.paint = () => Art.dogReady(id) ? draw() : Art.needDog(id).then(ok => { if (ok && c.isConnected) draw(); });
     c.setFrame = f => { if(frame!==f){frame=f;if(Art.dogReady(id))draw()} };
@@ -153,7 +154,7 @@ const DogUI = (() => {
     function renderCard(def) {
       const mine = Dogs.owned(s, def.id);
       const card = el('div', 'dex-card' + (mine ? '' : ' locked') + (def.legend ? ' legend' : ''));
-      const t = thumb(def.id, 72, 0, mine && mine.shiny,true); if (!mine) t.style.filter = 'brightness(0) opacity(.35)';
+      const t = thumb(def.id, 72, 0, mine && mine.shiny, { defer: true }); if (!mine) t.style.filter = 'brightness(0) opacity(.35)';
       card.appendChild(t);
       const info = el('div', 'dex-info');
       info.appendChild(el('b', '', mine ? Dogs.prefix(mine) + (def.legend ? '⭐ ' : '') + def.name : '？？？'));
@@ -373,11 +374,19 @@ const DogUI = (() => {
       c.style.filter = (pi && shiny && CONFIG.SHINY_ENABLED) ? 'hue-rotate(150deg)' : '';      // 專屬動作圖用 CSS 變成異色（一般三格圖已在 Assets 裡變色，不能再疊一次）
       if (pi) {
         const fw = pi.naturalWidth / POSE_FRAMES, f = Math.min(frame, POSE_FRAMES - 1), P = posePlace(id, pose, pi), food = bowl && pose === 'eat', up = f && P.m.lift;
-        if (food && !up) drawBowl(g, P.mouth); g.drawImage(pi, f * fw, 0, fw, pi.naturalHeight, P.x(f) * size, P.y(f) * size, P.K * size, P.K * size); if (food) drawBowl(g, P.mouth, !up); return;      // 抬頭咀嚼時整個碗在前面
+        const x = P.x(f) * size, y = P.y(f) * size, side = P.K * size;
+        if (food && !up) drawBowl(g, P.mouth);
+        g.drawImage(pi, f * fw, 0, fw, pi.naturalHeight, x, y, side, side);
+        FineryUI.draw(g, side, id, f, pose, x, y);
+        if (food) drawBowl(g, P.mouth, !up);      // 抬頭咀嚼時整個碗在前面
+        return;
       }
       const sh = Assets.get(Assets.dogSheetName(id, shiny)), fw = sh.source.width / sh.frames;
-      g.drawImage(sh.source, Math.min(frame, sh.frames - 1) * fw, 0, fw, sh.source.height, 0, 0, size, size);
+      const f = Math.min(frame, sh.frames - 1);
+      g.drawImage(sh.source, f * fw, 0, fw, sh.source.height, 0, 0, size, size);
+      FineryUI.draw(g, size, id, f);
     };
+    c.paint = draw;
     c.setFrame = f => { frame = f; if (Art.dogReady(id)) draw(); };
     c.setPose = (p, f = 0) => { pose = p; c.setFrame(f); };            // p = 'eat' / 'belly' / null（回到一般三格）
     c.hasPose = p => !!poseImg(id, p);
@@ -650,7 +659,17 @@ const DogUI = (() => {
         img.onload=()=>{
           if(!wrap.isConnected)return;
           const frames=el('span','play-frames');
-          frames.style.backgroundImage='url("'+img.src+'")';icon.replaceWith(frames);
+          // 沿用雙格 CSS 動畫，兩格犬飾分別依動作定位，和右側玩伴一起鏡射。
+          let src=img.src;
+          if(FineryUI.worn(o.id)){
+            const strip=document.createElement('canvas'), side=180;
+            strip.width=side*2;strip.height=side;
+            const g=strip.getContext('2d');
+            g.drawImage(img,0,0,strip.width,side);
+            for(let f=0;f<2;f++)FineryUI.drawAt(g,o.id,pose,f,f*side,0,side);
+            src=strip.toDataURL();
+          }
+          frames.style.backgroundImage='url("'+src+'")';icon.replaceWith(frames);
         };
         img.src=pack[pose];
       }).catch(()=>{});

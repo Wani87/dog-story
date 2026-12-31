@@ -90,7 +90,7 @@ const ContestUI = (() => {
       box.appendChild(l);
       return { fill, num, score };
     }
-    const oppThumb = DogUI.thumb(r.opp.dog, 64, 1);
+    const oppThumb = DogUI.thumb(r.opp.dog, 64, 1, false, { opponent: true });
     const a = lane(Dogs.prefix(Dogs.owned(s, r.dogId)) + def.name, DogUI.thumb(r.dogId, 64, 1, Dogs.owned(s, r.dogId).shiny), r.player);
     const b = lane(r.opp.name, oppThumb, r.opp.score);
     const status = el('div', 'v-bubble', '預備…開始！');
