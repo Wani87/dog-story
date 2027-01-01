@@ -109,7 +109,7 @@ const Tug = (() => {
         if (pic.rope && drop) { const z = 118; g.drawImage(pic.rope, hand[0] - z / 2, hand[1] - z / 2 + 6, z, z); }      // 結束後繩子留在贏的那邊
       }
       function mood() {
-        const k = st.stun > 0 ? 'slip' : st.phase; if (say.dataset.k !== k && !over) { say.dataset.k = k; Art.fill(say, SAY[k]); }
+        const k = st.stun > 0 ? 'slip' : st.phase; if (say.dataset.k !== k && !over) { say.dataset.k = k; Art.fill(say, Assist.toggle?SAY[k].replace('按住','點一下拉，再點放開'):SAY[k]); }
         box.dataset.phase = over ? 'over' : k; fill.style.width = Math.min(1, st.tense) * 100 + '%'; fill.classList.toggle('hot', st.tense > 0.6);
       }
       function finish() {
@@ -128,8 +128,8 @@ const Tug = (() => {
         }
         mood(); draw(now); raf = requestAnimationFrame(frame);
       }
-      const press = e => { if (over || btn.disabled || e.button) return; if (e.cancelable) e.preventDefault(); hold(st, true); btn.classList.add('on'); };
-      const release = () => { hold(st, false); btn.classList.remove('on'); };
+      const press = e => { if (over || btn.disabled || e.button) return; if (e.cancelable) e.preventDefault(); if(Assist.toggle&&st.on)return release(); hold(st, true); btn.classList.add('on'); };
+      const release = e => { if(Assist.toggle&&e?.type==='pointerup')return; hold(st, false); btn.classList.remove('on'); };
       const key = e => {
         if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); if (e.type === 'keydown') end(); return; }
         if (!['Space', 'Enter', 'KeyE'].includes(e.code)) return;

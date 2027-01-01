@@ -4,11 +4,12 @@ const SaveUI = (() => {
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) Art.fill(e, text); return e; }
   function close() { $('panel').classList.add('hidden'); }
   // 遊戲內的確認視窗。claude.ai 的內嵌框架會擋掉瀏覽器的 confirm()，所以不能用它
-  function ask(text) {
+  function ask(text,raw) {
     return new Promise(res => {
       const ov = el('div', 'ask-box save-confirm');
       const box = el('div', 'v-box');
       box.appendChild(el('div', '', text));
+      if(raw)SaveCheck.compare(box,raw);
       const previous = document.activeElement;
       const end = v => { ov.remove(); previous?.focus({preventScroll:true}); res(v); };
       const yes = el('button', 'ok', '確定'), no = el('button', 'cp', '取消'); yes.onclick = () => end(true); no.onclick = () => end(false);
@@ -23,7 +24,8 @@ const SaveUI = (() => {
     const summary=Game.preview(code);
     if(!summary){msg.textContent=why('存檔碼無效，進度沒有變動。');return false;}
     msg.textContent='匯入預覽 · '+summary;
-    return ask('匯入預覽\n'+summary+'\n確定取代目前進度？');
+    const owner=Game.s,was=JSON.stringify(owner);
+    return await ask('匯入預覽\n'+summary+'\n確定取代目前進度？',decodeURIComponent(escape(atob(code.trim()))))&&Game.s===owner&&JSON.stringify(owner)===was;
   }
   function saved(text){
     UI.toast(!Game.storageOK ? '已讀入，但儲存失敗。請立即匯出存檔碼。' :
@@ -181,7 +183,8 @@ const SaveUI = (() => {
           if (choosing) return;
           choosing = true;
           try {
-            if (manual && !await ask('用這份備份取代目前的進度？目前進度會消失。')) return;
+            const owner=Game.s,was=JSON.stringify(owner);
+            if (manual && (!await ask('用這份備份取代目前的進度？目前進度會消失。',b.raw)||Game.s!==owner||JSON.stringify(owner)!==was)) return;
             const active = () => box.isConnected && (!manual || !$('panel').classList.contains('hidden'));
             const result = await Game.restoreBackup(b, active);
             if (result === 'ok') { finish(); return; }
@@ -205,6 +208,7 @@ const SaveUI = (() => {
     const notice = el('div','sub'), retry = el('button','cp save-retry','重試儲存');
     notice.setAttribute('role','status');
     box.append(notice,retry);
+    SaveCheck.health(box);
     retry.onclick = async () => {
       if (retry.disabled) return;
       retry.disabled = true;
@@ -334,6 +338,8 @@ const SaveUI = (() => {
           dialog.close(); dialog.remove(); World.teleportHeroHome(); UI.toast('已選定進度，沒選的進度可從自動備份還原。');
         };
         group.appendChild(use);
+        const details=el('details');details.append(el('summary','','比較進度'));
+        SaveCheck.compare(details,raw,JSON.parse(Object.values(rc.tabs).find(x=>x!==raw)||raw));group.append(details);
         const dl = el('button','cp','下載' + name + '存檔碼');
         dl.onclick = () => downloadSnapshot(raw,key,dl,'複製' + name + '（' + data.gold + ' 金幣）');
         dl.dataset.tabDownload = key; group.appendChild(dl); box.appendChild(group);

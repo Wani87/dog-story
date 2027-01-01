@@ -120,6 +120,7 @@ const Meadow=(()=>{
  function board(){
    const s=Game.s,d=sheet((data(s).name||'四季牧場')+' · 今日清單'),day=!Game.isNight(s);
    add(d,'h3',Game.dateText()+' · '+Game.clockText(s));
+   Daybook.board(d,s);
    link(d,'四季之家 · 住宅方案與年度紀念冊',()=>LifeUI.open('四季之家',Almanac.main)).classList.add('years-open');
    link(d,'經營手帳 · 花園、訂單、聚餐與山海工藝',()=>LifeUI.open('經營手帳',Studio.home)).classList.add('studio-open');
    link(d,'一起生活 · 小狗約定、畜舍與村民手帳',Neighbors.home);
@@ -292,6 +293,7 @@ const Meadow=(()=>{
      let value=s.gold;
      Object.defineProperty(s,'gold',{enumerable:true,configurable:true,get:()=>value,set(next){
        const log=ledger(s),diff=next-value;
+       if(typeof Books!=='undefined')Books.change(s,diff);
        if(diff)log[diff>0?'credit':'debit']+=Math.abs(diff);
        log.last=value=next;
      }});
@@ -417,6 +419,7 @@ const Meadow=(()=>{
    if(s.day===CONTEST.DAY-1)tomorrow.push('明晚到村莊舞台參加「'+Contest.theme(s).name+'」。');
    if(!days(s))tomorrow.push('明天換季，播種前先檢查當季種子。');
    section('明天的安排',tomorrow.join('\n'));
+   Schedule.evening(d,s);
    const past=add(d,'details');add(past,'summary','翻閱舊日記');
    showPages(past,data(s).pages);
    add(d,'p',calendar(s));
@@ -1134,7 +1137,7 @@ const Studio=(()=>{
     n(root,'特色餐 · 最佳手動完成度','h3');
     for(const r of Kitchen.specials){
       const row=s.kitchen?.book[r.id];
-      n(root,r.title+' · '+(r.guest!=null?Bistro.guests[r.guest].name+'熟客':CONFIG.SEASONS[r.season]+'季')+' · '+(row?.best==null?'尚無紀錄':row.best+'/3'));
+      n(root,r.title+' · '+(r.guest!=null?Bistro.guests[r.guest].name+'熟客':r.season==null?'果園料理':CONFIG.SEASONS[r.season]+'季')+' · '+(row?.best==null?'尚無紀錄':row.best+'/3'));
     }
   }
   function build(s,i){
@@ -1194,10 +1197,10 @@ const Almanac=(()=>{
       for(let y=0;y<r.d;y++)for(let x=0;x<r.w;x++)LifeUI.node(map,'span','',marks.get([x,y].join())||'');
       line(root,'入住 · '+(data.live.map(name).join('、')||'無')+'　■ 牆');
       line(root,data.items.map((it,j)=>(j+1)+' '+HOME_ITEMS[it.kind].name+(data.beds[it.id]?'／'+name(data.beds[it.id]):'')).join('　')||'空屋');
-      if(p&&!overwrite)btn(root,'套用布置與入住名單，其他家具收回倉庫',()=>save(t=>SeasonRooms.apply(t,i),room(i),'住宅已更新'),'apply-room');
+      if(p&&!overwrite)btn(root,'套用布置與入住名單，其他家具收回倉庫',()=>SaveCheck.protect('_beforeRoom')&&save(t=>SeasonRooms.apply(t,i),room(i),'住宅已更新'),'apply-room');
     }
     if(p&&!overwrite)btn(root,'改存目前住宅',()=>go(room(i,true)));
-    else btn(root,overwrite?'確認覆寫此季方案':'保存目前住宅',()=>save(t=>SeasonRooms.store(t,i),room(i),'已保存'),'save-room');
+    else btn(root,overwrite?'確認覆寫此季方案':'保存目前住宅',()=>(!overwrite||SaveCheck.protect('_beforeRoom'))&&save(t=>SeasonRooms.store(t,i),room(i),'已保存'),'save-room');
   };
   function collection(s){
     const out=new Map();
@@ -1219,6 +1222,8 @@ const Almanac=(()=>{
     line(root,'在家中展示一件紀念品，點選展品可閱讀故事。收藏不會消耗。');
     if(s.homeShow)btn(root,'收起展品',()=>save(()=>({patch:{homeShow:''}}),shelf,'已收起'));
     const list=collection(s);
+    if([...list.keys()].some(k=>!s.checkedShelf?.includes(k)))btn(root,'全部標為已讀',()=>save(()=>({patch:{checkedShelf:[...list.keys()]}}),shelf,'已讀'));
+    for(const [k,[title,desc]] of list)btn(root,'閱讀 · '+title,()=>{Daybook.remember('exhibit',k);ctx.say(desc)});
     if(!list.size)line(root,'參加節慶、大賽、釣魚或探索後再來看看。');
     for(const [k,[title,desc]] of list)btn(root,(s.homeShow===k?'展示中 · ':'')+title+'　'+desc,()=>save(()=>({patch:{homeShow:k}}),shelf,'已展示'),'display-one');
   }

@@ -42,6 +42,13 @@ button.small { border: 0; background: #e9d9b8; border-radius: 8px; padding: 4px 
 #overlay-ok { border: 0; background: #ffb84d; border-radius: 12px; padding: 9px 26px; font-weight: 700; }
 
 /* Step 2 */
+/* 桌面慢幀時只簡化常駐介面，保留按鍵厚度與鎖定辨識。 */
+body.light-hud:not(.touch) #hud > div { box-shadow: none; }
+body.light-hud:not(.touch) #actions button { box-shadow: none; border-bottom: 4px solid #cdb88a; margin-bottom: -4px; }
+body.light-hud:not(.touch) #actions button.sleep { border-color: #3a4088; }
+body.light-hud:not(.touch) #actions button.locked { filter: none; background: #e4dfd3; }
+body.light-hud:not(.touch) #fn-btn { box-shadow: none; border-bottom: 3px solid #cdb88a; }
+body.light-hud:not(.touch) #keyhint { text-shadow: none; background: #39281999; }
 #actions button.locked { filter: grayscale(.8); opacity: .6; }
 #choose, #fish-overlay, #log-overlay { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center;
   justify-content: center; background: rgba(10,12,30,.5); }

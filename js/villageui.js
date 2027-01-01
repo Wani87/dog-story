@@ -318,6 +318,9 @@ const VillageUI = (() => {
     if(R.list.some(q=>q.key))box.append(el('p','reserve-help','材料會優先留給先到期的委託，交件或到期後自動解除。可隨時調整，不花時間。'));
     R.list.forEach(q => {
       const ok = Requests.ready(s, q), row = el('div', 'req-card' + (ok ? ' can' : '')), t = el('div', 'req-t'); row.appendChild(portrait(q.npc));
+      row.tabIndex=0;row.dataset.request=q.npc;
+      const mark=()=>Daybook.remember('request',Schedule.signature(q));
+      row.addEventListener('focusin',mark);row.addEventListener('click',mark);
       t.append(el('b', '', NPCS[q.npc].name), el('div', '', Requests.ask(q)), el('div', 'req-need', (ok ? '✔ ' : '') + Requests.need(s, q)), el('div', 'req-gift', '回禮：' + Requests.reward(q)));
       if(q.key){
         const {free,held}=Requests.stock(s,q.key),reserved=q.released!==true;
@@ -393,6 +396,9 @@ const VillageUI = (() => {
       const isShop = !!NPCS[id].shop, isSmith = !!NPCS[id].smith;
       if (q) box.appendChild(el('div', 'req-line', `📜 委託：${Requests.ask(q)}\n${Requests.need(Game.s, q)}　回禮：${Requests.reward(q)}　${Requests.left(Game.s, q) > 1 ? `還有 ${Requests.left(Game.s, q)} 天` : '今天為止'}`));
       const opts = [];
+      if(id==='mayor')opts.push({label:'村莊共建公告板',value:'civic'});
+      const site=Civic.plans.findIndex(p=>p[2]===id),visit=Civic.activity(Game.s,site);
+      if(visit)box.appendChild(el('div','v-bubble',Civic.plans[site][0]+' · '+visit));
       const festival=Fairs.current(Game.s),fair=Game.s.fairs?.[Game.s.month-1];
       if(festival.host===id){
         if(Fairs.ready(Game.s))opts.push({label:'參加'+festival.name,value:'townFestival',cls:'main'});
@@ -415,6 +421,7 @@ const VillageUI = (() => {
         if(before!==Game.s.villageDays?.[v])visited.add(v);
         continue;
       }
+      if(v==='civic'){close();LifeUI.open('村莊公告板',Civic.view());return}
       if(v==='townFestival'){close();FairsUI.show();return}
       if (v === 'story') await story(id, box);
       if (v === 'req') await deliver(id, q, box);

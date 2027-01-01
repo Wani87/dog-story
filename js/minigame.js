@@ -191,7 +191,7 @@ const FishGame = (() => {
         else if (P.stages) t = `三段搏鬥　第 ${st.stage + 1} 段${known ? '：' + W.name : ''}　還有 ${Math.max(0, Math.ceil(FISHING.TIME_LIMIT - st.time))} 秒`;
         else t = known ? `${W.name}：${W.tip}` : '第一次遇到，看看牠怎麼游';
         if (!timed && !st.hidden && st.time < st.noticeUntil) t = DOG_BY_ID[P.assisted ? P.skill.pal : P.skill.dog.id].name + ' · ' + st.notice;
-        if(!st.hidden)t+=' · '+(st.inside?'◆ 框內':'◇ 框外')+' · ← →'; if (t !== said) tip.textContent = said = t;
+        if(!st.hidden)t+=' · '+(st.inside?'◆ 框內':'◇ 框外')+' · ← →'; if(Assist.guide&&!st.hidden)t+=st.target<st.fish?' · 預告 ←':' · 預告 →'; if (t !== said) tip.textContent = said = t;
       };
       let barkT = 0; const bark = () => { Sound.play('bark',P.guide); dog.classList.add('bark'); clearTimeout(barkT); barkT = setTimeout(() => dog.classList.remove('bark'), SHOW + 340); };
       const move = e => {

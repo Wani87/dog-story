@@ -234,7 +234,7 @@ const World = (() => {
     for (let i = 0; i < n; i++) { nor[i * 3 + 1] = 1; col.set([1, 1, 1, alpha[i]], i * 4); }
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 4)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); g.setIndex(index);
-    material.transparent = true; material.vertexColors = true; material.depthWrite = false; material.side = THREE.DoubleSide;
+    material.transparent = true; material.vertexColors = true; material.depthWrite = false; material.side = THREE.DoubleSide; singleLayer(material);
     const m = new THREE.Mesh(g, material); m.receiveShadow = true; m.renderOrder = order; scene.add(m); return m;
   }
   // 沿曲線的帶狀面：hw＝半寬，feather＝邊緣淡出寬度，jit＝邊緣不規則程度
@@ -291,6 +291,25 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const m = new THREE.Mesh(g, material); m.receiveShadow = true; scene.add(m);
     if (!seasonal(m, codes, 7, tints, k) && Assets.get(codes[0])) tiled(m, codes[0], 7, 0xc8c8c8);
     breakTiling(material);
+    // 以正交投影反推地面可見範圍，只提交相交列，邊界多留一整列。
+    // 沿用原索引、頂點顏色、UV 與材質。其他鏡頭或接近平視時繪製全圖。
+    const pv = new THREE.Matrix4();
+    const rows = g.parameters.heightSegments, stride = g.parameters.widthSegments * 6;
+    m.onBeforeRender = (_, scene, cam) => {
+      const e = pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements;
+      const det = e[0]*e[9] - e[1]*e[8];
+      if (!cam.isOrthographicCamera || Math.abs(det) < 1e-9) {
+        g.setDrawRange(0, Infinity);
+        return;
+      }
+      const centerZ = (e[1]*(e[12]+y*e[4]) - e[0]*(e[13]+y*e[5])) / det;
+      const half = (Math.abs(e[0])+Math.abs(e[1])) / Math.abs(det);
+      const row = (centerZ - cz - dz) * rows / size + rows / 2;
+      const span = half * rows / size + 1;
+      const first = clamp(Math.floor(row-span), 0, rows);
+      const end = clamp(Math.ceil(row+span), 0, rows);
+      g.setDrawRange(first * stride, (end-first) * stride);
+    };
     return m;
   }
   // 草地上的泥土／碎石斑塊，讓地面有「草和石頭」的層次
@@ -443,7 +462,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 主角身體被這棵樹蓋住的比例（grow＝把身體範圍放大，用來判斷「已經離開」）
   function coverage(t, p, grow) {
     const ds = t.x + t.z - p.x - p.z, du = (t.x - t.z - p.x + p.z) * 0.707; if (ds <= 0.1 || ds * 0.3945 > t.h + 0.5 || Math.abs(du) > t.h * 0.5 + 1) return 0;
-    const M = maskOf(t.kind); if (!M) return 0;
+    const M = maskOf(t.kind); if (!M) { lastTreeArea = null; return 0; }
     let n = 0;
     for (let i = 0; i < 5; i++) for (let k = 0; k < 7; k++) {
       const px = (i / 4 - 0.5) * (0.8 + grow * 2), py = 0.15 - grow + k / 6 * (1.95 + grow * 2);
@@ -452,13 +471,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     return n / 35;
   }
+  let lastTreeArea, treeX, treeZ;
   function fadeTrees(dt) {
     const A = areas[area], p = actors.hero.root.position; if (!A) return;
     if ((fadeT -= dt) <= 0) {
       fadeT = 0.08;
-      for (const sp of A.treeSp) {
+      const stationary = lastTreeArea === A && treeX === p.x && treeZ === p.z;
+      lastTreeArea = A; treeX = p.x; treeZ = p.z;
+      if (!stationary) for (const sp of A.treeSp) {
         const t = sp.userData.tree, on = t.want ? coverage(t, p, 0.3) > 0 : coverage(t, p, 0) >= 0.17;      // 進出門檻不同，站在邊界不會閃
         if (on === !!t.want) continue;
+        lastTreeArea = null; // 下一輪仍須檢查淡入淡出的不同門檻
         t.want = on;
         if (on && !fading.has(sp)) { const base = treeMat(t.kind, t.mir, t.tone, false), m = base.clone(); m.userData = base.userData; m.color = base.color; m.depthWrite = false; t.op = 1; sp.material = m; fading.add(sp); }
       }
@@ -519,9 +542,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const pos = [], uv = [], lift = [], idx = [], X = u => mirror ? 1 - u : u, at = v => -1.4887 * v * w;      // 地面上往後退多少，深度就退多少（鏡頭角度固定）
     const quad = (u0, u1, v0, v1, d00, d10, d01, d11, l0 = 0, l1 = 0) => { const n = lift.length; [[u0, v0, d00, l0], [u1, v0, d10, l1], [u0, v1, d01, l0], [u1, v1, d11, l1]].forEach(([u, v, d, l]) => { pos.push(X(u) - 0.5, v - 0.5, at(d)); uv.push(X(u), v); lift.push(l * w); }); idx.push(n, n + 1, n + 2, n + 2, n + 1, n + 3); };
     if (D.cells) D.cells.forEach(([u0, u1, v0, v1, a, b = a]) => quad(u0, u1, v0 + 0.04, v1 + 0.04, a, a, b, b)); else D.line.slice(1).forEach(([u, d], i) => { const [p, q] = D.line[i]; quad(p, u, 0, 1, q, d, q, d, q, d); });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('lift', new THREE.Float32BufferAttribute(lift, 1)); g.setIndex(idx); return artGeo[key] = g;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('lift', new THREE.Float32BufferAttribute(lift, 1)); g.setIndex(idx);
+    g.computeBoundingSphere();
+    // lift 已乘過物件寬度，Three 再乘最大軸時不能重複放大。保留原圖幾何供 Three 拾取。
+    const rise = lift.reduce((v,l) => Math.max(v,Math.abs(l)),0) / Math.max(1,w);
+    g.userData.shadowRise = rise;
+    g.userData.originalRadius = g.boundingSphere.radius + g.boundingSphere.center.length();
+    fitShadow(g);
+    g.boundingSphere.center.set(0,0,0);
+    return artGeo[key] = g;
   }
-  function slant(m) { m.side = THREE.DoubleSide; m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('mvPosition.xy += rotatedPosition;', 'mvPosition.xy += rotatedPosition; mvPosition.z += position.z;'); }; m.customProgramCacheKey = () => 'slant'; return m; }
+  // 立牌的每個格子都是單層平面，鏡像仍須雙面可見，但不需分兩次提交正反面。
+  function slant(m) { m.side = THREE.DoubleSide; singleLayer(m); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('mvPosition.xy += rotatedPosition;', 'mvPosition.xy += rotatedPosition; mvPosition.z += position.z;'); }; m.customProgramCacheKey = () => 'slant'; return m; }
   // 占地換算成地圖座標：畫面往右 1 格＝(x+0.707, z-0.707)；在地面上，畫面往上 1 格＝(x-1.267, z-1.267)
   function artFoot(A, code, x, z, w, mirror, sp) {
     const D = FARM_ART[code]; if (!D) return;
@@ -556,6 +588,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     ha.code = code; ha.day = tex(code); ha.night = tex(code + '_night') || ha.day; ha.sp.scale.set(w, w / sh.aspect, 1); if (FARM_ART[code]) { const g = ha.sp.geometry; ha.sp.geometry = footGeometry(code, !!ha.mirror, w); ha.sp.children.forEach(m => { if (m.geometry === g) m.geometry = ha.sp.geometry; }); } ha.sp.children.forEach(m => { m.position.x *= old.x / w; m.position.y *= old.y / ha.sp.scale.y; }); applyWinter(winterOn); M.map = dark ? ha.nightNow || ha.night : ha.dayNow || ha.day; M.needsUpdate = true;      // 馬上換，不等下一次更新光線
   }
   // 立牌沿鏡頭推前過，投影要從原本的腳底出發。共用平面和材質，直接取當前季節或動畫格的透明度。
+  // LIGHT_KEYS 的最低仰角決定投影向量長度上界，水平側移最多 20。
+  const minElevation = Math.min(...LIGHT_KEYS.map(k => k.el));
+  const shadowReach = Math.hypot(20, Math.SQRT2 * (12 - 4 * minElevation)) * .8 / (6 + 16 * minElevation);
   const shadowPlane = new THREE.PlaneGeometry(1, 1);
   // 投影會超出原平面的邊界，預留清晨與傍晚的長影。
   shadowPlane.boundingSphere = new THREE.Sphere(V3(0, 0, 0), 2);
@@ -610,6 +645,21 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   });
   batchInk.forceSinglePass = true;
   const shadowBatches = new THREE.Group();
+  shadowBatches.matrixAutoUpdate = false;
+  let clipShadows = false;
+  function singleLayer(material) {
+    material.userData.singleLayer = true;
+    material.forceSinglePass = clipShadows;
+    return material;
+  }
+  function setShadowClipping(enabled) {
+    if (enabled === clipShadows) return;
+    clipShadows = enabled;
+    scene.traverse(o => {
+      if (o.material?.userData?.singleLayer) o.material.forceSinglePass = enabled;
+      if (o.userData.projectedShadow) o.frustumCulled = enabled;
+    });
+  }
   let batchesDirty = true;
   function bindShadowTexture(material, tex) {
     const u = material.uniforms;
@@ -651,14 +701,33 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       geometry.setAttribute('footprint', new THREE.InstancedBufferAttribute(footprints, 4));
       geometry.instanceCount = sprites.length;
       const mesh = new THREE.Mesh(geometry, batchInk);
-      mesh.frustumCulled = false;
+      // 著色器把單位平面搬到每個實例的腳底，依全組位置及最長影子建立保守範圍。
+      const bounds = new THREE.Box3();
+      for (let i=0;i<sprites.length;i++) {
+        const j=i*4;
+        const dx=Math.abs(footprints[j])*Math.max(Math.abs(footprints[j+2]),Math.abs(1-footprints[j+2]));
+        const dy=Math.abs(footprints[j+1])*Math.max(Math.abs(footprints[j+3]),Math.abs(1-footprints[j+3]));
+        const radius=dx+shadowReach*dy+.06;
+        pos.fromArray(origins,i*3);
+        bounds.expandByPoint(pos.addScalar(-radius));
+        bounds.expandByPoint(pos.addScalar(2*radius));
+      }
+      geometry.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+      mesh.userData.projectedShadow = true;
+      mesh.frustumCulled = clipShadows;
       mesh.renderOrder = -2;
       mesh.onBeforeRender = () => bindShadowTexture(batchInk, tex);
+      // 實例位置已寫入 origin，整組的世界矩陣固定為單位矩陣。
+      mesh.matrixAutoUpdate = false;
       shadowBatches.add(mesh);
     }
   }
   function addSunShadow(sp, { actorRoot, heightScale = 1, inset = 0, bias = DEPTH_BIAS } = {}) {
-    const own = sp.geometry.attributes.lift && !sp.userData.cells, mesh = new THREE.Mesh(own ? sp.geometry : shadowPlane, shadowInk); if (own) mesh.frustumCulled = false;
+    const own = sp.geometry.attributes.lift && !sp.userData.cells, mesh = new THREE.Mesh(own ? sp.geometry : shadowPlane, shadowInk);
+    if (own) {
+      mesh.userData.projectedShadow = true;
+      mesh.frustumCulled = clipShadows;
+    }
     mesh.renderOrder = -2;
     if (actorRoot) {
       mesh.scale.setScalar(sp.scale.y);
@@ -904,7 +973,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (fenceArt) {
       const n = Math.max(2, Math.round(w / 3.25)), post = 0.1, P = w / (n - (n - 1) * post), pw = P * (1 - post);      // 每段重疊一根木樁的寬度
       for (let i = 0; i < n; i++) {
-        const f = new THREE.Mesh(new THREE.PlaneGeometry(P, P / fenceArt.aspect), fenceMat || (fenceMat = lit(new THREE.MeshBasicMaterial({ map: fenceArt.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }))));
+        const f = new THREE.Mesh(new THREE.PlaneGeometry(P, P / fenceArt.aspect), fenceMat || (fenceMat = singleLayer(lit(new THREE.MeshBasicMaterial({ map: fenceArt.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide })))));
         f.position.set(cx + (i - (n - 1) / 2) * pw, P / fenceArt.aspect / 2, north - 0.1 - i * 0.01); g.add(f);
       }
     } else {
@@ -956,7 +1025,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 每段重疊一根木樁，要往柵欄的正面（不是沿著柵欄）逐段錯開，不然重疊處在同一平面，鏡頭一動就會閃
   function fenceLine(A, x0, z0, x1, z1) {
     const art = Assets.get('farm_fence'), len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2.9)), lap = 0.1, P = len / (n - (n - 1) * lap), step = P * (1 - lap), ux = (x1 - x0) / len, uz = (z1 - z0) / len, k = 1.4; if (!art || len < 0.5) return;
-    fenceMat = fenceMat || lit(new THREE.MeshBasicMaterial({ map: art.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide }));
+    fenceMat = fenceMat || singleLayer(lit(new THREE.MeshBasicMaterial({ map: art.texture, transparent: true, alphaTest: 0.4, side: THREE.DoubleSide })));
     for (let i = 0; i < n; i++) { const d = P / 2 + i * step, h = Math.min(1.05, P / art.aspect), f = new THREE.Mesh(new THREE.PlaneGeometry(P, h), fenceMat); f.position.set(x0 + ux * d + k + Math.abs(uz) * i * 0.01, h / 2 + 0.95 * k, z0 + uz * d + k + Math.abs(ux) * i * 0.01); f.rotation.y = -Math.atan2(uz, ux); scene.add(f); }
     A.rects.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: Math.abs(x1 - x0) / 2 + 0.2, hz: Math.abs(z1 - z0) / 2 + 0.2 });
   }
@@ -1412,10 +1481,11 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 草場西側的成羊會從原位再移動 1.55，連同身體半寬預留到 7.15，避免靠上搖桿。
   const penEdge={pasture:-7.15,pond:7.45,coop:4.2,cow:4.95};
   let ranchFrame=null, ranchCard=null;
+  const focusScratch = new THREE.Vector3();
   function focusTarget() {                       // 跟著主角；靠近邊界時提早停下，不會照到樹林外面
-    if (fieldFn) return V3(field.cx, 0, field.cz);
+    if (fieldFn) return focusScratch.set(field.cx, 0, field.cz);
     const h = actors.hero.root.position, b = areas[area].bounds, m = Math.min(5, viewMin * viewMin * 0.0425);   // 拉得很近時要貼著主角，否則主角會跑出畫面
-    const t = V3(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
+    const t = focusScratch.set(clamp(h.x, b[0] + m, b[1] - m), 0, clamp(h.z, b[2] + m, b[3] - m));
     if(area==='ranch'&&touchPx){
       // 羊群和鴨群在停靠點的外側。窄畫面朝欄內帶一點，拉近時仍保留主角周圍的空間。
       const portrait=container.clientWidth<container.clientHeight;
@@ -1683,10 +1753,73 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // ---------- 每張地圖一個群組：只畫目前所在的地圖；森林與村莊等美術載好才建 ----------
   const areaGroup = {}, builders = { ranch: buildRanchArea, farm: () => buildFarmArea(), forest: () => buildForestArea(), village: () => buildVillageArea() };
+  // 正交平移時沿用外擴的候選區。Three.js 仍按當幀視錐裁切，鏡頭停下再收窄。
+  // 不依 visible 或材質做快取，因此換季、樹木淡出仍依每一幀的原物件處理。
+  function setupDecorView() {
+    const vp = new THREE.Matrix4(), center = new THREE.Vector3();
+    let active = null;
+    scene.onBeforeRender = (_, s, cam) => {
+      const decor = areaGroup[area]?.userData.fixedDecor;
+      if (!decor || !clipShadows || cam !== camera || !cam.isOrthographicCamera) return;
+      const projection = cam.projectionMatrix.elements;
+      vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      for (const entry of decor) {
+        const { fixed, all, visible, previous } = entry;
+        const a = previous.elements, b = vp.elements;
+        // x/y 投影的線性部分或縮放有改變就重建；微小浮點差由 0.01 邊距涵蓋。
+        const shift = Math.max(Math.abs(a[12]-b[12]), Math.abs(a[13]-b[13]));
+        const moving = entry.x !== b[12] || entry.y !== b[13];
+        entry.x = b[12]; entry.y = b[13];
+        const changed = Math.abs(a[0]-b[0])+Math.abs(a[4]-b[4])+Math.abs(a[8]-b[8])+
+          Math.abs(a[1]-b[1])+Math.abs(a[5]-b[5])+Math.abs(a[9]-b[9]) > 1e-10;
+        if (!entry.valid || changed || shift > entry.pad || (!moving && entry.pad)) {
+          previous.copy(vp);
+          entry.pad = moving ? .12 : 0;
+          const edge = 1.01 + entry.pad;
+          visible.length = 0;
+          for (const sp of all) {
+            // 正交相機下未旋轉的平面以錨點展開，保留額外邊距，僅排除完全在畫面之外的圖。
+            if (!sp.material.rotation && !sp.geometry.attributes.lift) {
+              center.setFromMatrixPosition(sp.matrixWorld).applyMatrix4(vp);
+              const w = projection[0] * sp.scale.x, h = projection[5] * sp.scale.y;
+              if (center.x - w*sp.center.x > edge || center.x + w*(1-sp.center.x) < -edge ||
+                  center.y - h*sp.center.y > edge || center.y + h*(1-sp.center.y) < -edge) continue;
+            }
+            visible.push(sp);
+          }
+          entry.valid = true;
+        }
+        fixed.children = visible;
+      }
+      active = decor;
+    };
+    scene.onAfterRender = () => {
+      if (!active) return;
+      for (const entry of active) entry.fixed.children = entry.all;
+      active = null;
+    };
+  }
   function capture(name, fn) {
     const n0 = scene.children.length; fn();
     const G = areaGroup[name] || (areaGroup[name] = new THREE.Group());
-    scene.children.slice(n0).forEach(o => G.add(o));
+    // 地圖本身不位移，角色、作物等動態子物件仍照常更新。
+    G.matrixAutoUpdate = false;
+    const fixed = new THREE.Group();
+    scene.children.slice(n0).forEach(o => {
+      if (o.isSprite && o.userData.staticShadow && !o.children.length && o.frustumCulled) {
+        o.updateMatrix();
+        o.matrixAutoUpdate = false;
+        fixed.add(o);
+      } else G.add(o);
+    });
+    if (fixed.children.length) {
+      // 固定地表裝飾另組，影子仍在獨立投影層。換季、樹木淡出照常沿用原物件。
+      G.add(fixed);
+      fixed.matrixAutoUpdate = false;
+      fixed.updateMatrixWorld(true);
+      fixed.matrixWorldAutoUpdate = false;
+      (G.userData.fixedDecor ||= []).push({fixed, all:fixed.children, visible:[], previous:new THREE.Matrix4()});
+    }
     if (!G.parent) scene.add(G);
     const dead = [];                              // 已被美術取代的 3D 佔位（永遠不會再顯示）直接移除
     (function walk(o) { o.children.forEach(c => { if (c.userData.keep) return; if (!c.visible && !c.isSprite) dead.push(c); else walk(c); }); })(G);
@@ -1784,14 +1917,14 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   // 轉向、切 App 或凍結頁面時，瀏覽器不一定會送出 keyup 或 blur。
   const clearArrows = () => { keys.u = keys.d = keys.l = keys.r = false; };
   window.addEventListener('keydown', e => {
-    const k = KEYMAP[e.code];
+    const k = KEYMAP[Assist.code(e)];
     if (!k || e.ctrlKey || e.metaKey || e.defaultPrevented || document.hidden ||
         e.target.closest?.('input,textarea,select,[contenteditable="true"]') ||
         document.querySelector('dialog[open],.cloud-pick,.ask-box')) return;
     if (!e.repeat) { keys[k] = true; cancelApproach(); }
     if (e.code.startsWith('Arrow')) e.preventDefault();
   });
-  window.addEventListener('keyup', e => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
+  window.addEventListener('keyup', e => { const k = KEYMAP[Assist.code(e)]; if (k) keys[k] = false; });
   for (const name of ['blur','resize','pagehide']) window.addEventListener(name, clearArrows);
   document.addEventListener('freeze',clearArrows);
   document.addEventListener('visibilitychange',clearArrows);
@@ -1933,6 +2066,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return true;
   }
   // 回傳從 from 走到 to 的路徑點（不含起點，最後一點是 to）
+  // 尋路同步執行，工作區只保留最大地圖所需容量。路徑點仍由每次呼叫各自持有。
+  let searchSpace;
   function findPath(name, from, to) {
     if (lineFree(name, from, to)) return [to.clone()];
     const g = coarseGrid(name), { x0, z0, R, w, h, cells } = g, N = w * h;
@@ -1953,8 +2088,15 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     };
     const s = nearest(from), e = nearest(to);
     if (s < 0 || e < 0) return [to.clone()];
-    const gS = new Float32Array(N).fill(1e9), par = new Int32Array(N).fill(-1), done = new Uint8Array(N);
-    const hf = [], hi = [];                       // 二元堆積
+    if (!searchSpace || searchSpace.gS.length < N) {
+      searchSpace = { gS: new Float32Array(N), par: new Int32Array(N), stamp: new Int32Array(N), epoch: 0, hf: [], hi: [] };
+    }
+    const {gS, par, stamp, hf, hi} = searchSpace;
+    // 正值是本輪候選，負值是已走訪；上一輪的成本及父節點不參與比較。
+    if (searchSpace.epoch === 0x7fffffff) { stamp.fill(0); searchSpace.epoch = 0; }
+    const epoch = ++searchSpace.epoch;
+    hf.length = hi.length = 0;
+    stamp[s] = epoch; par[s] = -1;
     const push = (f, i) => { let k = hf.length; hf.push(f); hi.push(i); while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= hf[k]) break; [hf[p], hf[k]] = [hf[k], hf[p]]; [hi[p], hi[k]] = [hi[k], hi[p]]; k = p; } };
     const pop = () => {
       const top = hi[0], lf = hf.pop(), li = hi.pop();
@@ -1965,7 +2107,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     gS[s] = 0; push(hh(s % w, (s / w) | 0), s);
     let found = false;
     while (hf.length) {
-      const cur = pop(); if (done[cur]) continue; done[cur] = 1;
+      const cur = pop(); if (stamp[cur] === -epoch) continue; stamp[cur] = -epoch;
       if (cur === e) { found = true; break; }
       const ci = cur % w, cj = (cur / w) | 0;
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -1973,7 +2115,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         const ni = ci + di, nj = cj + dj;
         if (!free(ni, nj) || (di && dj && (!free(ci + di, cj) || !free(ci, cj + dj)))) continue;
         const nx = nj * w + ni, ng = gS[cur] + (di && dj ? 1.414 : 1);
-        if (ng < gS[nx]) { gS[nx] = ng; par[nx] = cur; push(ng + hh(ni, nj), nx); }
+        if (Math.abs(stamp[nx]) !== epoch || ng < gS[nx]) { if (stamp[nx] !== -epoch) stamp[nx] = epoch; gS[nx] = ng; par[nx] = cur; push(ng + hh(ni, nj), nx); }
       }
     }
     if (!found) return [to.clone()];
@@ -2490,8 +2632,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       if (partyIds.includes(id)) continue;
       a.area = 'farm';
       const here = area === 'farm';
-      const dh = here ? Math.hypot(hp.x - a.root.position.x, hp.z - a.root.position.z) : 99;
-      a.tag.visible = here && dh < 5.5 && a.root.visible && !(a.emo && !a.emo.nose);      // 頭頂有特效時先收起名字，不會疊在一起
+      const dx = hp.x - a.root.position.x, dz = hp.z - a.root.position.z;
+      a.tag.visible = here && dx*dx + dz*dz < 5.5*5.5 && a.root.visible && !(a.emo && !a.emo.nose);      // 頭頂有特效時先收起名字，不會疊在一起
       if (!here) { a.sprite.position.y = 0; continue; }            // 主角不在莊園時，留守的小狗不用演算
       DogLife.update(a, dt, night);
       if (a.guardian) a.tag.position.y=a.baseH*(a.act?.sy || 1)+.24;
@@ -2647,12 +2789,16 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     }
     return best;
   }
+  const partyActors = [];
   function updateParty(dt) {
     const hp = actors.hero.root.position;
     const wasMoving=heroMoving;
     heroMoving = hp.distanceToSquared(lastHero) > 0.000004;
     lastHero.copy(hp);
-    const list = partyIds.length ? partyIds.map(id => dogActors[id]) : [actors.dog];
+    const list = partyActors;
+    list.length = partyIds.length || 1;
+    if (!partyIds.length) list[0] = actors.dog;
+    else for (let i = 0; i < partyIds.length; i++) list[i] = dogActors[partyIds[i]];
     list.forEach((a, i) => {
       a.area = area; a.isDog = true;
       if (a.tag) a.tag.visible = false;
@@ -2732,6 +2878,13 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   const sunOffset = new THREE.Vector3();
   let litHour = null;
+  // 影子水平偏移最多一幅圖，接地線每升高一單位，底部沿兩軸各退 1.2674。
+  // 只在光照有變時更新共享幾何的局部包圍球；實際的頂點和貼圖不動。
+  function fitShadow(g) {
+    const length = shadowInk.uniforms.direction.value.length();
+    g.boundingSphere.radius = Math.max(g.userData.originalRadius,
+      1 + length + (1.8 + length) * g.userData.shadowRise);
+  }
   function applyLighting(hour) {
     sun.target.position.copy(focus);
     if (hour === litHour && !shadowDirty) {
@@ -2754,6 +2907,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     sun.position.copy(sunOffset).add(focus);
     const nightness = Math.min(1, Math.max(0, (hour - 17.5) / 1.5));
     shadowInk.uniforms.direction.value.set(back - side, back + side).multiplyScalar(0.8 / el);
+    for (const key in artGeo) fitShadow(artGeo[key]);
     shadowInk.uniforms.strength.value = (0.22 + k.el * 0.06) * (1 - nightness);
     shadowInk.visible = QUALITY[quality].shadow && nightness < 1;
     applyNight(nightness);
@@ -2762,6 +2916,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     if (bulbMat) bulbMat.color.set(lerpColor(0xd8d2b8, 0xffe08a, nightness));
   }
   function applySeason(seasonIdx) {
+    lastTreeArea = null;
     batchesDirty = true;
     litHour = null;
     grassMat.color.set(CONFIG.GRASS[seasonIdx]);
@@ -2952,6 +3107,8 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   function applyView() {
     const w = container.clientWidth, h = container.clientHeight, aspect = w / h, f = fullView(); if (!w || !h) return;
+    // 直向遠景幾乎整張地圖都可見，保留原有投影順序與精度。
+    setShadowClipping(w > h && !touchPx);
     const ranchPhone=area==='ranch'&&touchPx;
     const pack=ranchPhone&&partyIds.length>1;
     const scale=ranchPhone?Math.max(1,390/Math.min(w,h)):1;
@@ -3003,6 +3160,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     container.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
+    // r149 若根節點每幀重算矩陣，會強制重算整棵子樹，連隱藏地圖也不例外。
+    scene.matrixAutoUpdate = false;
+    setupDecorView();
     scene.background = new THREE.Color();
     scene.add(shadowBatches);
     scene.fog = new THREE.Fog(0xffffff, 70, 140);
@@ -3042,6 +3202,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function resetTiming() {
     lastFrame = lastInput = performance.now();
     sampleMs = frames = good = 0;
+    hudTime = hudFrames = 0;
     clock?.getDelta();
   }
   document.addEventListener('visibilitychange', resetTiming);
@@ -3066,6 +3227,18 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     cooldown = 0;
     resetTiming();
   }
+  // 擷取純場景，不包含 DOM 介面。保留開啟前的暫停狀態。
+  function freezePhoto(){
+    const prior=held,image=document.createElement('canvas'),src=renderer.domElement;
+    const scale=Math.min(1,1920/Math.max(src.width,src.height));
+    image.width=Math.max(1,Math.round(src.width*scale));image.height=Math.max(1,Math.round(src.height*scale));
+    renderer.render(scene,camera);
+    image.getContext('2d').drawImage(src,0,0,image.width,image.height);
+    held=true;
+    return {image,release(){image.width=image.height=0;held=prior;clock.getDelta();lastFrame=performance.now()}};
+  }
+  // 持續慢幀才簡化常駐陰影，本次遊戲不反覆切換。
+  let hudFrames = 0, hudTime = 0, lightHud = false;
   function loop() {
     if (stopped) return;
     requestAnimationFrame(loop);
@@ -3080,7 +3253,17 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const quiet = !Busy.is() && (reading || idle);
     const skip = quiet && now-lastDraw < (reading ? 200 : 65);
     if (!skip) lastDraw = now;
-    if (!quiet) adapt(gap, now);
+    if (!quiet) {
+      if (!lightHud && quality === 'std' && gap < 100 && !document.body.classList.contains('touch')) {
+        hudTime += gap;
+        if (++hudFrames === 36) {
+          lightHud = hudTime / hudFrames > 18;
+          if (lightHud) document.body.classList.add('light-hud');
+          hudTime = hudFrames = 0;
+        }
+      }
+      adapt(gap, now);
+    }
     step(Math.min(clock.getDelta(), 0.1), skip);
     if (watch && gap < 500) {                                 // 自動偵測：開始玩之後的前幾秒如果明顯太慢，通知外面
       watch.n++; watch.t += gap;
@@ -3097,6 +3280,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   function setQuality(q) {
     if (!QUALITY[q]) q = 'std';
     quality = q;
+    document.body.classList.toggle('light-hud', lightHud && q !== 'high');
     if (!renderer) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[q].ratio));
     sun.castShadow = QUALITY[q].shadow; shadowDirty = true;
@@ -3143,7 +3327,22 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       let i = 0;
       for (const id in npcActors) {
         const a = npcActors[id];
-        if(!(a._lifeT>tn)){a._life=Meadow.villageLife(Game.s,id);a._lifeT=tn+0.4}   // 活動狀態變化很慢，0.4 秒更新一次就夠，不用每幀重算
+        if(!(a._lifeT>tn)){a._life=Meadow.villageLife(Game.s,id);a._lifeT=tn+0.4;
+          if(typeof Civic!=='undefined'){
+            const site=Civic.plans.findIndex(p=>p[2]===id),p=Game.s.civic?.[site];
+            a.civicOpen=p?.opened!==undefined;
+            if(p){
+              a.shelter=Meadow.weather(Game.s)==='雨';
+              const code=!a.civicOpen?'farm_fence':Game.s.hour>=18?'deco_lamp':Civic.venue(Game.s)===Civic.plans[site][0]?'village_stage':Civic.plans[site][1];
+              a.project??={};
+              if(!a.project[code]){
+                const sprite=artSprite(Assets.get(code)?code:'sign_village',-1.65,.25,1.05,a.root);
+                if(sprite)a.project[code]=sprite;
+              }
+              for(const [k,sp] of Object.entries(a.project))if(sp)sp.visible=k===code&&!a._life;
+            }else if(a.project)for(const sp of Object.values(a.project))if(sp)sp.visible=false;
+          }
+        }   // 活動狀態變化很慢，0.4 秒更新一次就夠，不用每幀重算
         const life=a._life;
         if(life&&!a.displayItem){
           const map=new THREE.TextureLoader().load(Art.icon(life.icon));
@@ -3156,7 +3355,9 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           a.displayItem.scale.setScalar(phase==='before'?.72:phase==='tomorrow'?.93:1.15);
           a.displayItem.position.y=1.45+(phase==='event'&&!document.documentElement.classList.contains('quiet')?.09*Math.sin(tn*3):0);
         }
-        const dest=VILLAGE_OFF.x+NPCS[id].place[0]+2.3+(life?.shift||0);
+        // 沿用原角色與互動點，舊事件優先。只在攤位旁小步移動。
+        const walk=a.civicOpen&&!life&&!document.documentElement.classList.contains('quiet');
+        const dest=VILLAGE_OFF.x+NPCS[id].place[0]+2.3+(life?.shift||(walk?(a.shelter?-.34:.32*Math.sin(tn+i)):0));
         a.root.position.x+=(dest-a.root.position.x)*Math.min(1,dt*3);
         if (a.frames > 1) setFrame(a, idle[Math.floor(tn * 1.6 + i * 0.7) % 4]);
         i++;
@@ -3378,7 +3579,7 @@ float gN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
   // 效能數字（console 輸入 World.stats()）
   function stats() { const r = renderer.info; let objs = 0, vis = 0; scene.traverse(o => { objs++; if (o.visible) vis++; }); return { area, calls: r.render.calls, triangles: r.render.triangles, textures: r.memory.textures, geometries: r.memory.geometries, programs: r.programs.length, objs, pixelRatio: renderer.getPixelRatio() }; }
-  return { scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
+  return { freezePhoto, scoutDog, stats, dogActorHeight, dogShoulder, setTouchScale, get touchScale() { return touchPx; }, toScreen, setStick, walkToScreen, fadeInfo: () => [...fading].map(sp => ({ id: sp.id, op: sp.userData.tree.op, want: !!sp.userData.tree.want })), setHold(v) { held = !!v; clock.getDelta(); }, get canvas() { return renderer && renderer.domElement; }, automatic, adapt, setQuality, measureFps, ensureArea, QUALITY, get quality() { return quality; }, setZoom, setLabels, get zoom() { return zoom; }, exportLayout, init, resize, setTime, applySeason, applyLighting, heroGoTo, heroGoToPos, setHeroPose, setHeroSheet, dogBounce,
     syncRanch, pickStock, pickDogBoard, blocked, blockedIn, unstick, VILLAGE_OFF, FOREST_OFF, get area() { return area; }, get inVillage() { return area === 'village'; },
     canMove: null, onVisit:null, onHunt: null, syncDogs, setActiveDog, setParty, enterArea, enterVillage, leaveVillage, pickNpc, pickDog, dogsNear, dogActors, dogPos, dogJump, dogFace,
     setTileColor, SPOTS, tilePos, fieldView, fieldPoints, syncFarm, syncDeco, syncWild, huntReady, pop, dogEmote, clearEmotes, FX, get emotes() { return emotes; }, get tracks() { return tracks; }, setHeroVisible, step, actors, findPath, areas, hit: hitPoly,

@@ -20,6 +20,8 @@ const Titles = (() => {
       id: `fish_${f.id}_${i + 1}`, cat: '釣魚', name: f.name + t.name, fish: f,
       hint: `累計釣到 ${FishLog.need(f, t)} 隻${f.name}`, have: s => FishLog.level(f, FishLog.get(s, f.id).n) > i
     })));
+    if(typeof Special!=='undefined')for(const i of [4,10])out.push({id:'episode_'+i,cat:'牧場生活',name:Special.stories[i][0],hint:'完成同名特別篇並領取紀念',have:s=>!!s.specialAwards?.[i]});
+    out.push({id:'rota_master',cat:'牧場生活',name:'牧場達人',hint:'讓一隻小狗在同一崗位工作 15 天',have:s=>Object.values(s.careers||{}).some(c=>c.master)});
     return [...out, ...TITLE_DEFS];
   }
   const owned = (s, t) => { if (s.flags && s.flags.devAllTitles) return true; try { return !!t.have(s); } catch (e) { return false; } };

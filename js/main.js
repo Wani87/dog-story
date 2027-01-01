@@ -325,7 +325,7 @@
     sync();
     if (spent) {
       // 巡山保留原本的 tripOpen；其餘工作已將成果與時間寫在同一筆。
-      if (MEET[key] === 'patrol') Game.spendHours();
+      if (MEET[key] === 'patrol') {Rota.credit(Game.s,'forest','',Rota.workers({...Game.s,flags:{...Game.s.flags,tripOpen:true}},'forest'));Game.spendHours();}
       else Game.emit(start < CONFIG.NIGHT_START && Game.isNight() ? 'nightfall' : 'time');
       if (MEET[key] && (key === MEET[key] || Game.s.dogs.length)) met = await checkEncounter(MEET[key], encounterMult);
       if (MEET[key] === 'farm') { const d = Requests.day(Game.s); if (work.day !== d) work = { day: d, n: 0 }; if (++work.n >= 4 && Fun.take(Game.s, 'react_tired', 0.5, 2)) { Game.save(); await Moments.show('react_tired', { quiet: true, sub: '休息一下再繼續吧' }); } }
@@ -505,13 +505,18 @@
   function reqMark(id) { const q = Requests.of(Game.s, id); return q ? (Requests.ready(Game.s, q) ? '　📜 可以交件' : '　📜 有事拜託') : ''; }
   let shownZone = null;
   let fieldMarks = [];
+  const markPosition = new WeakMap();
   function positionMarks() {
     if (!fieldMarks.length) return;
     const { pts } = World.fieldPoints(0.65);
     for (const [i, node] of fieldMarks) {
       if (!pts[i]) continue;
-      node.style.left = pts[i].x + 'px';
-      node.style.top = pts[i].y + 'px';
+      const x = pts[i].x, y = pts[i].y;
+      const prev = markPosition.get(node);
+      if (prev && prev.x === x && prev.y === y) continue;
+      node.style.left = x + 'px';
+      node.style.top = y + 'px';
+      markPosition.set(node, {x,y});
     }
   }
   function showWorkSkill(box, skill) {
@@ -593,7 +598,7 @@
     const row = document.createElement('div'); row.className = 'np-row'; box.appendChild(row);
     z.items.forEach((it, i) => {
       const b = document.createElement('button');
-      const kb = document.createElement('kbd'); kb.textContent = i === 0 ? 'E / 1' : String(i + 1);
+      const kb = document.createElement('kbd'); kb.textContent = i === 0 ? Assist.interact+' / 1' : String(i + 1);
       b.appendChild(kb); b.appendChild(Art.fill(document.createElement('span'), it.label));
       b.onclick = () => it.run();
       row.appendChild(b);
@@ -603,7 +608,8 @@
   }
   function onInteractKey(e) {
     if (e.repeat || Busy.is() || modalOpen()) return;
-    const idx = e.code === 'KeyE' ? 0 : e.code.startsWith('Digit') ? +e.code.slice(5) - 1 : -1;
+    if(Assist.typing(e)||e.defaultPrevented)return;
+    const idx = Assist.code(e) === 'KeyE' ? 0 : e.code.startsWith('Digit') ? +e.code.slice(5) - 1 : -1;
     if (idx < 0) return;
     const it = (World.currentItems || [])[idx];
     if (it) { e.preventDefault(); it.run(); }
@@ -759,6 +765,8 @@
     const stories=s.flags.muteDogStories?[]:s.dogs.filter(d=>!d.twig?.mute&&(TwigStory.status(d).available||PromiseBook.next(d)!==null));
     const storyKey=stories.map(d=>d.id+(d.after?4:TwigStory.status(d).done)).join(',');
     const priority=[];
+    const pending=Schedule.rows(s).filter(t=>!t.done&&Schedule.match(t,0,Life.day(s)));
+    if(pending.length)priority.push('今日行程還有 '+pending.length+' 項，可到清單查看。');
     if(s.ranch?.last==='short')priority.push('畜舍牧草不夠，昨晚牧犬沒能代班。白天可以免費放牧。');
     if(s.ranch&&Ranch.total(s.ranch.basket))priority.push('畜舍有 '+Ranch.total(s.ranch.basket)+' 份產物可以領取。');
     if(s.day===CONTEST.DAY&&!s.contest.done)priority.push('今晚 18 點到村莊舞台參加「'+Contest.theme(s).name+'」');
@@ -865,6 +873,7 @@
   async function goToSleep() {
     Busy.set(true); let left = null,brief;
     const today=Game.s;
+    if(Assist.guard&&today.hour<CONFIG.DAY_END&&!FarmCalendar.urgent(today).length&&!await SaveUI.ask('結束今天並睡覺？')){Busy.set(false);return}
     if(!await FarmCalendar.beforeSleep(today)||today!==Game.s){Busy.set(false);return}
     await leaveArea();
     if (!await goTo('home', Game.s.hour < CONFIG.DAY_END)) { Busy.set(false); return; }
@@ -1129,6 +1138,12 @@
     document.getElementById('btn-sleep').addEventListener('click', () => {
       if (!Busy.is()) goToSleep();
     });
+    if (!Sound.supported) {
+      const note=document.createElement('small');
+      note.id='audio-unavailable';
+      note.textContent='此瀏覽器無法播放遊戲音訊。可在「操作輔助與練習」調整聲音字幕。';
+      document.getElementById('fn-vol').prepend(note);
+    }
     // 音量開關
     for(const [key,icon] of [['music','🎵'],['sfx','🔊'],['dog','🐾'],['ambient','🍃']]){
       const button=document.getElementById('btn-'+key), slider=document.getElementById('vol-'+key);
@@ -1158,9 +1173,9 @@
     document.addEventListener('click', e => { if (e.target.closest('button') && !e.target.closest('button:disabled')) Sound.play('click'); }, true);
     document.getElementById('btn-inv').addEventListener('click', () => { if (!Busy.is()) BagUI.open(); });
     window.addEventListener('keydown', e => {      // I 開關背包、Esc 關閉
-      if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.repeat) return;
-      if (BagUI.isOpen()) { if (e.code === 'KeyI' || e.code === 'Escape') { e.preventDefault(); BagUI.close(); } }
-      else if (e.code === 'KeyI' && !Busy.is() && !modalOpen()) { e.preventDefault(); BagUI.open(); }
+      if (Assist.typing(e)||e.defaultPrevented||e.repeat)return;
+      if (BagUI.isOpen()) { if (Assist.code(e) === 'KeyI' || e.code === 'Escape') { e.preventDefault(); BagUI.close(); } }
+      else if (Assist.code(e) === 'KeyI' && !Busy.is() && !modalOpen()) { e.preventDefault(); BagUI.open(); }
     });
     document.querySelectorAll('[data-npc]').forEach(b => b.addEventListener('click', () => visitNpc(b.dataset.npc)));
     World.onVisit=visit;
@@ -1270,10 +1285,12 @@
     document.getElementById('btn-dex').addEventListener('click', () => { if (!Busy.is()) DogUI.dex(() => UI.refresh(Game.s)); });
     document.getElementById('btn-new').addEventListener('click', async () => {
       if (Busy.is()) return;
-      const ok = await UI.choose('確定要清除存檔重新開始嗎？', [{ label: '是的，重新開始', value: true }]);
+      const old=Game.s,was=JSON.stringify(old);
+      const ok = await UI.choose('確定要清除存檔重新開始嗎？'+(!Game.backupOK||!Game.storageOK?'備份空間不足，請先下載存檔。':'將先保留目前進度。'), [{ label: '是的，重新開始', value: true }]);
       if (!ok) return;
+      const result=await Game.restartRecovery(()=>Game.s===old&&JSON.stringify(old)===was,true);
+      if(result!=='ok')return UI.toast('未重新開始。請先下載存檔，確認空間與分頁狀態。');
       if (World.area !== 'farm') { World.enterArea('farm'); setArea('farm'); }
-      Game.newGame();
       World.teleportHeroHome();
       UI.toast('已重新開始');
     });

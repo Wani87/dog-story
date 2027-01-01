@@ -17,6 +17,12 @@ const Kitchen = (() => {
   const byId = new Map(recipes.map(r=>[r.id,r]));
   // 六味紀念章和原招牌輪替仍採原六道。特色餐使用現有料理演出。
   const specials=[
+    ['orchpie','蘋果派',['orchard_4','made_butter'],null,'fry','派皮裡還留著蘋果的脆甜。'],
+    ['lemon','蜂蜜檸檬',['orchard_3','orchard_nectar'],null,'sweet','果花蜜把檸檬的酸味揉開了。'],
+    ['orchcake','檸檬蛋糕',['orchard_3','ranch_hen'],null,'sweet','蛋糕帶著檸檬皮的清香。'],
+    ['tart','雙色水果塔',['orchard_0','orchard_1','made_butter'],null,'sweet','紅櫻桃配青梅，真像春天！'],
+    ['salad','桃梨沙拉',['orchard_2','orchard_5'],null,'sweet','桃子柔軟，梨子清脆。'],
+    ['citrus','冬日雙橘拼盤',['orchard_6','orchard_7'],null,'sweet','冬天也能吃到陽光的滋味。'],
     ['gratin','農莊起司焗菜',['made_cheese','crop_carrot'],0,'stew','胡蘿蔔藏在起司底下，還留著一點脆。'],
     ['chowder','奶油玉米濃湯',['made_butter','crop_corn'],1,'stew','這碗湯比午後的陽光還香。'],
     ['pancake','草莓果醬鬆餅',['made_strawberry','ranch_hen'],0,'fry','我想把最後一口留給妹妹。'],
@@ -45,7 +51,7 @@ const Kitchen = (() => {
   const hours = s => Number.isInteger(s.hour) && s.hour>=CONFIG.NIGHT_START && s.hour+1<=CONFIG.DAY_END;
 
   // 食譜、招牌和每晚限額仍按原代號。優質品只在這份訂單明確指定，不能自行換料。
-  const premiumKey=key=>['ranch_hen','ranch_duck','ranch_cow'].includes(key)?key+'_plus':null;
+  const premiumKey=key=>/^orchard_[0-7]$/.test(key)?key+"_plus":['ranch_hen','ranch_duck','ranch_cow'].includes(key)?key+'_plus':null;
   function suggest(s,r){
     const result=[];
     for(const [key,n] of Object.entries(r.items)){

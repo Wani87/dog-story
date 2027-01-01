@@ -111,7 +111,7 @@ const KitchenPlay=(()=>{
         if(i===hits.length)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
       });
       act.hidden=act.disabled=false;options.hidden=true;
-      act.textContent=steps[step][1];note.textContent=steps[step][2];
+      act.textContent=steps[step][1];note.textContent=(Assist.guide?'第 '+(hits.length+1)+' 步 · '+steps[step][0]+' · ':'')+steps[step][2];
       act.focus({preventScroll:true});draw();
     }
     function advance(hit){
@@ -156,14 +156,16 @@ const KitchenPlay=(()=>{
     function begin(id){
       if(state!=='play'||pressed!==null||document.hidden)return;
       if(step!=='heat')return commit();
-      pressed=id;last=performance.now();act.textContent='進入白框就放開';
+      pressed=id;last=performance.now();act.textContent=id==='toggle'?'進入白框再點一下':'進入白框就放開';
     }
     function reset(){
       if(pressed===null)return;
       pressed=null;phase=0;draw();act.textContent=steps.heat[1];
     }
     listen(act,'pointerdown',e=>{
-      if(!e.isPrimary||e.button!==0||state!=='play'||pressed!==null)return;
+      if(!e.isPrimary||e.button!==0||state!=='play')return;
+      if(Assist.toggle&&step==='heat'){e.preventDefault();if(pressed==='toggle')commit();else begin('toggle');return}
+      if(pressed!==null)return;
       e.preventDefault();act.focus({preventScroll:true});
       if(step==='heat')act.setPointerCapture(e.pointerId);
       begin(e.pointerId);

@@ -2,9 +2,10 @@ const StallUI=(()=>{
   const {node,button,dog}=LifeUI;
   const info=k=>Village.itemInfo(k);
   const orderText=s=>Stall.order(s)===0?'蔬果加工品':'畜產加工品';
+  const last=new WeakMap();
   function workshop(group=0,filter='all'){
     return ({root,s,go,save})=>{
-      node(root,'div','process-order','現在 '+Game.clockText()+' · 今晚訂單找'+orderText(s));
+      last.set(s,[group,filter]);node(root,'div','process-order','現在 '+Game.clockText()+' · 今晚訂單找'+orderText(s));
       node(root,'small','process-note','每份 1 小時，今天還有 '+(CONFIG.NIGHT_START-s.hour)+' 小時。已扣除委託與個人保留。');
       const nav=node(root,'div','lf-grid two process-nav');
       [['蔬果',0],['畜產',1]].forEach(([label,i])=>{
@@ -41,7 +42,7 @@ const StallUI=(()=>{
           },workshop(group,filter),on?'已移出常用。':'已加入常用。');
         });
         mark.setAttribute('aria-pressed',String(!!star(id)));mark.setAttribute('aria-label',g.name+' · '+mark.textContent);
-        function confirm({root,go,save}){
+        function confirm({root,go,save}){Daybook.remember('make',id);
           const heading=node(root,'h3','',g.name);
           Art.product(heading,id);
           const row=node(root,'div','batch-row');
@@ -74,7 +75,7 @@ const StallUI=(()=>{
   }
 
   document.getElementById('btn-process').onclick=()=>{
-    if(World.canMove()&&Life.daylight(Game.s))LifeUI.open('農產加工房',workshop(0),true);
+    if(World.canMove()&&Life.daylight(Game.s))LifeUI.open('農產加工房',workshop(...(last.get(Game.s)||[])),true);
   };
   function view({root,s,save,go}){
     const r=s.stall||Stall.empty(s),[npc,taste]=Stall.tastes[Stall.guest(s)];

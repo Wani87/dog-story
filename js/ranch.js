@@ -26,7 +26,11 @@ const Ranch = (() => {
     return a.days<b.grow ? b.grow-a.days : b.cycle-(a.days-b.grow)%b.cycle;
   };
   const stamp=s=>'第'+s.year+'年 '+['春','夏','秋','冬'][Math.floor((s.month-1)/2)]+'季'+(s.month%2||2)+'月'+s.day+'日';
-  function team(s,r=s.ranch) {
+  function team(s,r=s.ranch){
+    const base=baseTeam(s,r);
+    return typeof Rota!=='undefined'&&r?Rota.barn(s,base):base;
+  }
+  function baseTeam(s,r=s.ranch) {
     const has = id => id && s.dogs.some(d=>d.id===id);
     const lead=has(r?.lead)?r.lead:has(s.party?.[0])?s.party[0]:s.dogs[0]?.id||'';
     return {lead, helper:has(r?.helper)&&r.helper!==lead?r.helper:''};
@@ -55,7 +59,7 @@ const Ranch = (() => {
     for(const [id,n] of Object.entries(r.training)) if(!limit(n)||(!Object.hasOwn(DOG_BY_ID,id)&&!away.has(id)))delete r.training[id];
     if(r.care && (!limit(r.care.count,r.herd.length)||!['feed','graze'].includes(r.care.kind)||r.care.day!==Wild.dayKey(s)))delete r.care;
     if(r.lead && !s.dogs.some(d=>d.id===r.lead))r.auto=false;
-    Object.assign(r,team(s));
+    Object.assign(r,baseTeam(s));
     r.auto=r.auto===true&&r.rounds>=3&&!!r.lead;
     if(!['fed','short'].includes(r.last))delete r.last;
   }
@@ -83,7 +87,7 @@ const Ranch = (() => {
     if(op==='lead'||op==='helper'){
       if(op==='helper'&&!arg)return '';
       if(!s.dogs.some(d=>d.id===arg))return '請選擇已認識的小狗。';
-      return op==='helper'&&arg===team(s).lead?'請選另一隻小狗。':'';
+      return op==='helper'&&arg===baseTeam(s).lead?'請選另一隻小狗。':'';
     }
     if(op==='auto')return r.rounds>=3&&team(s).lead?'':'完成 3 次放牧後開放。';
     if(op!=='feed'&&op!=='graze')return '不認識的操作。';
@@ -100,7 +104,7 @@ const Ranch = (() => {
   function act(s,op,arg){
     if(check(s,op,arg))return false;
     if(op==='start'){
-      s.ranch=empty();s.ranch.lead=team(s).lead;s.ranch.feed=6;
+      s.ranch=empty();s.ranch.lead=baseTeam(s).lead;s.ranch.feed=6;
       s.ranch.herd.push({kind:'sheep',adopted:stamp(s),days:0,bond:0});return true;
     }
     const r=s.ranch;
@@ -108,14 +112,14 @@ const Ranch = (() => {
       case 'collect':
         for(const [k,n] of Object.entries(r.basket))s.inventory[k]=(s.inventory[k]||0)+n;
         r.basket={}; break;
-      case 'buy': s.gold-=breeds[arg].cost;r.herd.push({kind:arg,adopted:stamp(s),days:0,bond:0});break;
+      case 'buy': if(typeof Books!=='undefined')Books.mark(s,'領養');s.gold-=breeds[arg].cost;r.herd.push({kind:arg,adopted:stamp(s),days:0,bond:0});break;
       case 'expand': {
-        const lv=levels[++r.level];s.gold-=lv.cost;
+        const lv=levels[++r.level];if(typeof Books!=='undefined')Books.mark(s,'畜舍');s.gold-=lv.cost;
         for(const [k,n] of Object.entries(lv.items))use(s,k,n);
         break;
       }
       case 'mill': use(s,'crop_corn',1);r.feed+=5;break;
-      case 'stock': s.gold-=60;r.feed+=12;break;
+      case 'stock': if(typeof Books!=='undefined')Books.mark(s,'飼料');s.gold-=60;r.feed+=12;break;
       case 'lead': case 'helper': r[op]=arg;if(r.lead===r.helper)r.helper='';break;
       case 'auto': r.auto=!r.auto;break;
       case 'graze': case 'feed': {
@@ -162,5 +166,5 @@ const Ranch = (() => {
       }
     }
   }
-  return {breeds,youngArt,levels,goods,size,total,next,team,check,restore,act,nightly};
+  return {breeds,youngArt,levels,goods,size,total,next,team,baseTeam,check,restore,act,nightly};
 })();

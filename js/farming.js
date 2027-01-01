@@ -161,7 +161,8 @@ const Farming = {
   // 結果留在 s.help = { day, by: [[小狗id, 塊數, 捉到幾隻蟲]], left: 還沒照顧的塊數 }，給早上的提示和田邊的動作用
   help(s, preview = false) {
     const todo = this.sown(s).filter(i => this.needsCare(s.farm[i])).sort((a, b) => (s.farm[b].bug ? 1 : 0) - (s.farm[a].bug ? 1 : 0)), by = [];
-    for (const id of Dogs.helpers(s)) {
+    const helpers=Dogs.helpers(s);
+    for (const id of (typeof Rota==='undefined'?helpers:Rota.workers(s,'farm',helpers))) {
       const list = todo.splice(0, Dogs.helpPlots(s, id)); if (!list.length) break;
       if (!preview) Dogs.together(s, id);
       const bugs = list.filter(i => s.farm[i].bug).length; this.tend(s, list); by.push([id, list.length, bugs]);

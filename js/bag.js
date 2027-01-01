@@ -4,7 +4,8 @@ const BagUI = (() => {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const TABS = [['all', '全部'], ['req','委託'], ['seed', '種子'], ['crop', '作物'], ['fish', '魚'], ['mat', '材料'], ['etc', '其他'], ['gear', '裝備']];
   const RAR = { 普通: '#7c8a96', 稀有: '#2f86c9', 珍稀: '#9350cf', 傳說: '#d98a10' };
-  let tab = 'all', cur = null;
+  let tab = 'all', cur = null,scroll=0;
+  const positions=new Map();
   const kindOf = k => k.startsWith('seed_') ? 'seed' : k.startsWith('crop_') ? 'crop' : k.startsWith('fish_') ? 'fish' : MATERIALS[k] ? 'mat' : 'etc';
   const KIND_NAME = { seed: '種子', crop: '作物', fish: '魚', mat: '材料', etc: '道具', gear: '裝備' };
   function order() {
@@ -194,16 +195,18 @@ const BagUI = (() => {
     });
     for (let i = items.length; i < Math.max(12, Math.ceil(items.length / 4) * 4); i++) grid.appendChild(el('div', 'bag-cell none'));
     body.append(grid, items.length ? detail(s, items.find(i => i.key === cur)) : (() => { const d = el('div', 'bag-detail'); d.appendChild(el('p', 'bag-empty', query.trim()?'查無物品，請換個名稱或分類。':{ all: '背包是空的。去種田、釣魚或巡山，帶點東西回來吧。', req:'背包裡還沒有委託要的材料。可到「委託」查看需求。', seed: '沒有種子了。村莊的雜貨商有賣。', crop: '還沒有收成的作物。先去農田播種吧。', fish: '還沒釣到魚。白天可以到瀑布碼頭試試手氣。', mat: '還沒有材料。帶小狗去巡山就找得到。', etc: '這裡還沒有東西。' }[tab] || '')); return d; })());
-    if(updating){document.querySelector('.bag .bag-body').replaceWith(body);return}
-    box.appendChild(body); const sc = $('panel-box').scrollTop; $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden'); $('panel-box').scrollTop = sc;
+    grid.onscroll=()=>{if(grid.isConnected)positions.set(tab,grid.scrollTop)};
+    if(updating){document.querySelector('.bag .bag-body').replaceWith(body);grid.scrollTop=positions.get(tab)||0;return}
+    box.appendChild(body); const sc = $('panel-box').scrollTop; $('panel-body').innerHTML = ''; $('panel-body').appendChild(box); $('panel').classList.remove('hidden'); $('panel-box').scrollTop = sc||scroll;grid.scrollTop=positions.get(tab)||0;
     // 切換品項會重建整排分類；小螢幕把選中的分類捲回可視範圍。
     if(tb.scrollWidth>tb.clientWidth){
       const active=tb.querySelector('.on').getBoundingClientRect(),bar=tb.getBoundingClientRect();
       tb.scrollLeft=Math.max(0,active.right-bar.right+4);
     }
   }
-  function close() { $('panel').classList.add('hidden'); $('panel-body').innerHTML = ''; }
+  function close() { scroll=$('panel-box').scrollTop; $('panel').classList.add('hidden'); $('panel-body').innerHTML = ''; }
   const isOpen = () => !$('panel').classList.contains('hidden') && !!document.querySelector('#panel-body .bag');
-  function open() { query=""; render(); }
+  let lastOwner;
+  function open() { if(lastOwner!==Game.s){lastOwner=Game.s;query="";tab='all';cur=null;positions.clear();scroll=0} render(); }
   return { open, close, isOpen, info };
 })();

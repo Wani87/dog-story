@@ -97,7 +97,7 @@ const Sound = (() => {
   const sfxOut = end => { if (!voice) return sfxGain; voice.end = Math.max(voice.end, end); return voice.out; };
 
   // 每次觸發的音高隨機偏移，連續響才不會像機關槍。有旋律的（過關、早晚、愛心…）不偏，免得走音；pick 是越採越高的音階，只偏一點
-  const WOBBLE = { bark: 0.06, splash: 0.07, cast: 0.06, plant: 0.06, dig: 0.07, bug: 0.06, rustle: 0.07, anvil: 0.05, bite: 0.05, pick: 0.015 };
+  const WOBBLE = { wildCall:.055, bark: 0.06, splash: 0.07, cast: 0.06, plant: 0.06, dig: 0.07, bug: 0.06, rustle: 0.07, anvil: 0.05, bite: 0.05, pick: 0.015 };
   const pitch = () => (voice ? voice.pitch : 1);
 
   // ---------- 基本音源 ----------
@@ -189,6 +189,12 @@ const Sound = (() => {
     src.start(t);
   }
   const SFX = {
+    wildCall(t,id){
+      if(id===9){for(let i=0;i<3;i++)noise(t+i*.088,.055,{freq:1080,slideTo:440,vol:.08});return}
+      const [base,end]=({1:[1760,2580],5:[210,135],8:[425,328],15:[530,315],18:[1120,670],21:[1320,2160]})[id]||[800,920];
+      tone(base,t,.16,{vol:.078,slideTo:end,attack:.022});
+      tone(base*.94,t+.21,.145,{vol:.061,slideTo:end*.94,attack:.018});
+    },
     cedarBell: t => {
       for (const offset of [0,.18]) {
         const f=offset?1046.5:784;
@@ -229,9 +235,10 @@ const Sound = (() => {
     morning: t => arp([N.C5, N.E5, N.G5], t, 0.14, { type: 'triangle', vol: 0.16 }),
     error:   t => tone(180, t, 0.18, { type: 'square', vol: 0.12 })
   };
-  const THROTTLE = { cedarBell:1200, lotusDrop:1200, click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
+  const THROTTLE = { wildCall:750, cedarBell:1200, lotusDrop:1200, click: 40, heart: 120, splash: 150, plant: 120, dig: 120, bug: 150, sparkle: 120, pick: 45 };
 
   function play(name, arg, action) {
+    if(typeof Assist!=='undefined')Assist.caption(name);
     if (!(name==='bark'?prefs.dog:prefs.sfx)) return;
     const c = ensure(); if (!c || c.state !== 'running' || !SFX[name]) return;
     const now = performance.now();
@@ -243,6 +250,7 @@ const Sound = (() => {
   let request = 0;
   async function previewBark(id,onStart) {
     const token = ++request;
+    if (!Sound.supported) return '此瀏覽器不支援犬聲試聽';
     if (!prefs.dog) return '犬聲已關閉，請到設定開啟犬聲';
     try {
       const c = ensure(true);
@@ -430,7 +438,7 @@ const Sound = (() => {
     return new Promise((ok, no) => { const p = new OC(1, 1, 44100).decodeAudioData(data, ok, no); if (p) p.catch(no); });
   }
 
-  return { onMusicOff(fn){musicOff.push(fn)}, play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, setDog, setDogVol, setAmbient, setAmbientVol, refreshAmbience, ensure,
+  return { get supported() { return !!(window.AudioContext || window.webkitAudioContext); }, onMusicOff(fn){musicOff.push(fn)}, play, previewBark, decode, onBuild(f) { builtFns.push(f); if (ctx) f(); }, setMusic, setSfx, setMusicVol, setSfxVol, setDog, setDogVol, setAmbient, setAmbientVol, refreshAmbience, ensure,
     get prefs() { return prefs; },
     get ctx() { return ctx; }, get bgmOut() { return bgmGain; },
     // 選用：載入外部音檔取代合成音效。成功回傳 true；檔案不存在、格式不對時回傳 false 並沿用合成音，不會丟出錯誤

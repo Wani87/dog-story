@@ -148,6 +148,7 @@ const Toss = (() => {
       function mood() {
         const k = st.phase === 'fly' && st.kind === 'over' && st.hit ? 'seek' : st.phase === 'back' && st.kind === 'catch' ? 'land' : st.phase;
         if (!over && say.dataset.k !== k && SAY[k]) { say.dataset.k = k; Art.fill(say, k === 'aim' && st.n ? `第 ${st.n + 1} 球，${SAY.aim}` : SAY[k]); }
+        if(Assist.guide&&k==='charge')say.textContent=st.power<st.zone?'↗ 落點偏近':st.power<=st.zone+TOSS.ZONE?'◎ 接球區 · 現在放開':'↘ 落點太遠';
         box.dataset.phase = over ? 'over' : k; fill.style.width = st.power * 100 + '%'; zone.style.left = st.zone * 100 + '%'; zone.style.width = TOSS.ZONE * 100 + '%';
         const n = `${Math.min(TOSS.BALLS, st.n + (['aim', 'charge', 'fly', 'land', 'seek', 'pick', 'back'].includes(st.phase) ? 1 : 0))}／${TOSS.BALLS} 球`; if (left.textContent !== n) left.textContent = n;
         const can = !over && (st.phase === 'aim' || st.phase === 'charge'); if (btn.disabled === can) btn.disabled = !can;
@@ -165,8 +166,8 @@ const Toss = (() => {
         step(st, dt); const n = st.note; st.note = ''; if (NOTE[n]) NOTE[n](); if (st.done && !over) finish();
         mood(); draw(now, dt); raf = requestAnimationFrame(frame);
       }
-      const down = e => { if (over || btn.disabled || e.button) return; if (e.cancelable) e.preventDefault(); press(st); btn.classList.add('on'); };
-      const up = () => { btn.classList.remove('on'); if (st.phase === 'charge') { release(st); if (NOTE[st.note]) { NOTE[st.note](); st.note = ''; } } };
+      const down = e => { if (over || btn.disabled || e.button) return; if (e.cancelable) e.preventDefault(); if(Assist.toggle&&st.phase==='charge')return up();press(st); btn.classList.add('on'); };
+      const up = e => { if(Assist.toggle&&e?.type==='pointerup')return; btn.classList.remove('on'); if (st.phase === 'charge') { release(st); if (NOTE[st.note]) { NOTE[st.note](); st.note = ''; } } };
       const drop = () => { btn.classList.remove('on'); cancel(st); };      // 來電、切換視窗：這球不算，重新蓄力
       const key = e => {
         if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); if (e.type === 'keydown') end(); return; }

@@ -120,7 +120,7 @@ const Home = (() => {
   // 買圖紙：扣金幣和學會一起寫入。回傳 '' 成功，否則是原因
   async function buyPlan(kind) {
     const s = Game.s, r = HOME_RECIPES[kind]; if (!def(s)) return '要先有自己的房子'; if (!r || !r.plan) return '沒有這張圖紙'; if (knows(s, kind)) return '已經學會了'; if (!(s.gold >= r.plan)) return '金幣不足';
-    return saved(await Game.commit(s => { const h = s.home, old = h.plans; s.gold -= r.plan; h.plans = [...(Array.isArray(old) ? old : []), kind]; return () => { s.gold += r.plan; if (old === undefined) delete h.plans; else h.plans = old; }; }));
+    return saved(await Game.commit(s => { const h = s.home, old = h.plans; if(typeof Books!=='undefined')Books.mark(s,'住宅'); s.gold -= r.plan; h.plans = [...(Array.isArray(old) ? old : []), kind]; return () => { s.gold += r.plan; if (old === undefined) delete h.plans; else h.plans = old; }; }));
   }
   // 現在的材料可以做幾件
   const makeable = (s, kind) => knows(s, kind) ? Math.max(0, Math.min(def(s).store - s.home.items.length, ...Object.entries(HOME_RECIPES[kind].items).map(([k, n]) => Math.floor((s.req?.list?.length?Requests.available(s,k):s.inventory[k]||0) / n)))) : 0;
@@ -133,7 +133,7 @@ const Home = (() => {
   // 買房。回傳 'ok'、'owned' 已經有了、'short' 金幣不足、'fail' 存檔寫不進去（金幣和房子都維持原狀）、'busy' 正在處理
   async function buy(type) {
     const s = Game.s; if (owned(s)) return 'owned'; if (!HOMES[type] || HOMES[type].from) return 'fail'; if (!(s.gold >= HOMES[type].price)) return 'short';
-    const r = await Game.commit(s => { const gold = s.gold; s.gold = gold - HOMES[type].price; const b = HOMES[type].bed; s.home = { type, items: b ? [{ id: 'h1', kind: 'bed', x: b[0], y: b[1], dir: 0, on: true }] : [], next: b ? 2 : 1, pack: 1 }; const back = gain(s, HOMES[type].pack); return () => { back(); s.gold += HOMES[type].price; delete s.home; }; });
+    const r = await Game.commit(s => { const gold = s.gold; if(typeof Books!=='undefined')Books.mark(s,'住宅'); s.gold = gold - HOMES[type].price; const b = HOMES[type].bed; s.home = { type, items: b ? [{ id: 'h1', kind: 'bed', x: b[0], y: b[1], dir: 0, on: true }] : [], next: b ? 2 : 1, pack: 1 }; const back = gain(s, HOMES[type].pack); return () => { back(); s.gold += HOMES[type].price; delete s.home; }; });
     return r === 'ok' ? 'ok' : r === 'busy' ? 'busy' : 'fail';
   }
   // ---- 升級、搬家 ----
@@ -162,9 +162,9 @@ const Home = (() => {
     const s = Game.s, d = HOMES[type]; if (!def(s)) return { why: '還沒有房子' }; if (s.home.type === type) return { why: `已經是${d.name}了` }; if (nextOf(s) !== type) return { why: '不能升級成這種房子' }; const q = quote(s, type); if (!(s.gold >= q.price)) return { why: '金幣不足' };
     const p = plan(s, type), list = L => L.map(i => i.id + ':' + i.kind).sort().join(), sum = p.stay.length + p.near.length + p.back.length + p.kept.length;
     if (list(p.items) !== list(s.home.items) || sum !== s.home.items.length || new Set(p.items.map(i => i.id)).size !== sum) return { why: '家具數量對不起來' };      // 逐件核對編號和種類
-    Game.keepCopy('_bakhome');      // 另外留一份升級前的完整存檔，在「存檔」畫面可以還原；存不下也沒關係，下面的 before 會跟著存檔一起寫入
+    if(!Game.keepCopy('_bakhome'))return {why:'無法備份，請先下載存檔並清出空間'};      // 另外留一份升級前的完整存檔，在「存檔」畫面可以還原；存不下也沒關係，下面的 before 會跟著存檔一起寫入
     const r = await Game.commit(s => {
-      const h = s.home, gold = s.gold, on = new Set(p.items.filter(i => i.on).map(i => i.id)); s.gold = gold - q.price;
+      const h = s.home, gold = s.gold, on = new Set(p.items.filter(i => i.on).map(i => i.id)); if(typeof Books!=='undefined')Books.mark(s,'住宅'); s.gold = gold - q.price;
       s.home = { ...h, type, items: p.items, ...(HOME_ROOMS[d.room].free ? { walls: [] } : {}), before: { type: h.type, gold, day: [s.year, s.month, s.day], items: h.items.map(i => [i.id, i.x, i.y, i.dir, i.on ? 1 : 0]), live: h.live || [], beds: h.beds || {} } };
       if (isObj(h.beds)) s.home.beds = Object.fromEntries(Object.entries(h.beds).filter(([k]) => on.has(k) || !h.items.some(i => i.id === k)));      // 回倉庫的睡墊，指派一起解除
       return () => { s.home = h; s.gold += q.price; };

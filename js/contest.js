@@ -80,6 +80,7 @@ const Contest = {
       res.gold = 100 + 20 * s.streak;
       if (s.streak >= CONTEST.WIN_TARGET && !s.flags.legendRod) { s.flags.legendRod = true; res.rod = true; }
     } else { s.streak = 0; res.gold = 20; }
+    if(typeof Books!=='undefined')Books.mark(s,'大賽');
     s.gold += res.gold;
     res.streak = s.streak;
     return res;

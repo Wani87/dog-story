@@ -162,7 +162,8 @@ const RanchUI = (() => {
       btn(row,'back','再想想',()=>draw());btn(row,'confirm','確定',()=>run(op,arg,msg),'rn-main');
     }
     function team(r){
-      const chosen=Ranch.team(s);
+      const chosen=Ranch.baseTeam(s),duty=Ranch.team(s);
+      if(duty.lead!==chosen.lead||duty.helper!==chosen.helper)add(body,'p','今日輪值 · '+([duty.lead,duty.helper].filter(Boolean).map(name).join('、')||'無可用牧犬')+'。以下調整常設隊伍。');
       add(body,'p','每隻小狗都能當牧犬，換班不會更動隨行隊伍或農田值日。');
       for(const [role,title] of [['lead','領隊'],['helper','守門夥伴']]){
         const row=add(body,'div','',null,'rn-team'),id=chosen[role];
@@ -311,7 +312,7 @@ const RanchUI = (() => {
           }
         }
         const n=flock.filter(a=>a.home).length;
-        if(score.dataset.n!==String(n)){score.dataset.n=n;score.textContent='入圈 '+n+' / '+count}
+        if(score.dataset.n!==String(n)){score.dataset.n=n;score.textContent='入圈 '+n+' / '+count+(Assist.guide?' → 右側羊圈，還有 '+(count-n)+' 隻':'')}
         if(n===count){
           done=true;
           run('graze',hard?'ridge':'','羊都回家了！今晚結算親密度 +8，不用餵草。'+(s.ranch.rounds===2?'牧犬可以代班了。':''),'barn');

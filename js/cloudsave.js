@@ -180,6 +180,13 @@ const CloudSave = (() => {
     const teams = Dogs.presets({...s, dogs, party:s.party || []});
     const named = (field) => dogs.filter(d=>d[field]).map(d=>[d.id,d[field]]);
     return {
+      ...(s.specialAwards?{特別篇紀念:[s.specialAwards]}:{}),
+      ...(s.nature?{自然觀察:[s.nature]}:{}),
+      ...(s.civic?{共建:[s.civic]}:{}),
+      ...(s.orchard?{果園:[s.orchard]}:{}),
+      ...(s.rota?{輪值:[s.rota]}:{}),...(s.careers?{履歷:[s.careers]}:{}),
+      ...(s.accounts?{分類帳:[s.accounts]}:{}),...(s.savings?{儲蓄:[s.savings]}:{}),
+      ...(Array.isArray(s.agenda)&&s.agenda.length?{行程:s.agenda}:{}),
       食譜收藏: sorted(s.recipeStars),
       小狗收藏: dogs.filter(d=>d.favorite).map(d=>d.id),
       預設隊伍: teams.map(t=>[t.name,t.ids]),
@@ -205,9 +212,9 @@ const CloudSave = (() => {
   }
   function choiceInfo(local, remote) {
     const a = choices(local), b = choices(remote);
-    const diff = Object.keys(a).filter(k=>JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+    const diff = [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k]) !== JSON.stringify(b[k]));
     const describe = side => diff.slice(0,3).map(k=>{
-      const v=side[k];
+      const v=side[k]??[];
       const other=(side===a?b:a)[k];
       if (['食譜收藏','小狗收藏','入住'].includes(k)) {
         const id=v.find(id=>!other.includes(id)) || v.find((id,i)=>id!==other[i]);
@@ -308,11 +315,12 @@ const CloudSave = (() => {
 
   // ---------- 畫面 ----------
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
-  function pick(title, cards, last) {
+  function pick(title, cards, last,raw) {
     return new Promise(res => {
       const ov = el('dialog', 'cloud-pick'), box = el('div', 'cloud-box'), heading = el('b', '', title);
       heading.id = 'cloud-choice-title'; heading.tabIndex = -1; heading.autofocus = true;
       ov.setAttribute('aria-labelledby', heading.id); box.append(heading);
+      if(raw)SaveCheck.compare(box,raw);
       ov.onkeydown = e => e.stopPropagation();
       ov.oncancel = e => { e.preventDefault(); end(null); };
       const cancel = () => end(null);
@@ -538,7 +546,7 @@ const CloudSave = (() => {
       const info = data => ' · ' + data.hour + ' 時' + (s.dogBoard?.notes?.length || remote.dogBoard?.notes?.length ? ' · 我的留言 ' + (data.dogBoard?.notes?.length || 0) + ' 則' : '');
       const v = await pick(title, [
         { name: '這台裝置', text: Game.summary() + info(s) + (notes[0] ? ' · '+notes[0] : ''), act: '用這一份', value: 'here' },
-        { name: '雲端（另一台裝置）', text: cloud + info(remote) + (notes[1] ? ' · '+notes[1] : ''), act: '用這一份', value: 'cloud' }], '先不決定');
+        { name: '雲端（另一台裝置）', text: cloud + info(remote) + (notes[1] ? ' · '+notes[1] : ''), act: '用這一份', value: 'cloud' }], '先不決定',candidate.raw);
       requireWriter();
       if (!v) { later = true; return 'later'; }
       const unchanged = () => {

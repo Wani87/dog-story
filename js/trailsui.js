@@ -56,7 +56,7 @@ const TrailsUI=(()=>{
     const mine=side==='mine',r=T.routes[i],size=mine?3:4;
     // 本次解謎變更留在頁內。儲存失敗可直接再試，關閉前不影響遊戲時間。
     const seed=practice==='week'&&mine?[(Math.floor(Life.day(Game.s)/7)+1)%9]:[];
-    let moves=seed.slice();
+    let moves=seed.slice(),history=[];
     return ({root,go,save,s,say})=>{
       node(root,'h3','',r.title+' · '+(mine?'回聲石燈':'浮標航道'));
       const grid=node(root,'div','lf-split'),board=node(grid,'div','trail-grid '+side),panel=node(grid,'div','lf-stack');
@@ -84,13 +84,13 @@ const TrailsUI=(()=>{
           if(k!==undefined){cells[k].classList.add('suggest');say('試試第 '+(1+Math.floor(k/3))+' 排第 '+(1+k%3)+' 盞。')}
         }else{moves.pop();paint()}
       });
-      button(actions,'trail-reset','重來',()=>{moves=seed.slice();paint()});
+      button(actions,'trail-reset','重來',()=>{moves=seed.slice();history=[];paint()});
       if(practice==='week'&&mine){assist.hidden=true;assist.disabled=true}
       node(panel,'small','',practice?(practice==='week'?(mine?'不用提示完成。':'限 '+limits[i]+' 步到港。'):'自由練習')+' 不扣時間、不重發獎勵。':'記下線索才扣時。離開後未完成的盤面會重置。');
       button(panel,'trail-list','回密徑',()=>go(index(side)));
       const cells=Array.from({length:size*size},(_,k)=>{
         const cell=button(board,'','',()=>{
-          if(mine)moves=moves.includes(k)?moves.filter(x=>x!==k):moves.concat(k);
+          if(mine){history.push(k);moves=moves.includes(k)?moves.filter(x=>x!==k):moves.concat(k)}
           else if(moves.length<48&&T.sail(i,moves).legal(k))moves.push(k);
           paint();
         });
@@ -116,6 +116,7 @@ const TrailsUI=(()=>{
         const q=mine?T.lamps(i,moves):T.sail(i,moves);
         status.textContent=mine?'已亮 '+q.on.filter(Boolean).length+' / 9':
           q.solved?'已到港':moves.length===48?'航程用完，請退一步或重來。':'下一站 · '+['','①','②','港'][q.n];
+        if(mine&&Assist.guide)status.textContent+=' · 點燈順序 '+history.slice(-20).map(k=>k+1).join(' › ');
         complete.disabled=!q.solved;
         assist.disabled=mine?practice==='week'||q.solved:!moves.length;
         if(practice==='week'&&!mine)status.textContent+=' · 已走 '+moves.length+' 步';

@@ -14,6 +14,9 @@ const Processing=(()=>{
     ['cheese','cow','牧場起司','🧀',2],['butter','cow','手作奶油','🧈',1],
     ['yarn','sheep','羊毛線球','🧶',1],['egg','hen','燻雞蛋','🥚',2],['salted','duck','鹹鴨蛋','🥚',2]
   ])for(const suffix of ['','_plus'])add(id+suffix,'ranch_'+breed+suffix,(suffix?'優質':'')+name,emoji,n,n===1?12:20,3,!!suffix);
+  ['櫻桃醬','梅飲','水蜜桃醬','檸檬汁','蘋果汁','梨汁','橘子醬','金桔茶'].forEach((name,i)=>{
+    for(const suffix of ['','_plus'])add('orchard_'+i+suffix,'orchard_'+i+suffix,(suffix?'優質':'')+name,'🫙',2,16,0,!!suffix);
+  });
   function max(s,id){
     const g=goods[id];
     if(!g||!Life.daylight(s))return 0;

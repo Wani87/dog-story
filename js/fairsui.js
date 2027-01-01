@@ -14,6 +14,7 @@ const FairsUI=(()=>{
   function start({root,s,go,say}){
     if(!village()||!F.ready(s))return go(calendar);
     const e=F.current(s),id=s.month-1;
+    if(Civic.venue(s))node(root,'p','','共建會場 · '+Civic.venue(s));
     host(root,e,e.ask);
     node(root,'p','','從村民準備的樣品中挑一份。選錯可以再試，不用拿出自己的東西。');
     const grid=node(root,'div','lf-grid fair-choices');

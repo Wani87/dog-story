@@ -109,6 +109,7 @@ const Village = {
     if (!n || !Number.isSafeInteger(s.gold+n*price)) return 0;
     s.inventory[key] -= n; if (!s.inventory[key]) delete s.inventory[key];
     const g = n * price;
+    if(typeof Books!=='undefined')Books.mark(s,Books.sale(key));
     s.gold += g;
     return g;
   },
@@ -117,6 +118,7 @@ const Village = {
     if (!Number.isSafeInteger(n) || n < 1 || !Number.isSafeInteger(unit) || unit < 0 ||
         !Number.isSafeInteger(unit * n) || !Number.isSafeInteger((s.inventory[key] || 0) + n) ||
         s.gold < unit * n) return false;
+    if(typeof Books!=='undefined')Books.mark(s,key.startsWith('seed_')?'種子':['feed','treat'].includes(key)?'飼料':'材料');
     s.gold -= unit * n;
     s.inventory[key] = (s.inventory[key] || 0) + n;
     return true;
@@ -124,8 +126,9 @@ const Village = {
   afford(s, cost) {
     return s.gold >= (cost.gold || 0) && Object.keys(cost.items || {}).every(k => (s.req?.list?.length?Requests.available(s,k):s.inventory[k]||0) >= cost.items[k]);
   },
-  pay(s, cost) {
+  pay(s, cost, category='設施') {
     if(!this.afford(s,cost))return false;
+    if(typeof Books!=='undefined')Books.mark(s,category);
     s.gold -= cost.gold || 0;
     for (const k in cost.items || {}) { s.inventory[k] -= cost.items[k]; if (!s.inventory[k]) delete s.inventory[k]; }
     return true;
@@ -142,7 +145,7 @@ const Village = {
   },
   upgrade(s, id) {
     if (!this.canUpgrade(s, id)) return false;
-    this.pay(s, TOOLS[id].cost[s.tools[id]]);
+    this.pay(s, TOOLS[id].cost[s.tools[id]],'農具');
     s.tools[id]++;
     return true;
   },

@@ -93,7 +93,7 @@ const Requests = {
     const R = this.ensure(s), i = R.list.indexOf(q); if (i < 0 || !this.ready(s, q)) return null;
     const out = { dog: q.key ? null : this.dogFor(s, q) };
     if (q.key) { s.inventory[q.key] -= q.n; if (!s.inventory[q.key]) delete s.inventory[q.key]; }
-    if (q.gold) { s.gold += q.gold; out.gold = q.gold; }
+    if (q.gold) { if(typeof Books!=='undefined')Books.mark(s,'委託'); s.gold += q.gold; out.gold = q.gold; }
     let gift = q.gift;
     if (q.clue) { const L = Wild.freshClues(s, q.npc); if (L.length) { const d = this.any(L); Dogs.addHint(s, d.id); out.clue = d.id; } else gift = ['treat', 1]; }      // 這幾天剛好都聽過了，就改送零食
     if (!q.clue && Math.random() < REQ.CLUE) { const L = Wild.freshClues(s, q.npc); if (L.length) { out.clue = this.any(L).id; out.extra = true; Dogs.addHint(s, out.clue); } }

@@ -34,6 +34,7 @@ const Life=(()=>{
       try{
         const returned=patch.inventory&&((s.mine?.run&&patch.mine&&!patch.mine.run)||(s.depths?.run&&patch.depths&&!patch.depths.run)||(s.coast?.trip&&patch.coast&&!patch.coast.trip))&&Object.keys(patch.inventory).some(k=>patch.inventory[k]>(s.inventory[k]||0));
         if(returned){s.journal={...s.journal};Game.record('expeditions',1)}
+        if(typeof Books!=='undefined'&&patch.gold!==undefined)Books.mark(s,patch.civic?'設施':patch.orchard?((s.orchard?.beds?.length??4)<patch.orchard.beds.length?'設施':patch.gold===s.gold-5?'材料':'種子'):patch.stall?'商店':patch.coast?'船費':patch.fairs?'節慶':'其他');
         Object.assign(s,patch);s.hour+=hours;
         if(log){s.journal={...s.journal};Game.record(...log)}
         return revert;

@@ -7,6 +7,7 @@ const KitchenUI = (() => {
     ranch_hen:'照顧母雞後從收成籃領取', ranch_cow:'照顧乳牛後從收成籃領取',
     ranch_duck:'照顧鴨子後從收成籃領取'
   };
+  const savedFilters=new WeakMap();
   let session=null,serial=0;
   const hasPlay=()=>typeof KitchenPlay!=='undefined' && typeof KitchenPlay.mount==='function';
   // 更新途中若仍載入舊版六道菜規則，保留原菜單和收據操作。
@@ -104,7 +105,7 @@ const KitchenUI = (() => {
       const q=Kitchen.quote(s,r.id,premium);
       const row=add(box,'article','',null,'lk-recipe');
       const caption=heading(row,r);
-      if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'的熟客餐':CONFIG.SEASONS[r.season]+'季限定');
+      if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'的熟客餐':r.season==null?'果園料理':CONFIG.SEASONS[r.season]+'季限定');
       if(q.bonus)add(caption,'strong','今日招牌 ＋5',null,'lk-special');
       ingredients(row,r,premium);
       add(row,'p','直接賣 '+q.base+' · 普通 '+q.normal+' · 拿手 '+q.perfect,null,'lk-prices');
@@ -149,7 +150,9 @@ const KitchenUI = (() => {
       }
       const fav=filter('只看收藏'),ready=filter('可製作'),status=add(list,'small');
       const stars=()=>Array.isArray(s.recipeStars)?s.recipeStars:[];
+      [search.value,fav.checked,ready.checked]=savedFilters.get(s)||['',false,false];
       function refresh(){
+        savedFilters.set(s,[search.value,fav.checked,ready.checked]);
         let n=0;
         for(const {row,id,text,star,reason} of rows){
           const marked=stars().includes(id);
@@ -167,7 +170,7 @@ const KitchenUI = (() => {
         const caption=heading(row,r),premium=Kitchen.suggest(s,r),reason=Kitchen.check(s,id,premium);
         add(caption,'p',Kitchen.unlocked(s,id)?'累計 '+(entry?.count||0)+' 份 · 拿手 '+(entry?.perfect||0)+' 次':'完成一道家常菜後解鎖');
         if(entry?.best!=null)add(caption,'small','手動最佳 '+entry.best+'/3');
-        if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'熟客餐':CONFIG.SEASONS[r.season]+'季限定');
+        if(r.special)add(caption,'small',r.guest!=null?Bistro.guests[r.guest].name+'熟客餐':r.season==null?'果園料理':CONFIG.SEASONS[r.season]+'季限定');
         const materials=Object.entries(Kitchen.materials(id,premium)).map(([k,n])=>Village.itemInfo(k).name+' ×'+n).join('、');
         add(row,'p',materials);
         const star=button(row,'star-'+id,'收藏',async()=>{
@@ -190,7 +193,7 @@ const KitchenUI = (() => {
       refresh();
       button(body,'back','回菜單',()=>menu());
     }
-    function choose(r,premium=[]){
+    function choose(r,premium=[]){Daybook.remember('meal',r.id);
       page('確認餐點');
       const row=card(body,r,premium),q=Kitchen.quote(s,r.id,premium);
       if(grades)for(const key of Object.keys(r.items)){
@@ -266,6 +269,7 @@ const KitchenUI = (() => {
           if(regulars)s.regulars=regulars;else delete s.regulars;
         };
         try{
+          if(typeof Books!=='undefined')Books.mark(s,'餐館');
           Object.assign(s,next);
           if(journal)s.journal={...journal};
           Game.record('sales',paid);

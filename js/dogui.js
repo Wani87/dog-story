@@ -236,6 +236,7 @@ const DogUI = (() => {
 
   // ---------- 回憶簿：八枚紀念章和熟伴名單（規則在 memories.js）。back＝按返回回到哪裡 ----------
   function book(id, back, page=0) {
+    Daybook.remember('dog',id);
     const s = Game.s, d = Dogs.owned(s, id), def = DOG_BY_ID[id]; if (!d) return;
     Art.need('mb').then(ok => { if (ok && document.body.contains(box)) Art.dress(box); });      // 紀念章在背景載入，還沒好時先用表情符號
     const box = el('div', 'v-box wide book'), head = el('div', 'bag-top'); head.appendChild(el('h2', '', '[[icon_memory|📖]] 回憶簿')); const x = el('button', 'bag-x', '✕'); x.setAttribute('aria-label', '關閉回憶簿'); x.onclick = () => back ? back() : close(); head.appendChild(x); box.appendChild(head);
@@ -243,6 +244,7 @@ const DogUI = (() => {
     const habit=DogLife.habit(d);
     box.appendChild(el('div','sub life-habit',habit.name+' · '+habit.desc));
     Meadow.relationship(box,d);
+    Rota.profile(box,s,d.id);
     const tabs=el('div','bk-tabs');
     box.append(tabs);
     const first=box.children.length;
